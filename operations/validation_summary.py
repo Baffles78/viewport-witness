@@ -39,9 +39,13 @@ def measures(rows):
             'ordersMissingPayerIdentity': sum(not r['customer_id'] for r in rows)}
 
 
-def summarize(db, excluded, start, now):
+def summarize(db, excluded, start, now, *, evidence_now=None, purchase_retention_days=14):
     if now < start:
         raise ValueError('Observation precedes the validation window')
+    if not 14 <= purchase_retention_days <= 90:
+        raise ValueError("Purchase retention must match the verified source configuration")
+    evidence_now = max(now, evidence_now if evidence_now is not None else now)
+    retained = start >= evidence_now - purchase_retention_days * DAY
     end, midpoint = start + 14 * DAY, start + 7 * DAY
     stop = min(now, end)
     db.row_factory = sqlite3.Row
@@ -62,7 +66,7 @@ def summarize(db, excluded, start, now):
     diagnostics = dict(db.execute('SELECT key,value FROM demand_meta'))
     setup_diagnostics = dict(db.execute('SELECT key,value FROM quickstart_meta'))
     unclassified = sum(r['evaluation'] == 0 and r['product'] not in PRODUCTS for r in paid)
-    complete = (unclassified == 0 and not diagnostics.get('write_failures') and not diagnostics.get('capacity_drops')
+    complete = (retained and unclassified == 0 and not diagnostics.get('write_failures') and not diagnostics.get('capacity_drops')
                 and not setup_diagnostics.get('write_failures') and not setup_diagnostics.get('capacity_drops')
                 and 0 < diagnostics.get('started_at', now + 1) <= start and missing_time == 0)
     ids = {r['job_id'] for r in eligible}
@@ -96,6 +100,8 @@ def summarize(db, excluded, start, now):
             'observedUsefulness': {'useful': sum(r['job_id'] in ids and r['useful'] == 1 for r in feedback),
                                    'notUseful': sum(r['job_id'] in ids and r['useful'] == 0 for r in feedback)},
             'controlledLedgerLoaded': True,
+            'purchaseWindowRetained': retained,
+            'assumedVerifiedPurchaseRetentionDays': purchase_retention_days,
             'limitations': ['Payer labels are wallets, not verified people or agents. Different UTC dates do not prove distinct tasks.',
                 'Non-evaluation hosts are not confirmed real-world use; the heuristic can miss evaluations.',
                 'Counts exclude known controlled jobs and caller-labelled monitors/test clients. Unlabelled operator traffic may remain.',
@@ -111,16 +117,20 @@ def main():
     parser.add_argument('--controlled-directory', required=True)
     parser.add_argument('--start', required=True)
     parser.add_argument('--as-of')
+    parser.add_argument('--purchase-retention-days', type=int, default=14,
+                        help='Verified minimum source retention during this window (14-90; conservative default 14)')
     args = parser.parse_args()
     try:
         excluded = set(controlled_ids(args.controlled_directory))
         start = instant(args.start)
-        now = instant(args.as_of) if args.as_of else int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+        evidence_now = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+        now = instant(args.as_of) if args.as_of else evidence_now
         uri = pathlib.Path(args.db).resolve().as_uri() + '?mode=ro'
         with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=10)) as db:
             db.execute('PRAGMA query_only=ON')
             db.execute('BEGIN')
-            result = summarize(db, excluded, start, now)
+            result = summarize(db, excluded, start, now, evidence_now=evidence_now,
+                               purchase_retention_days=args.purchase_retention_days)
         print(json.dumps(result, indent=2))
         return 0
     except (OSError, ValueError, TypeError, OverflowError, sqlite3.Error):

@@ -95,6 +95,18 @@ class ValidationSummaryTests(unittest.TestCase):
         self.assertEqual(result['unclassifiedProductPurchases'], 1)
         self.assertFalse(result['complete'])
 
+    def test_expired_history_cannot_be_confirmed_zero_even_when_backdated(self):
+        for observed in (START + 14 * DAY, START + 100 * DAY):
+            result = summarize(self.db, set(), START, observed,
+                               evidence_now=START + 100 * DAY, purchase_retention_days=90)
+            self.assertFalse(result['complete'])
+            self.assertFalse(result['purchaseWindowRetained'])
+            self.assertEqual(result['decisionSupport'], 'insufficient_measurement_at_deadline')
+        retained = summarize(self.db, set(), START, START + 15 * DAY, purchase_retention_days=90)
+        self.assertTrue(retained['complete'])
+        conservative = summarize(self.db, set(), START, START + 15 * DAY)
+        self.assertFalse(conservative['complete'])
+
     def test_timezone_and_window_validation(self):
         self.assertEqual(START, instant('2026-11-28T10:09:51-05:00'))
         with self.assertRaises(ValueError):
