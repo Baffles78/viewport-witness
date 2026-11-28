@@ -120,7 +120,7 @@ export interface PerformanceEvidence {
 }
 
 export interface ViewportResult {
-  scanCoverage?: import('./worker/scan-coverage.js').ScanCoverage
+  scanCoverage?: import('./report-coverage.js').ScanCoverage
   javascriptErrorCount?: number
   annotations?: import('./worker/annotations.js').ScreenshotAnnotations
   viewport: Viewport

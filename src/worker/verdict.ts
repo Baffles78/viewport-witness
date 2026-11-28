@@ -1,4 +1,4 @@
-import { hasLimitedScan } from './scan-coverage.js'
+import { hasLimitedScan } from '../report-coverage.js'
 import type { MachineVerdict, QAReport, Viewport, ViewportResult } from '../types.js'
 import { VIEWPORT_NAMES } from '../types.js'
 import { summarizeAccessibility } from './accessibility-summary.js'

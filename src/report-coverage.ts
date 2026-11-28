@@ -1,4 +1,4 @@
-import { VIEWPORT_NAMES, type QAReport, type ViewportResult } from '../types.js'
+import { VIEWPORT_NAMES, type QAReport, type ViewportResult } from './types.js'
 
 export const MAX_BROWSER_REQUESTS = 100
 export const MAX_BROWSER_RESPONSE_BYTES = 15 * 1024 * 1024

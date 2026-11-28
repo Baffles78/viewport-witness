@@ -1,4 +1,4 @@
-import { hasLimitedScan, renderedOrigin } from './worker/scan-coverage.js'
+import { hasLimitedScan, renderedOrigin } from './report-coverage.js'
 import { buildRepairVerification } from './worker/repair-verification.js'
 import { buildAgentResult } from './agent-result.js'
 import { VIEWPORT_NAMES, type QAReport } from './types.js'

@@ -1,4 +1,4 @@
-import { coverageFindings, hasLimitedScan } from './worker/scan-coverage.js'
+import { coverageFindings, hasLimitedScan } from './report-coverage.js'
 import { VIEWPORT_NAMES, type QAReport, type Viewport, type ViewportResult } from './types.js'
 import { summarizeAccessibility } from './worker/accessibility-summary.js'
 

@@ -13,6 +13,7 @@ The existing request, response, redirect, URL-policy and worker limits remain en
 - The original three browser reproductions failed before implementation and pass afterward: more than 100 public-origin requests, an uncaught script exception, and a private-address subrequest.
 - Six additional regression cases cover explicit/legacy restrictions, assertions, final-origin changes, ambiguous legacy crashes, genuine HTTP errors, actual crash events, and response-ceiling enforcement.
 - Full local validation: 735 unit/integration tests passed; 35 browser tests passed and two were skipped; TypeScript build/type checking, lint, and file-size checks passed.
+- CI caught the shared coverage helper entering the client package through a worker path. It now lives in the shared report layer; the client archive must continue to exclude browser worker modules. No client version is published by this application change.
 - An unpaid local worker rehearsal against the real public quickstart URL preserved its redirect to GitHub. All three viewports hit the unchanged request ceiling. The corrected brief was inconclusive with incomplete evidence, retained scanner-blocked requests, and no target-repair advice. Script exceptions were counted without claiming renderer crashes. This is operator quality evidence, not customer demand or a funded delivery test.
 
 The Peer Review plugin was unavailable during preparation. Exact-source independent review and the coordinator release gate remain required before public deployment. This note does not establish a deployed release.

@@ -4,7 +4,7 @@ import {
   MAX_BROWSER_RESPONSE_BYTES,
   type ScanCoverage,
   type ScanRestriction,
-} from './scan-coverage.js'
+} from '../report-coverage.js'
 
 export function redactOrigin(raw: string): string {
   try {

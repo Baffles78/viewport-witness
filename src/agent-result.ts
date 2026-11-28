@@ -1,4 +1,4 @@
-import { coverageFindings, hasLimitedScan } from './worker/scan-coverage.js'
+import { coverageFindings, hasLimitedScan } from './report-coverage.js'
 import type { QAReport, Viewport } from './types.js'
 
 export type AgentDecision = 'safe_to_ship' | 'failed' | 'review' | 'inconclusive'

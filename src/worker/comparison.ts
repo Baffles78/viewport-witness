@@ -1,4 +1,4 @@
-import { hasLimitedScan, renderedOrigin } from './scan-coverage.js'
+import { hasLimitedScan, renderedOrigin } from '../report-coverage.js'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { PNG } from 'pngjs'

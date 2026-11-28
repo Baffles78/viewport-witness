@@ -1,4 +1,4 @@
-import { hasLimitedScan } from './scan-coverage.js'
+import { hasLimitedScan } from '../report-coverage.js'
 import type { AssertionResult, QAReport, Viewport, ViewportResult } from '../types.js'
 
 export function coverageAssertions(

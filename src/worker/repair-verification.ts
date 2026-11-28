@@ -1,4 +1,4 @@
-import { hasLimitedScan, renderedOrigin } from './scan-coverage.js'
+import { hasLimitedScan, renderedOrigin } from '../report-coverage.js'
 import { createHash } from 'node:crypto'
 import {
   VIEWPORT_NAMES,
