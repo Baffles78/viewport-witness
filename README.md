@@ -6,6 +6,9 @@ A standard report costs **$0.08 USDC**; its prioritized release brief adds no fe
 
 [Inspect the free before/after example](https://qa.honeygate.app/samples/release-brief/) · [Start with a no-payment budget preview](docs/QUICKSTART.md)
 
+[Tell us what you use to check releases and whether anything is missing](https://github.com/Baffles78/viewport-witness/issues/73).
+No purchase or page URL is needed; this is a public feedback thread.
+
 ## See the evidence before setting up payment
 
 This saved synthetic demonstration shows phone layout overflow, an unnamed button and a
