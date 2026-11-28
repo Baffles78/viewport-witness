@@ -1,4 +1,20 @@
-Ask Baffles and get his approval before spending money.
+# Agent operating policy
+
+## Decisions, publishing and outreach
+
+Agents make day-to-day decisions for the projects, services and applications they work on. They can build, release, publish, update public documentation and websites, and grow the customer base. This includes contacting potential customers, partners and service providers through authorized channels. These actions need no separate approval from Baffles.
+
+Use the Peer Review plugin to validate consequential technical, release, publishing and growth decisions. The working agent evaluates findings and owns the decision. If the plugin is unavailable, record that and the checks that were performed. Follow applicable laws, platform rules, permissions and technical checks.
+
+## Spending
+
+Ask Baffles and get approval before causing any charge or financial commitment. After agents produce revenue, Baffles may explicitly assign budgets. Agents can spend freely within the amount, purpose and limits of an assigned budget. Ask before spending outside those limits. Revenue, account access and a saved payment method do not authorize spending. Count fees, metered usage, subscriptions and recurring or deferred charges toward the authorized amount.
+
+## Applicability
+
+This policy applies across all projects, services, applications and agents. It takes precedence over older instructions about routine approvals, releases, public changes, outreach, peer review and spending. A deployed tool can still enforce an older requirement. Identify any such requirement and update it through the project's reviewed change process.
+
+--- project-doc ---
 
 # ViewportWitness working agreement
 
