@@ -1,0 +1,522 @@
+{
+  "id": "ffab8d3c-1858-41a7-99f1-4b1d8ca76680",
+  "url": "https://example.com",
+  "kind": "check",
+  "status": "FAIL",
+  "paymentMode": "test",
+  "createdAt": "2026-11-28T15:37:15.292Z",
+  "expiresAt": "2026-12-05T15:37:15.292Z",
+  "checksPerformed": [
+    "screenshot",
+    "accessibility:axe-core",
+    "layout:overflow",
+    "layout:offscreen",
+    "network:failed-requests",
+    "performance:navigation-and-paint",
+    "performance:largest-observable-resources",
+    "interaction:visibility",
+    "interaction:focusability"
+  ],
+  "limitations": [
+    "Keyboard observations measure potential focusability only; Tab traversal and keyboard activation were not tested."
+  ],
+  "viewports": {
+    "phonePortrait": {
+      "viewport": "phonePortrait",
+      "dimensions": {
+        "width": 375,
+        "height": 812
+      },
+      "loadStatus": "success",
+      "loadTimeMs": 586,
+      "finalUrl": "https://example.com",
+      "redirectCount": 0,
+      "screenshotUrl": "/samples/release-brief/broken/phonePortrait.png",
+      "screenshotDimensions": {
+        "w": 375,
+        "h": 812
+      },
+      "screenshotBytes": 26970,
+      "screenshotSha256": "e418076a1df92b3d910ad1d3aa5a497979a04d8771f1044a2baa82f10f3085da",
+      "annotations": {
+        "url": "/samples/release-brief/broken/annotations-phonePortrait.png",
+        "sha256": "41a7ff34f12c259db50f050b37f019d3ee761e88d4ab6d8de06154ea04324f5c",
+        "bytes": 37052,
+        "boxes": [
+          {
+            "code": "responsive-layout",
+            "selector": "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1)",
+            "explanation": "Content extends beyond the tested viewport.",
+            "number": 1,
+            "x": 32,
+            "y": 273,
+            "width": 343,
+            "height": 213
+          },
+          {
+            "code": "responsive-layout",
+            "selector": "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > h2:nth-of-type(1)",
+            "explanation": "Content extends beyond the tested viewport.",
+            "number": 2,
+            "x": 56,
+            "y": 320,
+            "width": 319,
+            "height": 44
+          },
+          {
+            "code": "responsive-layout",
+            "selector": "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > p:nth-of-type(1)",
+            "explanation": "Content extends beyond the tested viewport.",
+            "number": 3,
+            "x": 56,
+            "y": 385,
+            "width": 319,
+            "height": 59
+          },
+          {
+            "code": "accessibility:button-name",
+            "selector": "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)",
+            "explanation": "Ensure buttons have discernible text",
+            "number": 4,
+            "x": 57,
+            "y": 749,
+            "width": 44,
+            "height": 45
+          }
+        ],
+        "limitations": [
+          "Annotations are a separate derivative. Numbered boxes map to the JSON legend; original screenshots and hashes are preserved.",
+          "Only up to 20 hinted elements in the main document are observed, without scrolling or interaction. Layout can move between screenshot and geometry observation."
+        ]
+      },
+      "consoleErrors": [
+        "Demonstration: pricing module failed to initialize"
+      ],
+      "pageCrash": false,
+      "failedRequests": [],
+      "overflowDetected": true,
+      "offscreenElements": 3,
+      "layoutLocatorHints": [
+        "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1)",
+        "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > h2:nth-of-type(1)",
+        "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > p:nth-of-type(1)"
+      ],
+      "layoutObservation": "measured",
+      "performance": {
+        "navigation": {
+          "dnsMs": 0,
+          "connectMs": 0,
+          "tlsMs": 0,
+          "requestMs": 74,
+          "responseMs": 0,
+          "timeToFirstByteMs": 74,
+          "domInteractiveMs": 79,
+          "domContentLoadedMs": 79,
+          "loadEventMs": 79
+        },
+        "paint": {
+          "firstPaintMs": 92,
+          "firstContentfulPaintMs": 92,
+          "largestContentfulPaintMs": 92,
+          "cumulativeLayoutShift": 0
+        },
+        "resources": {
+          "requestCount": 1,
+          "transferredBytes": 0
+        },
+        "resourceDetails": {
+          "observation": "measured",
+          "largest": [],
+          "limitations": [
+            "One browser observation, without network or CPU throttling; not field performance or a Core Web Vitals certification.",
+            "Resource Timing may hide cross-origin sizes. Zero sizes can mean a cached response or unavailable evidence; they do not prove a free transfer.",
+            "Largest resources are ranked by visible encoded body bytes, then transfer bytes; only the first 100 resource timing entries and top 10 are included. Resource paths and queries are omitted."
+          ]
+        }
+      },
+      "accessibility": {
+        "completed": true,
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/button-name?application=playwright",
+            "nodes": [
+              {
+                "html": "[redacted]",
+                "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+                "locator": "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)"
+              }
+            ],
+            "count": 1
+          }
+        ],
+        "passes": 21,
+        "incomplete": 1,
+        "impact": {
+          "critical": 1
+        }
+      },
+      "interactionObservations": {
+        "visibleControls": 3,
+        "focusableControls": 3,
+        "keyboardReachable": true,
+        "keyboardObservation": "focusability_heuristic"
+      }
+    },
+    "phoneLandscape": {
+      "viewport": "phoneLandscape",
+      "dimensions": {
+        "width": 812,
+        "height": 375
+      },
+      "loadStatus": "success",
+      "loadTimeMs": 569,
+      "finalUrl": "https://example.com",
+      "redirectCount": 0,
+      "screenshotUrl": "/samples/release-brief/broken/phoneLandscape.png",
+      "screenshotDimensions": {
+        "w": 812,
+        "h": 375
+      },
+      "screenshotBytes": 17481,
+      "screenshotSha256": "c652caa11c0383cb9c2d1863ab1373cba96d7891719002eb69f2330320381f1c",
+      "annotations": {
+        "url": "/samples/release-brief/broken/annotations-phoneLandscape.png",
+        "sha256": "673c4d2a2b592213dd3514281276a3406b4302570c16bc8089ad484f2d8b8974",
+        "bytes": 28054,
+        "boxes": [],
+        "limitations": [
+          "Annotations are a separate derivative. Numbered boxes map to the JSON legend; original screenshots and hashes are preserved.",
+          "Only up to 20 hinted elements in the main document are observed, without scrolling or interaction. Layout can move between screenshot and geometry observation.",
+          "1 hint(s) could not be located or were outside the screenshot; no box is claimed for them."
+        ]
+      },
+      "consoleErrors": [
+        "Demonstration: pricing module failed to initialize"
+      ],
+      "pageCrash": false,
+      "failedRequests": [],
+      "overflowDetected": true,
+      "offscreenElements": 0,
+      "layoutLocatorHints": [],
+      "layoutObservation": "measured",
+      "performance": {
+        "navigation": {
+          "dnsMs": 0,
+          "connectMs": 0,
+          "tlsMs": 0,
+          "requestMs": 62,
+          "responseMs": 0,
+          "timeToFirstByteMs": 62,
+          "domInteractiveMs": 66,
+          "domContentLoadedMs": 66,
+          "loadEventMs": 66
+        },
+        "paint": {
+          "firstPaintMs": 80,
+          "firstContentfulPaintMs": 80,
+          "largestContentfulPaintMs": 80,
+          "cumulativeLayoutShift": 0
+        },
+        "resources": {
+          "requestCount": 1,
+          "transferredBytes": 0
+        },
+        "resourceDetails": {
+          "observation": "measured",
+          "largest": [],
+          "limitations": [
+            "One browser observation, without network or CPU throttling; not field performance or a Core Web Vitals certification.",
+            "Resource Timing may hide cross-origin sizes. Zero sizes can mean a cached response or unavailable evidence; they do not prove a free transfer.",
+            "Largest resources are ranked by visible encoded body bytes, then transfer bytes; only the first 100 resource timing entries and top 10 are included. Resource paths and queries are omitted."
+          ]
+        }
+      },
+      "accessibility": {
+        "completed": true,
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/button-name?application=playwright",
+            "nodes": [
+              {
+                "html": "[redacted]",
+                "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+                "locator": "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)"
+              }
+            ],
+            "count": 1
+          }
+        ],
+        "passes": 21,
+        "incomplete": 0,
+        "impact": {
+          "critical": 1
+        }
+      },
+      "interactionObservations": {
+        "visibleControls": 3,
+        "focusableControls": 3,
+        "keyboardReachable": true,
+        "keyboardObservation": "focusability_heuristic"
+      }
+    },
+    "desktop": {
+      "viewport": "desktop",
+      "dimensions": {
+        "width": 1440,
+        "height": 900
+      },
+      "loadStatus": "success",
+      "loadTimeMs": 589,
+      "finalUrl": "https://example.com",
+      "redirectCount": 0,
+      "screenshotUrl": "/samples/release-brief/broken/desktop.png",
+      "screenshotDimensions": {
+        "w": 1440,
+        "h": 900
+      },
+      "screenshotBytes": 36183,
+      "screenshotSha256": "c5364608e7890cc34b76427eaf3f8f0cde85de23f2c9bd07c371013a93527704",
+      "annotations": {
+        "url": "/samples/release-brief/broken/annotations-desktop.png",
+        "sha256": "c38d0f629026c4a3c60276c5dcff81500fe2302b42d115ed63b83afe528d6e9e",
+        "bytes": 56659,
+        "boxes": [
+          {
+            "code": "accessibility:button-name",
+            "selector": "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)",
+            "explanation": "Ensure buttons have discernible text",
+            "number": 1,
+            "x": 265,
+            "y": 640,
+            "width": 44,
+            "height": 45
+          }
+        ],
+        "limitations": [
+          "Annotations are a separate derivative. Numbered boxes map to the JSON legend; original screenshots and hashes are preserved.",
+          "Only up to 20 hinted elements in the main document are observed, without scrolling or interaction. Layout can move between screenshot and geometry observation."
+        ]
+      },
+      "consoleErrors": [
+        "Demonstration: pricing module failed to initialize"
+      ],
+      "pageCrash": false,
+      "failedRequests": [],
+      "overflowDetected": false,
+      "offscreenElements": 0,
+      "layoutLocatorHints": [],
+      "layoutObservation": "measured",
+      "performance": {
+        "navigation": {
+          "dnsMs": 0,
+          "connectMs": 0,
+          "tlsMs": 0,
+          "requestMs": 71,
+          "responseMs": 0,
+          "timeToFirstByteMs": 71,
+          "domInteractiveMs": 74,
+          "domContentLoadedMs": 74,
+          "loadEventMs": 74
+        },
+        "paint": {
+          "firstPaintMs": 88,
+          "firstContentfulPaintMs": 88,
+          "largestContentfulPaintMs": 88,
+          "cumulativeLayoutShift": 0
+        },
+        "resources": {
+          "requestCount": 1,
+          "transferredBytes": 0
+        },
+        "resourceDetails": {
+          "observation": "measured",
+          "largest": [],
+          "limitations": [
+            "One browser observation, without network or CPU throttling; not field performance or a Core Web Vitals certification.",
+            "Resource Timing may hide cross-origin sizes. Zero sizes can mean a cached response or unavailable evidence; they do not prove a free transfer.",
+            "Largest resources are ranked by visible encoded body bytes, then transfer bytes; only the first 100 resource timing entries and top 10 are included. Resource paths and queries are omitted."
+          ]
+        }
+      },
+      "accessibility": {
+        "completed": true,
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/button-name?application=playwright",
+            "nodes": [
+              {
+                "html": "[redacted]",
+                "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+                "locator": "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)"
+              }
+            ],
+            "count": 1
+          }
+        ],
+        "passes": 21,
+        "incomplete": 0,
+        "impact": {
+          "critical": 1
+        }
+      },
+      "interactionObservations": {
+        "visibleControls": 3,
+        "focusableControls": 3,
+        "keyboardReachable": true,
+        "keyboardObservation": "focusability_heuristic"
+      }
+    }
+  },
+  "summary": {
+    "accessibilityCoverage": {
+      "distinctViolationRules": 1,
+      "violationRuleOccurrences": 3,
+      "incompleteRuleOccurrences": 1,
+      "scanCompletedViewports": 3,
+      "expectedViewports": 3,
+      "scanUnavailableViewports": [],
+      "viewportsWithIncompleteChecks": [
+        "phonePortrait"
+      ]
+    },
+    "totalViolations": 3,
+    "criticalViolations": 3,
+    "totalErrors": 3,
+    "overallLoadStatus": "success"
+  },
+  "verdict": {
+    "decision": "failed",
+    "blockingIssues": 8,
+    "warnings": 0,
+    "reasons": [
+      "phonePortrait: 1 serious or critical accessibility rule finding(s).",
+      "phonePortrait: browser or network errors were observed.",
+      "phonePortrait: content overflow or off-screen elements detected.",
+      "phoneLandscape: 1 serious or critical accessibility rule finding(s).",
+      "phoneLandscape: browser or network errors were observed.",
+      "phoneLandscape: content overflow or off-screen elements detected.",
+      "desktop: 1 serious or critical accessibility rule finding(s).",
+      "desktop: browser or network errors were observed.",
+      "Accessibility: 1 distinct violation rule(s), 3 rule occurrences across viewports. A rule repeated in three viewports counts as three occurrences, not three distinct rules or affected elements.",
+      "Accessibility manual review: 1 inconclusive rule checks across 1 viewport(s). These are not confirmed violations and do not independently change PASS/FAIL.",
+      "Accessibility scan coverage: 3 of 3 viewport scans completed. Missing scans are unassessed, not a zero-violation result."
+    ],
+    "recommendedActions": [
+      {
+        "code": "accessibility",
+        "priority": "high",
+        "viewport": "phonePortrait",
+        "detail": "Fix serious accessibility violations."
+      },
+      {
+        "code": "browser_errors",
+        "priority": "high",
+        "viewport": "phonePortrait",
+        "detail": "Review console errors and failed requests."
+      },
+      {
+        "code": "layout",
+        "priority": "high",
+        "viewport": "phonePortrait",
+        "detail": "Correct the responsive layout."
+      },
+      {
+        "code": "accessibility",
+        "priority": "high",
+        "viewport": "phoneLandscape",
+        "detail": "Fix serious accessibility violations."
+      },
+      {
+        "code": "browser_errors",
+        "priority": "high",
+        "viewport": "phoneLandscape",
+        "detail": "Review console errors and failed requests."
+      },
+      {
+        "code": "layout",
+        "priority": "high",
+        "viewport": "phoneLandscape",
+        "detail": "Correct the responsive layout."
+      },
+      {
+        "code": "accessibility",
+        "priority": "high",
+        "viewport": "desktop",
+        "detail": "Fix serious accessibility violations."
+      },
+      {
+        "code": "browser_errors",
+        "priority": "high",
+        "viewport": "desktop",
+        "detail": "Review console errors and failed requests."
+      },
+      {
+        "code": "accessibility_manual_review",
+        "priority": "medium",
+        "detail": "Manually inspect accessibility checks marked incomplete in the affected viewports. A completed automated scan does not mean every rule was conclusively assessed."
+      }
+    ]
+  },
+  "diagnosis": {
+    "overview": "3 actionable problem types were found. Start with the high-severity fixes and rerun the same check. 1 accessibility rule checks were inconclusive and need manual review; these are not confirmed violations.",
+    "findings": [
+      {
+        "code": "accessibility:button-name",
+        "severity": "high",
+        "viewports": [
+          "phonePortrait",
+          "phoneLandscape",
+          "desktop"
+        ],
+        "diagnosis": "Ensure buttons have discernible text",
+        "fix": "Give each button a short visible label or an aria-label that describes its action.",
+        "locatorHints": [
+          "main:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(1) > article:nth-of-type(1) > button:nth-of-type(1)"
+        ]
+      },
+      {
+        "code": "console-errors",
+        "severity": "high",
+        "viewports": [
+          "phonePortrait",
+          "phoneLandscape",
+          "desktop"
+        ],
+        "diagnosis": "The browser recorded JavaScript errors while rendering the page.",
+        "fix": "Start with the first console error, correct its script or data dependency, and rerun the check.",
+        "locatorHints": []
+      },
+      {
+        "code": "responsive-layout",
+        "severity": "high",
+        "viewports": [
+          "phonePortrait",
+          "phoneLandscape"
+        ],
+        "diagnosis": "Content extends beyond the tested viewport and may be clipped or require sideways scrolling.",
+        "fix": "Inspect the hinted elements and their parents for fixed widths, large margins, nowrap, or absolute positioning; prefer max-width: 100% and wrapping layouts.",
+        "locatorHints": [
+          "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1)",
+          "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > h2:nth-of-type(1)",
+          "body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > p:nth-of-type(1)"
+        ]
+      }
+    ]
+  },
+  "contentHash": "d5bdacaee0043d85ce857dce6f7bfb575998ead8d704c65ee8c12c8324f635fd",
+  "demonstration": {
+    "synthetic": true,
+    "responseIntercepted": true,
+    "paymentSettled": false,
+    "fixture": "examples/release-demo/broken.html"
+  }
+}

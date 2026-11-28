@@ -32,6 +32,57 @@ export const feedbackSchemas = {
 } as const
 
 export const feedbackPaths = {
+  '/v1/report-feedback': {
+    get: {
+      summary: 'Discover optional report usefulness feedback',
+      security: [],
+      responses: {
+        '200': { description: 'Allowed fields and reasons; no submitted feedback is exposed.' },
+      },
+    },
+    post: {
+      summary: 'Say whether a completed report helped',
+      security: [],
+      description:
+        'Optional caller-authorized feedback. Requires the report job ID (a bearer capability), a useful boolean, and a predefined reason. Unverified; one immutable response per job. No free text or personal details. Private storage for thirty days, bounded to 5000 responses.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['jobId', 'useful', 'reason'],
+              properties: {
+                jobId: { type: 'string', format: 'uuid' },
+                useful: { type: 'boolean' },
+                reason: {
+                  type: 'string',
+                  enum: [
+                    'found_issue',
+                    'confirmed_ready',
+                    'saved_time',
+                    'missed_issue',
+                    'unclear',
+                    'already_covered',
+                    'other',
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        '201': { description: 'Saved.' },
+        '200': { description: 'Already submitted; original preserved.' },
+        '400': { description: 'Invalid input.' },
+        '404': { description: 'Job unavailable or feedback capacity full.' },
+        '413': { description: 'Body exceeds 1KB.' },
+        '503': { description: 'Storage unavailable.' },
+      },
+    },
+  },
   '/v1/feedback': {
     get: {
       summary: 'Discover optional, free product feedback',

@@ -1,3 +1,4 @@
+import { DemandStore, initializeDemand } from './db/demand.js'
 import { DatabaseSync } from 'node:sqlite'
 import { FeedbackStore, initializeFeedback } from './db/feedback.js'
 import { QuickstartStore } from './db/quickstart.js'
@@ -16,10 +17,10 @@ import type { PaymentMode } from './types.js'
 export class JobStore {
   private db: DatabaseSync | null = null
   private growthWriteFailures = 0
+  get demand(): DemandStore { return new DemandStore(this.conn) }
   get feedback(): FeedbackStore { return new FeedbackStore(this.conn) }
   get quickstart(): QuickstartStore { return new QuickstartStore(this.conn) }
   constructor(private readonly dbPath: string) {}
-
   init({ readOnly = false }: { readOnly?: boolean } = {}): void {
     this.db = new DatabaseSync(this.dbPath, { readOnly })
     if (readOnly) return
@@ -30,12 +31,12 @@ export class JobStore {
     initializeFeedback(this.db)
     try {
       initializeGrowth(this.db)
+      initializeDemand(this.db)
     } catch {
       console.warn('Growth measurement unavailable; job service remains authoritative.')
       this.growthWriteFailures++
     }
   }
-
   private get conn(): DatabaseSync {
     if (!this.db) throw new Error('JobStore not initialized')
     return this.db
@@ -57,12 +58,10 @@ export class JobStore {
         error TEXT,
         retry_count INTEGER NOT NULL DEFAULT 0
       );
-
       CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
       CREATE INDEX IF NOT EXISTS idx_jobs_expires_at ON jobs(expires_at);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_payment_id
         ON jobs(payment_id) WHERE payment_id IS NOT NULL;
-
       CREATE TABLE IF NOT EXISTS screenshots (
         job_id TEXT NOT NULL,
         viewport TEXT NOT NULL,
@@ -71,7 +70,6 @@ export class JobStore {
         bytes INTEGER NOT NULL,
         PRIMARY KEY (job_id, viewport)
       );
-
       CREATE TABLE IF NOT EXISTS idempotency_keys (
         key TEXT PRIMARY KEY,
         job_id TEXT NOT NULL,
@@ -226,6 +224,7 @@ export class JobStore {
   private recordJobGrowth(id: string, event: GrowthEvent): void {
     let savepoint = false
     try {
+      if (event === 'accepted_paid_job') this.demand.accepted(id, growthContext.getStore()?.demandSession)
       this.quickstart.observe(id, event)
       const row = this.conn.prepare(`SELECT j.kind,j.payment_id,g.source,g.mode FROM jobs j
         JOIN growth_jobs g ON g.job_id=j.id WHERE j.id=?`).get(id) as
@@ -253,7 +252,7 @@ export class JobStore {
   }
 
   pruneGrowthDaily(now = Date.now()): void {
-    this.quickstart.prune(now)
+    this.quickstart.prune(now); this.demand.prune(now)
     try {
       this.conn
         .prepare('DELETE FROM growth_daily WHERE day < ? OR day > ?')
@@ -369,6 +368,7 @@ export class JobStore {
     }
     return {
       schema: 'viewport-witness-growth/v1',
+      demand: this.demand.summary(now, excludedJobIds),
       quickstart: this.quickstart.summary({ now, excludedJobIds }),
       observedAt: new Date(now).toISOString(),
       windowDays: 30,

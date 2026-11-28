@@ -1,3 +1,5 @@
+import { growthContext } from '../growth.js'
+import { usefulnessInvitation } from '../demand.js'
 import { promises as fs } from 'node:fs'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -25,11 +27,13 @@ export function registerGetReportTool(mcp: McpServer, store: JobStore): void {
       }
       try {
         const report = JSON.parse(await fs.readFile(job.reportPath, 'utf8')) as StoredReport
+        store.demand?.retrieved(jobId, false, growthContext.getStore()?.source)
         return jsonResult({
+          usefulnessFeedback: usefulnessInvitation,
           ...report,
           ...reconcileJobStatus('complete'),
           ...(['check', 'verify', 'compare'].includes(report.kind)
-            ? { agent: buildAgentResult(report as QAReport) }
+            ? { agent: buildAgentResult(report as QAReport), releaseBriefUrl: `/v1/checks/${job.id}/release-brief` }
             : {}),
         })
       } catch {

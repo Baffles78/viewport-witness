@@ -41,7 +41,7 @@ export const GROWTH_EVENTS = [
 export type GrowthSource = (typeof GROWTH_SOURCES)[number]
 export type GrowthProduct = (typeof GROWTH_PRODUCTS)[number]
 export type GrowthEvent = (typeof GROWTH_EVENTS)[number]
-export const growthContext = new AsyncLocalStorage<{ source: GrowthSource; mode: PaymentMode; quickstartRunHash?: string }>()
+export const growthContext = new AsyncLocalStorage<{ source: GrowthSource; mode: PaymentMode; quickstartRunHash?: string; demandSession?: string | undefined }>()
 
 export function growthSource(value: unknown): GrowthSource {
   return typeof value === 'string' && GROWTH_SOURCES.includes(value as GrowthSource)
@@ -64,13 +64,15 @@ const documentPaths = new Set([
   '/llms.txt',
   '/.well-known/x402',
   '/.well-known/mcp.json',
+  '/samples/release-brief/',
+  '/samples/release-brief/preview.json',
 ])
 
 export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHandler {
   return (req, res, next) => {
     // Registered before express.json(); its error observer marks only normalized parser categories.
     const source = growthSource(req.headers['x-viewportwitness-source'])
-    const runHash = quickstartRunHash(req.headers['x-viewportwitness-quickstart-run'])
+    const runHash = quickstartRunHash(req.headers['x-viewportwitness-session'] ?? req.headers['x-viewportwitness-quickstart-run'])
     // Labels (including monitor/test-client) are caller-declared, never verified attribution.
     // Only allowlisted categories survive. Raw headers, bodies, URLs and IPs are never retained.
     const product = req.method === 'POST' ? productPaths[req.path] : undefined
@@ -111,7 +113,7 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
       }
     })
     growthContext.run(
-      { source: source === 'unknown' && req.path === '/mcp' ? 'mcp' : source, mode, ...(runHash ? { quickstartRunHash: runHash } : {}) },
+      { demandSession: runHash, source: source === 'unknown' && req.path === '/mcp' ? 'mcp' : source, mode, ...(runHash ? { quickstartRunHash: runHash } : {}) },
       next,
     )
   }

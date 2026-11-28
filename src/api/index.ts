@@ -1,3 +1,8 @@
+import { createReleaseBriefSampleRouter } from './routes/release-brief-sample.js'
+import { createReleaseBriefRouter } from './routes/release-brief.js'
+import { demandLimits } from '../config.js'
+import { demandMiddleware } from '../demand.js'
+import { createReportFeedbackRouter } from './routes/report-feedback.js'
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { createInfoRouter } from './routes/info.js'
@@ -26,6 +31,7 @@ export function createApp(
   cfg: Config,
   archive: ArchiveManager | null = null,
 ): Express {
+  store.demand?.configure(demandLimits(cfg))
   const app = express()
 
   // Nginx reaches the loopback-published Docker port through the fixed bridge
@@ -34,6 +40,8 @@ export function createApp(
   // headers from the worker or other networks.
   app.set('trust proxy', ['loopback', '172.31.250.1/32'])
 
+  app.use(demandMiddleware(store, cfg.PAYMENT_MODE))
+  app.use(createReportFeedbackRouter(store))
   app.use(feedbackDiscovery)
   // Attach anonymous observation before parsing so rejected bodies are observable.
   app.use(growthMiddleware(store, cfg.PAYMENT_MODE))
@@ -171,6 +179,7 @@ export function createApp(
   // Mount routers
   const infoRouter = createInfoRouter(store, runner, cfg)
   app.use(infoRouter)
+  app.use(createReleaseBriefSampleRouter())
 
   app.use(createMcpRouter(store, runner, cfg))
 
@@ -192,6 +201,7 @@ export function createApp(
   const checksRouter = createChecksRouter(store, runner, cfg, paymentMiddleware)
   app.use(checksRouter)
   app.use(createAnnotationsRouter(store, cfg))
+  app.use(createReleaseBriefRouter(store, cfg))
 
   // 404 handler
   app.use((_req: Request, res: Response) => {

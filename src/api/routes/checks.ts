@@ -1,3 +1,4 @@
+import { usefulnessInvitation } from '../../demand.js'
 import { promises as fs } from 'fs'
 import { UNRESOLVED_PAYMENT_DETAIL, unresolvedReplayBody } from '../../payment/admission.js'
 import path from 'path'
@@ -318,8 +319,9 @@ export function createChecksRouter(
           if (!isPathInside(jobRoot, job.reportPath)) throw new Error('unsafe_report_path')
           const reportJson = await fs.readFile(job.reportPath, 'utf8')
           const report = JSON.parse(reportJson) as StoredReport
+          res.locals['demandReportDelivered'] = true
           if (report.kind === 'extract' || report.kind === 'security') {
-            res.json({ ...report, feedbackUrl: FEEDBACK_URL, ...reconcileJobStatus('complete') })
+            res.json({ ...report, usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL, ...reconcileJobStatus('complete') })
             return
           }
           res.json({
@@ -338,9 +340,10 @@ export function createChecksRouter(
             verdict: report.verdict,
             diagnosis: report.diagnosis,
             agent: buildAgentResult(report),
+            releaseBriefUrl: `/v1/checks/${job.id}/release-brief`,
             ...(report.assertions ? { assertions: report.assertions } : {}),
             ...(report.comparison ? { comparison: report.comparison } : {}),
-            feedbackUrl: FEEDBACK_URL,
+            usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL,
             ...reconcileJobStatus('complete'),
           })
           return

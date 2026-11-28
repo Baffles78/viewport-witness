@@ -2,6 +2,34 @@ import { x402Security, createCheckRequestSchema } from './shared.js'
 
 // OpenAPI section: Browser QA checks: create, status and screenshots.
 export const checkPaths = {
+  '/samples/release-brief/preview.json': {
+    get: {
+      summary: 'Inspect a free synthetic release brief before buying',
+      security: [],
+      description:
+        'Saved real browser captures of synthetic local HTML, with before/after check-level evidence. No wallet, signing, payment or production API call. Historical demonstration, not current target health or customer evidence.',
+      responses: {
+        '200': { description: 'Labelled saved before/after brief with screenshot links.' },
+      },
+    },
+  },
+  '/v1/checks/{id}/release-brief': {
+    get: {
+      summary: 'Get a prioritized release brief from an existing browser report',
+      security: [],
+      description:
+        'Pilot. Free derivative output, no extra browser visit or payment. The job ID is a bearer capability. At most five prioritized action groups, evidence links and verification steps; no release-safety guarantee. Comparison jobs include before/after check-level findings when their retained baseline is available. GET is observed for private aggregate usage; it does not submit feedback.',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+      ],
+      responses: {
+        '200': { description: 'Release brief and optional feedback invitation.' },
+        '404': { description: 'Missing, expired or nonbrowser job.' },
+        '409': { description: 'Report is not complete; poll the same job without repaying.' },
+        '503': { description: 'Report could not be read.' },
+      },
+    },
+  },
   '/v1/checks': {
     post: {
       summary: 'Create a browser QA check',

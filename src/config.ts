@@ -10,6 +10,11 @@ const usdcPriceSchema = z
   })
 
 const configSchema = z.object({
+  DEMAND_EVENT_RETENTION_DAYS: z.coerce.number().int().min(14).max(30).default(30),
+  DEMAND_PURCHASE_RETENTION_DAYS: z.coerce.number().int().min(14).max(90).default(90),
+  DEMAND_MAX_EVENTS: z.coerce.number().int().min(1).max(50000).default(50000),
+  DEMAND_MAX_JOBS: z.coerce.number().int().min(1).max(50000).default(50000),
+  DEMAND_MAX_FEEDBACK: z.coerce.number().int().min(1).max(5000).default(5000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z
     .string()
@@ -110,6 +115,11 @@ const configSchema = z.object({
 })
 
 export type Config = {
+  DEMAND_EVENT_RETENTION_DAYS?: number
+  DEMAND_PURCHASE_RETENTION_DAYS?: number
+  DEMAND_MAX_EVENTS?: number
+  DEMAND_MAX_JOBS?: number
+  DEMAND_MAX_FEEDBACK?: number
   NODE_ENV: 'development' | 'test' | 'production'
   PORT: number
   DATA_DIR: string
@@ -225,3 +235,8 @@ export function validateConfig(cfg: Config): void {
 }
 
 export const config: Config = loadConfig()
+
+export function demandLimits(cfg?: Config) {
+  return {eventDays:cfg?.DEMAND_EVENT_RETENTION_DAYS??30, purchaseDays:cfg?.DEMAND_PURCHASE_RETENTION_DAYS??90,
+    maxEvents:cfg?.DEMAND_MAX_EVENTS??50000,maxJobs:cfg?.DEMAND_MAX_JOBS??50000,maxFeedback:cfg?.DEMAND_MAX_FEEDBACK??5000}
+}
