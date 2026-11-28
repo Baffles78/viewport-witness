@@ -2,27 +2,44 @@
 
 **Check a deployed website before sign-off.** Get screenshots, accessibility and layout
 evidence across three screen sizes without setting up a browser. Public HTTPS pages only.
+A standard report costs **$0.08 USDC**; its prioritized release brief adds no fee.
 
-[Free sample report](https://qa.honeygate.app/samples/example/) · [Start with a no-payment budget preview](docs/QUICKSTART.md)
+[Inspect the free before/after example](https://qa.honeygate.app/samples/release-brief/) · [Start with a no-payment budget preview](docs/QUICKSTART.md)
 
-The sample is a static local-test demonstration.
+## See the evidence before setting up payment
+
+This saved synthetic demonstration shows phone layout overflow, an unnamed button and a
+console error, followed by their resolution at automated check/rule level. It is not a
+customer result, a current-site assessment, or proof that a release is safe. No wallet or
+payment is needed to inspect it.
+
+| Before: phone layout overflow | After: wrapping layout and a labelled button |
+| --- | --- |
+| ![Synthetic phone page before repair, with content clipped at the right edge and an unnamed button](samples/release-brief/broken/phonePortrait.png) | ![Synthetic phone page after repair, with wrapped content and a Choose Starter button](samples/release-brief/fixed/phonePortrait.png) |
+
+The [saved brief and full evidence](https://qa.honeygate.app/samples/release-brief/) include
+all three viewports and the observed changes. A real before/after comparison is a separate
+**$0.12 USDC** operation requiring a completed, unexpired baseline; it is not included in
+the $0.08 standard report. Findings and fix-verification steps guide further checks and do
+not replace manual testing.
+
+## Start with the current client
 
 Published [client 0.3.1](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.3.1)
-adds clearer safe doctor diagnostics. Copy its pinned command from the [setup guide](docs/CLIENT-SETUP.md).
-Report clarity is deployed; see the [release receipt](docs/CLARITY-RELEASE-20261122.md) for checks and limits.
+provides free doctor diagnostics and staged Windows setup. Copy its pinned command from the
+[setup guide](docs/CLIENT-SETUP.md). Doctor needs no credentials and never signs or pays.
+The client runs through `npx` with Node.js 22.12.0 or newer; no checkout, build or local browser
+installation is required.
 
-Released additions: [repair verification, annotated screenshots, local visual
-exclusions and resource evidence](docs/QA-EVIDENCE.md). Visual exclusions run locally.
-
-The [first-purchase quickstart](docs/QUICKSTART.md) shows a no-wallet preview with network,
+The [first-purchase quickstart](docs/QUICKSTART.md) shows an unpaid budget preview with network,
 recipient and price, the `--wallet cdp` shortcut for an existing CDP Base account, and
 `--resume --output <same-directory>` to retrieve an accepted job without signing or paying again.
-The [ready-to-run client 0.2.0](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.2.0)
-runs through `npx` with Node.js 22.12.0 or newer: no checkout, build or local browser installation.
+Paid execution requires an existing compatible wallet and explicit spending approval.
 
-The reviewed dependency update is deployed and client 0.2.0 is published as an immutable
-pilot release. The older client-v0.1.0 archive is preserved unchanged. See the
-[release evidence](docs/DEPENDENCY-RELEASE-20261122.md) for source, checksums and verification limits.
+Released capabilities include [repair verification, annotated screenshots, visual exclusions
+and resource evidence](docs/QA-EVIDENCE.md), plus the [release brief](docs/RELEASE-CHECK-PILOT.md).
+Historical release evidence remains in the [clarity receipt](docs/CLARITY-RELEASE-20261122.md)
+and [dependency receipt](docs/DEPENDENCY-RELEASE-20261122.md); older immutable client releases remain available.
 
 Two low-resource paid agent tools complement browser QA: `extract_page` converts one public HTML page to deterministic Markdown for $0.005 USDC, and `web_release_gate` passively checks one public page's release security controls for $0.05 USDC. Both share the Base/Solana x402 rails, idempotency protection, single-worker queue, and seven-day report lifecycle. They do not accept caller-supplied HTML, credentials, cookies, custom headers, uploads, or private-network targets.
 
