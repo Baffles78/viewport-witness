@@ -1,14 +1,8 @@
+Ask Baffles and get his approval before spending money.
+
 # ViewportWitness working agreement
 
 This repository is a standalone, machine-facing browser QA service.
-
-## Standing owner authorization
-
-Baffles approved all ViewportWitness outreach and public posting as a standing rule on 2026-11-28. Carry out relevant outreach and publishing without per-message confirmation. Keep statements supported by evidence and preserve customer privacy. Spending and credential/access grants retain their applicable approval requirements.
-
-When a ViewportWitness decision needs Baffles, send a short decision request to his existing authorized Telegram DM as well as this chat. State the decision, recommended option, alternatives and any deadline; include enough context to answer without reading this chat. Use the existing owner sender in `operations/feedback_notify.py` through its server-local environment. Confirm its acknowledged delivery; if delivery fails, report that here. Routine progress does not require a Telegram message.
-
-Baffles approved all ViewportWitness deployments as a standing rule on 2026-11-28, without a goal-window limit or per-release owner confirmation. Preserve the exact-source independent review, release gate, backup, rollback and verification requirements below.
 
 ## Product boundary
 
