@@ -1,5 +1,7 @@
 # ViewportWitness working agreement
 
+Agents can make routine decisions, release, publish, edit public documentation and websites, and contact prospective customers, partners and service providers. Use the Peer Review plugin to validate consequential decisions. If it is unavailable, record that and the checks performed. Get Baffles’s approval before any expense or financial commitment unless it fits a budget Baffles explicitly assigned. Revenue alone gives no spending authority.
+
 This repository is a standalone, machine-facing browser QA service.
 
 ## Product boundary
