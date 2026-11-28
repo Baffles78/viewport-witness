@@ -1,0 +1,65 @@
+import { describe, it, expect } from 'vitest'
+import { buildReleaseCheck } from '../src/release-brief.js'
+import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
+describe('private release brief', () => {
+  it('withholds repair claims when current evidence is stale or dates are malformed', () => {
+    const before = makeReport(),
+      after = makeReport()
+    before.viewports.desktop = { ...makeViewport('desktop'), overflowDetected: true }
+    after.expiresAt = PAST
+    expect(buildReleaseCheck(after, NOW, before).repairReview?.resolved).toHaveLength(0)
+    after.expiresAt = before.expiresAt
+    before.createdAt = 'invalid'
+    expect(buildReleaseCheck(after, NOW, before).repairReview?.resolved).toHaveLength(0)
+  })
+  it('does not hide a severe finding after the input normalization cap', () => {
+    const report = makeReport()
+    report.diagnosis.findings = Array.from({ length: 13 }, (_, i) => ({
+      code: 'finding-' + i,
+      severity: i === 12 ? ('high' as const) : ('low' as const),
+      viewports: ['desktop' as const],
+      diagnosis: 'fixture',
+      fix: 'review fixture',
+      locatorHints: [],
+    }))
+    const r = buildReleaseCheck(report, NOW)
+    expect(r.actions[0]?.code).toBe('finding-12')
+    expect(r.remainingFindingGroups).toBe(8)
+  })
+  it('qualifies a clean result and never promises release safety', () => {
+    const r = buildReleaseCheck(makeReport(), NOW)
+    expect(r.decision).toBe('no_blockers_observed')
+    expect(r.actions).toHaveLength(0)
+    expect(r.limitations.join(' ')).toContain('do not establish release safety')
+  })
+  it('ranks findings, attaches observed screenshot paths and bounds the action list', () => {
+    const report = makeReport()
+    report.diagnosis.findings = Array.from({ length: 8 }, (_, i) => ({
+      code: 'finding-' + i,
+      severity: i === 7 ? ('high' as const) : ('low' as const),
+      viewports: ['desktop' as const],
+      diagnosis: 'fixture',
+      fix: 'review fixture',
+      locatorHints: ['untrusted'],
+    }))
+    const r = buildReleaseCheck(report, NOW)
+    expect(r.actions[0]?.code).toBe('finding-7')
+    expect(r.actions).toHaveLength(5)
+    expect(r.remainingFindingGroups).toBe(3)
+    expect(r.actions[0]?.evidence[0]?.screenshot).toContain('/screenshots/desktop')
+  })
+  it('never converts missing or expired evidence into a clean result', () => {
+    expect(buildReleaseCheck(makeReport({ expiresAt: PAST }), NOW).decision).toBe('inconclusive')
+  })
+  it('compares measured before-and-after checks and rejects reversed/stale baselines', () => {
+    const before = makeReport(),
+      after = makeReport()
+    before.viewports.desktop = { ...makeViewport('desktop'), overflowDetected: true }
+    after.viewports.phonePortrait = { ...makeViewport('phonePortrait'), consoleErrors: ['fixture'] }
+    const r = buildReleaseCheck(after, NOW, before)
+    expect(r.repairReview?.resolved.some((f) => f.check === 'responsive-layout')).toBe(true)
+    expect(r.repairReview?.newFindings.some((f) => f.check === 'console-errors')).toBe(true)
+    before.expiresAt = PAST
+    expect(buildReleaseCheck(after, NOW, before).repairReview?.resolved).toHaveLength(0)
+  })
+})
