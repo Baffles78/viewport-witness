@@ -3,12 +3,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { chromium, type Browser } from 'playwright'
 import type { JobStore } from '../db.js'
-import type {
-  QAReport,
-  Viewport,
-  ViewportResult,
-  StoredReport,
-} from '../types.js'
+import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { VIEWPORT_NAMES } from '../types.js'
 import { runViewportCheck } from './browser.js'
 import { buildVerdict, computeReportStatus } from './verdict.js'
@@ -203,13 +198,16 @@ export class WorkerRunner {
         })
       }
     } catch (err: unknown) {
-      const msg = timedOut ? 'job_timeout' : (err as Error).message ?? 'unknown'
+      const msg = timedOut ? 'job_timeout' : ((err as Error).message ?? 'unknown')
       if (msg === 'job_timeout' || msg === 'job_aborted') {
         // A browser or third-party call may ignore AbortSignal. Bound cleanup so this
         // worker does not remain stuck forever, and avoid overlapping a retry with
         // work that might still be active.
         const settled = await Promise.race([
-          workPromise.then(() => true, () => true),
+          workPromise.then(
+            () => true,
+            () => true,
+          ),
           new Promise<false>((resolve) => setTimeout(() => resolve(false), 1_000)),
         ])
         if (!settled && !this.shuttingDown) {
@@ -293,9 +291,14 @@ export class WorkerRunner {
           job.request.assertions ?? [],
         )
         viewportResults[viewport] = result
-        if (!result.annotations && (result.layoutLocatorHints.length > 0 ||
-            result.accessibility.violations.some((v) => v.nodes.some((n) => n.locator)))) {
-          limitations.push(`viewport:${viewport} annotated screenshot unavailable; inspect original evidence.`)
+        if (
+          !result.annotations &&
+          (result.layoutLocatorHints.length > 0 ||
+            result.accessibility.violations.some((v) => v.nodes.some((n) => n.locator)))
+        ) {
+          limitations.push(
+            `viewport:${viewport} annotated screenshot unavailable; inspect original evidence.`,
+          )
         }
         if (result.layoutObservation !== 'measured') {
           limitations.push(`viewport:${viewport} layout observation unavailable.`)
@@ -332,7 +335,11 @@ export class WorkerRunner {
       0,
     )
     const totalErrors = Object.values(viewportResults).reduce(
-      (sum, vr) => sum + (vr?.consoleErrors.length ?? 0) + (vr?.failedRequests.length ?? 0),
+      (sum, vr) =>
+        sum +
+        (vr?.consoleErrors.length ?? 0) +
+        (vr?.failedRequests.length ?? 0) +
+        (vr?.javascriptErrorCount ?? 0),
       0,
     )
 
@@ -414,8 +421,12 @@ export class WorkerRunner {
         publicViewportResults,
         job.request.visualExclusions,
       )
-      if (Object.values(reportObj.comparison.visual).some((entry) => (entry?.excludedPixels ?? 0) > 0)) {
-        reportObj.limitations.push('Explicit visual exclusions were applied. Raw changes remain reported; zero filtered differences do not prove a repair or certify release safety. Nonvisual findings are unaffected.')
+      if (
+        Object.values(reportObj.comparison.visual).some((entry) => (entry?.excludedPixels ?? 0) > 0)
+      ) {
+        reportObj.limitations.push(
+          'Explicit visual exclusions were applied. Raw changes remain reported; zero filtered differences do not prove a repair or certify release safety. Nonvisual findings are unaffected.',
+        )
         reportObj.checksPerformed.push('visual:explicit-exclusions')
       }
       if (!reportObj.comparison.evidenceComplete) {
@@ -425,7 +436,8 @@ export class WorkerRunner {
         reportObj.verdict.recommendedActions.unshift({
           code: 'incomplete_comparison',
           priority: 'high',
-          detail: 'Create a new complete baseline and run the comparison again.',
+          detail:
+            'Inspect the existing baseline, current evidence and limitations. Incomplete comparison evidence cannot verify a repair; do not automatically repay, retry or relax protections.',
         })
       }
       const changed = Object.values(reportObj.comparison.visual).some(
@@ -436,8 +448,15 @@ export class WorkerRunner {
       )
       if (excludedChanges) {
         reportObj.verdict.warnings += 1
-        reportObj.verdict.reasons.push('Visual changes exist inside excluded regions; inspect the raw screenshots before accepting a repair.')
-        reportObj.verdict.recommendedActions.push({ code: 'excluded_visual_change', priority: 'medium', detail: 'Review the declared exclusions and original screenshots; filtered zero is not evidence of a repair.' })
+        reportObj.verdict.reasons.push(
+          'Visual changes exist inside excluded regions; inspect the raw screenshots before accepting a repair.',
+        )
+        reportObj.verdict.recommendedActions.push({
+          code: 'excluded_visual_change',
+          priority: 'medium',
+          detail:
+            'Review the declared exclusions and original screenshots; filtered zero is not evidence of a repair.',
+        })
         if (reportObj.verdict.decision === 'safe_to_ship') reportObj.verdict.decision = 'review'
       }
       if (changed) {

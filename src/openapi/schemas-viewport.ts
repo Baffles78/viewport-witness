@@ -27,7 +27,35 @@ export const viewportSchemas = {
       screenshotSha256: { type: 'string' },
       annotations: { $ref: '#/components/schemas/ScreenshotAnnotations' },
       consoleErrors: { type: 'array', items: { type: 'string' }, maxItems: 50 },
-      pageCrash: { type: 'boolean' },
+      pageCrash: {
+        type: 'boolean',
+        description: 'Actual renderer crash event; uncaught JavaScript exceptions are separate.',
+      },
+      javascriptErrorCount: { type: 'integer', minimum: 0, maximum: 50000 },
+      scanCoverage: {
+        type: 'object',
+        required: ['complete', 'blockedRequests', 'reasons'],
+        description:
+          'Scanner restrictions make coverage incomplete; raw observations are retained and are not conclusively attributed to target defects. Absent on legacy reports.',
+        properties: {
+          complete: { type: 'boolean' },
+          blockedRequests: { type: 'integer', minimum: 0, maximum: 50000 },
+          reasons: {
+            type: 'array',
+            maxItems: 5,
+            items: {
+              type: 'string',
+              enum: [
+                'request_limit',
+                'response_limit',
+                'redirect_limit',
+                'url_policy',
+                'validation_error',
+              ],
+            },
+          },
+        },
+      },
       failedRequests: {
         type: 'array',
         maxItems: 50,

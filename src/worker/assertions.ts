@@ -1,4 +1,21 @@
-import type { QAReport, Viewport, ViewportResult } from '../types.js'
+import { hasLimitedScan } from '../report-coverage.js'
+import type { AssertionResult, QAReport, Viewport, ViewportResult } from '../types.js'
+
+export function coverageAssertions(
+  assertions: AssertionResult[],
+  limited: boolean,
+): AssertionResult[] {
+  return assertions.map((assertion) =>
+    limited
+      ? {
+          ...assertion,
+          passed: false,
+          measured: false,
+          detail: 'Scanner restrictions limited this assertion observation.',
+        }
+      : assertion,
+  )
+}
 
 export function summarizeAssertions(
   viewports: Partial<Record<Viewport, ViewportResult>>,
@@ -8,9 +25,11 @@ export function summarizeAssertions(
   let failed = 0
   let unavailable = 0
   for (const [viewport, result] of Object.entries(viewports) as Array<[Viewport, ViewportResult]>) {
-    const viewportAssertions = result.assertions ?? []
+    const viewportAssertions = coverageAssertions(result.assertions ?? [], hasLimitedScan(result))
     results[viewport] = viewportAssertions
-    passed += viewportAssertions.filter((assertion) => assertion.passed).length
+    passed += viewportAssertions.filter(
+      (assertion) => assertion.passed && assertion.measured !== false,
+    ).length
     failed += viewportAssertions.filter(
       (assertion) => !assertion.passed && assertion.measured !== false,
     ).length

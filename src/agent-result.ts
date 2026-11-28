@@ -1,3 +1,4 @@
+import { coverageFindings, hasLimitedScan } from './report-coverage.js'
 import type { QAReport, Viewport } from './types.js'
 
 export type AgentDecision = 'safe_to_ship' | 'failed' | 'review' | 'inconclusive'
@@ -62,6 +63,7 @@ function checkEvidenceBound(viewports: QAReport['viewports']): boolean {
       const result = viewports[vp]
       return (
         result?.loadStatus === 'success' &&
+        !hasLimitedScan(result) &&
         result?.accessibility?.completed === true &&
         result?.layoutObservation === 'measured'
       )
@@ -94,7 +96,7 @@ function isInconsistentStatusVerdict(
 function buildFindings(report: QAReport): AgentFinding[] {
   const raw = report?.diagnosis?.findings
   if (!Array.isArray(raw)) return []
-  return raw
+  return coverageFindings(report.viewports, raw)
     .slice(0, MAX_FINDINGS)
     .map((f): AgentFinding | null => {
       if (!f || typeof f.code !== 'string' || !f.code) return null
