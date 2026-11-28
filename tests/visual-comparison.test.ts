@@ -34,7 +34,10 @@ async function compare(): Promise<Comparison> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-compare-'))
   await fs.mkdir(path.join(dir, 'current'))
   const shots: Record<string, { path: string; sha256: string }> = {}
-  for (const [job, red] of [['base', 0], ['current', 255]] as const) {
+  for (const [job, red] of [
+    ['base', 0],
+    ['current', 255],
+  ] as const) {
     for (const v of ['phonePortrait', 'phoneLandscape']) {
       const file = path.join(dir, `${job}-${v}.png`)
       await png(file, v === 'phonePortrait' ? red : 0)
@@ -44,7 +47,10 @@ async function compare(): Promise<Comparison> {
   const reportPath = path.join(dir, 'base.json')
   await fs.writeFile(
     reportPath,
-    JSON.stringify({ summary: { totalErrors: 1 }, viewports: { desktop: viewport(['old', 'kept']) } }),
+    JSON.stringify({
+      summary: { totalErrors: 1 },
+      viewports: { desktop: viewport(['old', 'kept']) },
+    }),
   )
   const store = {
     getJob: (id: string) => (id === 'base' ? { status: 'complete', reportPath } : undefined),
@@ -64,8 +70,13 @@ describe('baseline comparison', () => {
     expect(result.visual.phonePortrait.diffImageUrl).toBe('/v1/checks/current/diffs/phonePortrait')
     expect(result.visual.phoneLandscape.changedPixels).toBe(0)
     expect(result.evidenceComplete).toBe(false)
-    expect(result.evidenceLimitations).toEqual(['desktop: screenshot evidence is missing.'])
-    expect(result.accessibility).toEqual({ newViolationIds: ['new'], resolvedViolationIds: ['old'] })
+    expect(result.evidenceLimitations).toEqual([
+      'phonePortrait: final rendered origins changed or are unknown.',
+      'phoneLandscape: final rendered origins changed or are unknown.',
+      'desktop: final rendered origins changed or are unknown.',
+      'desktop: screenshot evidence is missing.',
+    ])
+    expect(result.accessibility).toEqual({ newViolationIds: ['new'], resolvedViolationIds: [] })
     expect(result.errors).toEqual({ baseline: 1, current: 2, delta: 1 })
   })
 })

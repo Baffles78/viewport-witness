@@ -1,3 +1,4 @@
+import { hasLimitedScan, renderedOrigin } from './scan-coverage.js'
 import { createHash } from 'node:crypto'
 import {
   VIEWPORT_NAMES,
@@ -32,6 +33,7 @@ type Views = Partial<Record<Viewport, ViewportResult>>
 function loadMeasured(result: ViewportResult | undefined): boolean {
   return (
     !!result &&
+    !hasLimitedScan(result) &&
     result.loadStatus === 'success' &&
     !result.pageCrash &&
     result.screenshotBytes > 0 &&
@@ -47,10 +49,12 @@ function state(before: Observation, after: Observation): RepairState | undefined
 }
 
 function observation(result: ViewportResult | undefined, check: string): Observation {
-  if (!result) return { measured: false, broken: false }
+  if (!result || hasLimitedScan(result)) return { measured: false, broken: false }
   const loaded = loadMeasured(result)
   switch (check) {
     case 'page-load':
+      if (result.pageCrash && result.javascriptErrorCount === undefined)
+        return { measured: false, broken: true } // Legacy crash flag also included script exceptions.
       return {
         measured:
           loaded ||
@@ -62,7 +66,7 @@ function observation(result: ViewportResult | undefined, check: string): Observa
     case 'console-errors':
       return {
         measured: loaded && Array.isArray(result.consoleErrors),
-        broken: result.consoleErrors?.length > 0,
+        broken: result.consoleErrors?.length > 0 || (result.javascriptErrorCount ?? 0) > 0,
       }
     case 'failed-requests':
       return {
@@ -122,7 +126,8 @@ export function buildRepairVerification(
   const findings: RepairFinding[] = []
   const limitations = [
     'Verification is at check, accessibility-rule and exact-assertion level; it does not identify the same DOM node across visits. A rule may affect different nodes.',
-    'Both-clear checks are omitted. Missing, incomplete, capped or changed-expectation evidence cannot prove a fix. No additional browser visit or payment is made.',
+    'Changed or unknown final rendered origins and ambiguous legacy crash flags cannot prove repairs.',
+    'Scanner-restricted observations cannot verify repairs. Both-clear checks are omitted. Missing, incomplete, capped or changed-expectation evidence cannot prove a fix. No additional browser visit or payment is made.',
     'Successful page observations require original screenshot bytes and a recorded screenshot hash. Actual load failures can be observed without a screenshot.',
   ]
   if (!sameUrl)
@@ -136,7 +141,12 @@ export function buildRepairVerification(
     before: Observation,
     after: Observation,
   ): void => {
-    const outcome = sameUrl ? state(before, after) : 'could_not_verify'
+    const beforeOrigin = renderedOrigin(baseline.viewports?.[viewport]?.finalUrl ?? '')
+    const afterOrigin = renderedOrigin(current.viewports?.[viewport]?.finalUrl ?? '')
+    const outcome =
+      sameUrl && beforeOrigin !== null && beforeOrigin === afterOrigin
+        ? state(before, after)
+        : 'could_not_verify'
     if (!outcome) return
     findings.push({
       key: `${viewport}:${check}`,

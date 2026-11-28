@@ -1,3 +1,4 @@
+import { coverageAssertions } from './assertions.js'
 import crypto from 'crypto'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -13,20 +14,12 @@ import { createScreenshotAnnotations, type ScreenshotAnnotations } from './annot
 import type { Viewport, ViewportResult, PageAssertion } from '../types.js'
 import { VIEWPORTS as VP } from '../types.js'
 
-const MAX_REQUESTS = 100
-const MAX_RESPONSE_BYTES = 15 * 1024 * 1024 // 15 MB
-const MAX_CONSOLE_ERRORS = 50
-const MAX_FAILED_REQUESTS = 50
+import { BrowserObservation, redactOrigin as redactUrl } from './browser-observation.js'
+import {
+  MAX_BROWSER_REQUESTS as MAX_REQUESTS,
+  MAX_BROWSER_RESPONSE_BYTES as MAX_RESPONSE_BYTES,
+} from './scan-coverage.js'
 const JOB_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-function redactUrl(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl)
-    return `${u.protocol}//${u.hostname}`
-  } catch {
-    return '[redacted]'
-  }
-}
 
 export async function runViewportCheck(
   browser: Browser,
@@ -57,11 +50,9 @@ export async function runViewportCheck(
   try {
     const page: Page = await context.newPage()
     await installPerformanceObservers(page)
-    const consoleErrors: string[] = []
-    let pageCrash = false
-    const failedRequests: Array<{ url: string; status: number | null; reason: string }> = []
+    const observation = new BrowserObservation(page)
+    const { consoleErrors, failedRequests } = observation
     let requestCount = 0
-    let responseBytes = 0
     let redirectCount = 0
     let loadStatus: 'success' | 'timeout' | 'error' = 'error'
     let loadTimeMs = 0
@@ -72,43 +63,9 @@ export async function runViewportCheck(
     // follows redirects internally and can bypass per-request destination checks.
     const cdp = await context.newCDPSession(page)
     await cdp.send('Network.enable')
-    cdp.on('Network.dataReceived', (event) => {
-      responseBytes += event.encodedDataLength
-      if (responseBytes > MAX_RESPONSE_BYTES) {
-        void page.close({ runBeforeUnload: false }).catch(() => undefined)
-      }
-    })
-
-    // Console error listener
-    page.on('console', (msg) => {
-      if (msg.type() === 'error' && consoleErrors.length < MAX_CONSOLE_ERRORS) {
-        // Redact any URLs in console messages
-        const text = msg
-          .text()
-          .slice(0, 500)
-          .replace(/https?:\/\/[^\s"')]+/g, '[url]')
-        consoleErrors.push(text)
-      }
-    })
-
-    page.on('pageerror', () => {
-      pageCrash = true
-    })
-
-    page.on('crash', () => {
-      pageCrash = true
-    })
-
-    page.on('response', (response) => {
-      const status = response.status()
-      if (status >= 400 && failedRequests.length < MAX_FAILED_REQUESTS) {
-        failedRequests.push({
-          url: redactUrl(response.url()),
-          status,
-          reason: `http_${status}`,
-        })
-      }
-    })
+    cdp.on('Network.dataReceived', (event) =>
+      observation.transferred(event.encodedDataLength, page),
+    )
 
     // Request interception for SSRF and resource limiting
     await page.route('**/*', async (route) => {
@@ -117,11 +74,13 @@ export async function runViewportCheck(
 
       requestCount++
       if (requestCount > MAX_REQUESTS) {
+        observation.blocked('request_limit', reqUrl)
         await route.abort('blockedbyclient')
         return
       }
 
-      if (responseBytes > MAX_RESPONSE_BYTES) {
+      if (observation.responseBytes > MAX_RESPONSE_BYTES) {
+        observation.blocked('response_limit', reqUrl)
         await route.abort('blockedbyclient')
         return
       }
@@ -133,16 +92,11 @@ export async function runViewportCheck(
         const urlCheck = await validatePublicHttpsUrl(reqUrl)
         if (!urlCheck.valid) {
           await route.abort('blockedbyclient')
-          if (failedRequests.length < MAX_FAILED_REQUESTS) {
-            failedRequests.push({
-              url: redactUrl(reqUrl),
-              status: null,
-              reason: urlCheck.reason ?? 'blocked_url',
-            })
-          }
+          observation.blocked('url_policy', reqUrl, urlCheck.reason ?? 'blocked_url')
           return
         }
       } catch {
+        observation.blocked('validation_error', reqUrl)
         await route.abort('blockedbyclient')
         return
       }
@@ -155,6 +109,7 @@ export async function runViewportCheck(
           redirect = redirect.redirectedFrom()
         }
         if (depth > 5) {
+          observation.blocked('redirect_limit', reqUrl)
           await route.abort('blockedbyclient')
           return
         }
@@ -209,16 +164,20 @@ export async function runViewportCheck(
 
     const performanceEvidence = await collectPerformanceEvidence(page, {
       requestCount: Math.min(requestCount, MAX_REQUESTS + 1),
-      transferredBytes: Math.min(MAX_RESPONSE_BYTES, Math.max(0, Math.round(responseBytes))),
+      transferredBytes: Math.min(
+        MAX_RESPONSE_BYTES,
+        Math.max(0, Math.round(observation.responseBytes)),
+      ),
     })
 
     // Declarative, read-only assertions (src/worker/page-assertions.ts).
-    const assertionResults = await evaluatePageAssertions(
-      page,
-      assertions,
-      layoutData,
-      consoleErrors,
-    )
+    const assertionResults = await evaluatePageAssertions(page, assertions, layoutData, [
+      ...consoleErrors,
+      ...Array.from(
+        { length: Math.min(50, observation.javascriptErrorCount) },
+        () => 'Uncaught JavaScript exception observed.',
+      ),
+    ])
 
     // Interaction observations
     let interactionObservations: ViewportResult['interactionObservations'] = {
@@ -323,7 +282,9 @@ export async function runViewportCheck(
       screenshotSha256,
       ...(annotations ? { annotations } : {}),
       consoleErrors,
-      pageCrash,
+      pageCrash: observation.pageCrash,
+      javascriptErrorCount: observation.javascriptErrorCount,
+      scanCoverage: observation.coverage(),
       failedRequests,
       overflowDetected,
       offscreenElements,
@@ -332,7 +293,9 @@ export async function runViewportCheck(
       performance: performanceEvidence,
       accessibility: accessibilityResult,
       interactionObservations,
-      ...(assertionResults ? { assertions: assertionResults } : {}),
+      ...(assertionResults
+        ? { assertions: coverageAssertions(assertionResults, !observation.coverage().complete) }
+        : {}),
     }
   } finally {
     signal?.removeEventListener('abort', abortHandler)

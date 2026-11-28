@@ -1,3 +1,4 @@
+import { hasLimitedScan, renderedOrigin } from './scan-coverage.js'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { PNG } from 'pngjs'
@@ -31,6 +32,13 @@ export async function buildComparison(
     const baselineShot = store.getScreenshot(baselineJobId, viewport)
     const currentShot = store.getScreenshot(jobId, viewport)
     const current = currentViewports[viewport]
+    const beforeOrigin = renderedOrigin(baseline.viewports?.[viewport]?.finalUrl ?? '')
+    if (beforeOrigin === null || beforeOrigin !== renderedOrigin(current?.finalUrl ?? ''))
+      evidenceLimitations.push(`${viewport}: final rendered origins changed or are unknown.`)
+    if (hasLimitedScan(current) || hasLimitedScan(baseline.viewports?.[viewport]))
+      evidenceLimitations.push(
+        `${viewport}: scanner restrictions limit comparison evidence; no accessibility clearance is inferred.`,
+      )
     if (!baselineShot || !currentShot || !current) {
       evidenceLimitations.push(`${viewport}: screenshot evidence is missing.`)
       continue
@@ -68,10 +76,24 @@ export async function buildComparison(
         const filtered = compareWithExclusions(before, after, exclusions[viewport])
         changedPixels = filtered.summary.changedPixels
         diffBytes = filtered.diff
-        const { exclusions: applied, excludedPixels, includedPixels, rawChangedPixels, rawChangedPercent } = filtered.summary
-        exclusionEvidence = { exclusions: applied, excludedPixels, includedPixels, rawChangedPixels, rawChangedPercent }
+        const {
+          exclusions: applied,
+          excludedPixels,
+          includedPixels,
+          rawChangedPixels,
+          rawChangedPercent,
+        } = filtered.summary
+        exclusionEvidence = {
+          exclusions: applied,
+          excludedPixels,
+          includedPixels,
+          rawChangedPixels,
+          rawChangedPercent,
+        }
       } catch {
-        evidenceLimitations.push(`${viewport}: exclusions could not be applied to the screenshot evidence.`)
+        evidenceLimitations.push(
+          `${viewport}: exclusions could not be applied to the screenshot evidence.`,
+        )
         continue
       }
     }
@@ -81,7 +103,11 @@ export async function buildComparison(
       viewport,
       changedPixels,
       changedPercent: Number(
-        ((changedPixels / (exclusionEvidence.includedPixels ?? (currentPng.width * currentPng.height))) * 100).toFixed(4),
+        (
+          (changedPixels /
+            (exclusionEvidence.includedPixels ?? currentPng.width * currentPng.height)) *
+          100
+        ).toFixed(4),
       ),
       ...exclusionEvidence,
       diffImageUrl: `/v1/checks/${jobId}/diffs/${viewport}`,
@@ -101,7 +127,10 @@ export async function buildComparison(
   )
   const currentErrors = Object.values(currentViewports).reduce(
     (sum, result) =>
-      sum + (result?.consoleErrors.length ?? 0) + (result?.failedRequests.length ?? 0),
+      sum +
+      (result?.consoleErrors.length ?? 0) +
+      (result?.failedRequests.length ?? 0) +
+      (result?.javascriptErrorCount ?? 0),
     0,
   )
   return {
@@ -116,7 +145,9 @@ export async function buildComparison(
     visual,
     accessibility: {
       newViolationIds: [...currentIds].filter((id) => !baselineIds.has(id)).sort(),
-      resolvedViolationIds: [...baselineIds].filter((id) => !currentIds.has(id)).sort(),
+      resolvedViolationIds: evidenceLimitations.length
+        ? []
+        : [...baselineIds].filter((id) => !currentIds.has(id)).sort(),
     },
     errors: {
       baseline: baseline.summary.totalErrors,

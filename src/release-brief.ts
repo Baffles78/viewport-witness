@@ -1,3 +1,4 @@
+import { hasLimitedScan, renderedOrigin } from './worker/scan-coverage.js'
 import { buildRepairVerification } from './worker/repair-verification.js'
 import { buildAgentResult } from './agent-result.js'
 import { VIEWPORT_NAMES, type QAReport } from './types.js'
@@ -58,6 +59,15 @@ export function buildReleaseCheck(
             ? `${findings.length} prioritized finding groups need review.`
             : 'Review the full report; no prioritized finding groups were available.',
     evidenceComplete: agent.evidenceBound,
+    renderedPages: VIEWPORT_NAMES.map((viewport) => ({
+      viewport,
+      finalOrigin: renderedOrigin(report.viewports?.[viewport]?.finalUrl ?? ''),
+      redirectCount: report.viewports?.[viewport]?.redirectCount ?? null,
+      scannerLimited: hasLimitedScan(report.viewports?.[viewport]),
+      scanCoverage: report.viewports?.[viewport]?.scanCoverage ?? null,
+    })),
+    redirectScope:
+      'Observations concern the final rendered origin, including redirects; hosting-page controls may not be controlled by the submitted-page author.',
     decisionScope:
       'Inherited automated report assessment. Prioritized actions are review candidates, not independent proof of a blocking release defect or release approval.',
     actions: findings.slice(0, 5).map((finding, index) => ({
@@ -84,8 +94,17 @@ export function buildReleaseCheck(
                 offscreenElementCandidates: v.offscreenElements,
                 measurement: v.layoutObservation ?? 'unavailable',
               }
+            if (finding.code === 'scan-coverage-limited')
+              return {
+                scannerLimited: hasLimitedScan(v),
+                scanCoverage: v.scanCoverage ?? null,
+                retainedRequestCount: v.performance?.resources?.requestCount ?? null,
+              }
             if (finding.code === 'console-errors')
-              return { consoleErrorCount: v.consoleErrors.length }
+              return {
+                consoleErrorCount: v.consoleErrors.length,
+                javascriptErrorCount: v.javascriptErrorCount ?? 0,
+              }
             if (finding.code === 'failed-requests')
               return { failedRequestCount: v.failedRequests.length }
             if (finding.code.startsWith('accessibility:')) {
@@ -102,7 +121,9 @@ export function buildReleaseCheck(
             : null,
         })),
       verifyFix:
-        'After applying the fix, run the same check at all three viewports with fresh spending approval if paid. Inspect the new evidence and confirm this finding is resolved. A new report does not prove the fix by itself.',
+        finding.code === 'scan-coverage-limited'
+          ? 'Inspect the existing report and restrictions. A limited scan cannot establish a fix; do not automatically repay, retry or relax protections.'
+          : 'After applying the fix, run the same check at all three viewports with fresh spending approval if paid. Inspect the new evidence and confirm this finding is resolved. A new report does not prove the fix by itself.',
     })),
     remainingFindingGroups: Math.max(0, raw.length - 5),
     findingCountScope: 'Count of supplied diagnosis groups; input report may already cap findings.',

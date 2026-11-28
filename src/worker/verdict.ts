@@ -1,3 +1,4 @@
+import { hasLimitedScan } from './scan-coverage.js'
 import type { MachineVerdict, QAReport, Viewport, ViewportResult } from '../types.js'
 import { VIEWPORT_NAMES } from '../types.js'
 import { summarizeAccessibility } from './accessibility-summary.js'
@@ -6,11 +7,9 @@ import { summarizeAccessibility } from './accessibility-summary.js'
 export function computeReportStatus(
   viewports: Partial<Record<Viewport, ViewportResult>>,
 ): 'PASS' | 'FAIL' | 'INCONCLUSIVE' {
-  const results = Object.values(viewports).filter(
-    (v): v is ViewportResult => v !== undefined,
-  )
+  const results = Object.values(viewports).filter((v): v is ViewportResult => v !== undefined)
 
-  if (results.length === 0) return 'INCONCLUSIVE'
+  if (results.length === 0 || results.some(hasLimitedScan)) return 'INCONCLUSIVE'
 
   const hasLoadFailure = results.some((r) => r.loadStatus !== 'success')
   const hasCriticalViolations = results.some((r) =>
@@ -20,6 +19,7 @@ export function computeReportStatus(
   const hasFunctionalFailure = results.some(
     (r) =>
       r.pageCrash ||
+      (r.javascriptErrorCount ?? 0) > 0 ||
       r.consoleErrors.length > 0 ||
       r.failedRequests.length > 0 ||
       r.overflowDetected ||
@@ -50,6 +50,20 @@ export function buildVerdict(
   let blockingIssues = 0
   let warnings = 0
   for (const [viewport, result] of Object.entries(viewports) as Array<[Viewport, ViewportResult]>) {
+    if (hasLimitedScan(result)) {
+      warnings++
+      reasons.push(
+        `${viewport}: scanner safety or resource restrictions limited coverage; target errors are not conclusively attributed.`,
+      )
+      actions.push({
+        code: 'scan_coverage_limited',
+        priority: 'high',
+        viewport,
+        detail:
+          'Inspect restrictions and raw evidence before target changes; do not automatically retry or relax protections.',
+      })
+      continue
+    }
     if (result.loadStatus !== 'success' || result.pageCrash) {
       blockingIssues++
       reasons.push(`${viewport}: page did not load cleanly.`)
@@ -73,7 +87,12 @@ export function buildVerdict(
         detail: 'Fix serious accessibility violations.',
       })
     }
-    if (result.consoleErrors.length + result.failedRequests.length > 0) {
+    if (
+      result.consoleErrors.length +
+        result.failedRequests.length +
+        (result.javascriptErrorCount ?? 0) >
+      0
+    ) {
       blockingIssues++
       reasons.push(`${viewport}: browser or network errors were observed.`)
       actions.push({

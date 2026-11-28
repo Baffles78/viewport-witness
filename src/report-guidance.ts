@@ -1,3 +1,4 @@
+import { coverageFindings, hasLimitedScan } from './worker/scan-coverage.js'
 import { VIEWPORT_NAMES, type QAReport, type Viewport, type ViewportResult } from './types.js'
 import { summarizeAccessibility } from './worker/accessibility-summary.js'
 
@@ -76,7 +77,7 @@ export function buildDiagnosis(
         locatorHints: [],
       })
     }
-    if (result.consoleErrors.length > 0) {
+    if (result.consoleErrors.length > 0 || (result.javascriptErrorCount ?? 0) > 0) {
       addFinding(findings, {
         code: 'console-errors',
         severity: 'high',
@@ -178,10 +179,11 @@ export function buildDiagnosis(
       : `${findings.length} actionable problem ${findings.length === 1 ? 'type was' : 'types were'} found. ${findings.some((finding) => finding.severity === 'high') ? 'Start with the high-severity fixes' : 'Review the warning guidance'} and rerun the same check.`
 
   return {
-    overview:
-      coverage.incompleteRuleOccurrences > 0
+    overview: VIEWPORT_NAMES.some((v) => hasLimitedScan(viewports[v]))
+      ? 'Scanner restrictions limited coverage. Inspect restrictions and raw observations before attributing defects or changing target code.'
+      : coverage.incompleteRuleOccurrences > 0
         ? `${overview} ${coverage.incompleteRuleOccurrences} accessibility rule checks were inconclusive and need manual review; these are not confirmed violations.`
         : overview,
-    findings: findings.slice(0, MAX_FINDINGS),
+    findings: coverageFindings(viewports, findings).slice(0, MAX_FINDINGS),
   }
 }

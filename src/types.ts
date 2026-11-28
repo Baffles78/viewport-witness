@@ -120,6 +120,8 @@ export interface PerformanceEvidence {
 }
 
 export interface ViewportResult {
+  scanCoverage?: import('./worker/scan-coverage.js').ScanCoverage
+  javascriptErrorCount?: number
   annotations?: import('./worker/annotations.js').ScreenshotAnnotations
   viewport: Viewport
   dimensions: ViewportDimensions
@@ -259,7 +261,11 @@ export interface JobRecord {
   error: string | null
   retryCount: number
   kind: JobKind
-  request: { assertions?: PageAssertion[]; maxOutputTokens?: number; visualExclusions?: VisualExclusions }
+  request: {
+    assertions?: PageAssertion[]
+    maxOutputTokens?: number
+    visualExclusions?: VisualExclusions
+  }
   baselineJobId: string | null
   settlementState?: 'settling' | 'settled' | 'unknown' | 'rejected' | null | undefined
   settlementNetwork?: string | null | undefined
