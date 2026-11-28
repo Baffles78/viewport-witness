@@ -129,6 +129,8 @@ The saved evidence is in `samples/release-demo/`; it is explicitly synthetic, no
 
 ## Get the short release brief
 
+[Inspect a free saved brief](https://qa.honeygate.app/samples/release-brief/) before buying. It shows real browser captures of synthetic local HTML, not a customer deployment or current target health. No wallet or payment is needed to view it.
+
 After your browser report completes, retrieve `releaseBriefUrl` from the report (HTTP or MCP `get_report`), or request `GET /v1/checks/{jobId}/release-brief`.
 
 This pilot view is free once the report exists. It performs no extra scan and does not sign, retry or authorize a payment. It puts up to five prioritized finding groups first, with measured evidence, screenshot/annotation links and a verification step. Potential offscreen content is distinguished from measured horizontal overflow. It never promises release safety.

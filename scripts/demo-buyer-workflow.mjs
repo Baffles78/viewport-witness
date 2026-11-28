@@ -1,3 +1,4 @@
+import { installDemoFixtureTransport } from './lib/demo-fixture-transport.mjs'
 /** Isolated buyer workflow: real browser evidence + real SDK signatures, simulated payment acceptance.
  * No funded wallet, blockchain submission, production API call, or customer data.
  */
@@ -61,44 +62,7 @@ const requirement = {
 const challenge = { x402Version: 2, resource: { url: endpoint }, accepts: [requirement] }
 try {
   await runner.start()
-  // Test-only transport interception. The production worker's target policy still runs
-  // before route.continue; then we supply the named synthetic HTML instead of the network page.
-  const browser = runner.browser
-  const newContext = browser.newContext.bind(browser)
-  browser.newContext = async (...args) => {
-    const context = await newContext(...args),
-      newPage = context.newPage.bind(context)
-    context.newPage = async () => {
-      const page = await newPage(),
-        register = page.route.bind(page)
-      page.route = async (pattern, handler) =>
-        register(pattern, (route) =>
-          handler(
-            new Proxy(route, {
-              get(target, key) {
-                if (key === 'continue')
-                  return async () => {
-                    if (!route.request().url().startsWith('https://example.com'))
-                      throw new Error('Fixture attempted an unexpected network target')
-                    await route.fulfill({
-                      status: 200,
-                      contentType: 'text/html',
-                      body: await fs.readFile(
-                        path.join(root, `examples/release-demo/${fixture}.html`),
-                        'utf8',
-                      ),
-                    })
-                  }
-                const value = Reflect.get(target, key)
-                return typeof value === 'function' ? value.bind(target) : value
-              },
-            }),
-          ),
-        )
-      return page
-    }
-    return context
-  }
+  installDemoFixtureTransport(runner.browser, () => fs.readFile(path.join(root, `examples/release-demo/${fixture}.html`), 'utf8'))
   api = http.createServer(createApp(store, runner, config))
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve))
   const apiBase = `http://127.0.0.1:${api.address().port}`

@@ -1,0 +1,11 @@
+# Free release brief preview evidence
+
+Purpose: let a builder inspect the release brief before payment, then measure actual purchases/repeat use separately. This is sales-enablement evidence, not customer validation.
+
+Regeneration: build TypeScript and run `node scripts/generate-release-brief-sample.mjs`. The generator uses the existing synthetic broken/fixed HTML, the real local test-mode Chromium worker and the release-brief builder. The shared script-only transport substitutes fixture HTML after normal public-target validation. It permits only the exact https://example.com origin and preserves abort binding. No wallet creation, signing, blockchain call, payment or production API call occurs. The old signing demo was not executed.
+
+Generated November 28: six original screenshots at the three required viewports, FAIL before, no_blockers_observed afterward at the recorded evaluation time, eight resolved check/rule observations. Source screenshots, reports and brief JSON are saved under samples/release-brief. Screenshot hashes are retained. Historical demonstrations are explicitly not customer evidence, a current health check or an actual Example Domain scan. The report timestamps and expiry fields are not rewritten to suggest current health.
+
+The static sample is served through fixed Markdown/JSON/PNG routes with restrictive Content-Security-Policy and nosniff. No caller-supplied file path is used. Root service information and OpenAPI point to it. Docker includes the generated assets. The public page is plain text/Markdown rather than a new application UI; the HTTP API remains primary. A complete standard report still costs $0.08 USDC only with caller approval, and comparison scans retain their separate existing price.
+
+Independent working-tree review found no material issue and verified all six screenshot hashes. Fifteen focused application tests and three script transport tests passed independently. Full local checks passed before immutable acceptance. Saved conclusions remain historical after report expiry; the notice explains that limitation. Promotion requires exact-source review, a preserved backup/rollback and unpaid public checks under Baffles's standing deployment authorization.

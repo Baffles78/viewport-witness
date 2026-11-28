@@ -8,7 +8,7 @@ Baffles approved all ViewportWitness outreach and public posting as a standing r
 
 When a ViewportWitness decision needs Baffles, send a short decision request to his existing authorized Telegram DM as well as this chat. State the decision, recommended option, alternatives and any deadline; include enough context to answer without reading this chat. Use the existing owner sender in `operations/feedback_notify.py` through its server-local environment. Confirm its acknowledged delivery; if delivery fails, report that here. Routine progress does not require a Telegram message.
 
-For the product-validation goal ending 2026-12-12, Baffles also authorized deployments as needed. Preserve the exact-source independent review, release gate, rollback and verification requirements below.
+Baffles approved all ViewportWitness deployments as a standing rule on 2026-11-28, without a goal-window limit or per-release owner confirmation. Preserve the exact-source independent review, release gate, backup, rollback and verification requirements below.
 
 ## Product boundary
 

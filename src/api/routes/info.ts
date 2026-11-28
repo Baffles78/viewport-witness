@@ -95,6 +95,7 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
       skillDocs: '/skill.md',
       agentLanding: '/agents',
       sampleReport: '/samples/example/',
+      releaseBriefSample: '/samples/release-brief/',
       health: '/health',
       ready: '/ready',
       paymentDiscovery: '/.well-known/x402',

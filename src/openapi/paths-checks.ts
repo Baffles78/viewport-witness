@@ -2,6 +2,17 @@ import { x402Security, createCheckRequestSchema } from './shared.js'
 
 // OpenAPI section: Browser QA checks: create, status and screenshots.
 export const checkPaths = {
+  '/samples/release-brief/preview.json': {
+    get: {
+      summary: 'Inspect a free synthetic release brief before buying',
+      security: [],
+      description:
+        'Saved real browser captures of synthetic local HTML, with before/after check-level evidence. No wallet, signing, payment or production API call. Historical demonstration, not current target health or customer evidence.',
+      responses: {
+        '200': { description: 'Labelled saved before/after brief with screenshot links.' },
+      },
+    },
+  },
   '/v1/checks/{id}/release-brief': {
     get: {
       summary: 'Get a prioritized release brief from an existing browser report',

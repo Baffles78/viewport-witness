@@ -64,6 +64,8 @@ const documentPaths = new Set([
   '/llms.txt',
   '/.well-known/x402',
   '/.well-known/mcp.json',
+  '/samples/release-brief/',
+  '/samples/release-brief/preview.json',
 ])
 
 export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHandler {
