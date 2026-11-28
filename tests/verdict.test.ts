@@ -31,7 +31,9 @@ describe('machine verdict', () => {
       decision: 'safe_to_ship',
       blockingIssues: 0,
       warnings: 0,
-      reasons: ['Accessibility scan coverage: 2 of 3 viewport scans completed. Missing scans are unassessed, not a zero-violation result.'],
+      reasons: [
+        'Accessibility scan coverage: 2 of 3 viewport scans completed. Missing scans are unassessed, not a zero-violation result.',
+      ],
       recommendedActions: [],
     })
   })
@@ -61,12 +63,17 @@ describe('machine verdict', () => {
     expect(verdict.recommendedActions.every((a) => a.viewport === 'phonePortrait')).toBe(true)
   })
 
-  it('asks for a retry when evidence is incomplete', () => {
+  it('asks for evidence review without an automatic retry when evidence is incomplete', () => {
     const verdict = buildVerdict('INCONCLUSIVE', { desktop: clean() })
     expect(verdict.decision).toBe('review')
     expect(verdict.warnings).toBe(1)
     expect(verdict.recommendedActions).toEqual([
-      { code: 'incomplete_evidence', priority: 'medium', detail: 'Retry the check before shipping.' },
+      {
+        code: 'incomplete_evidence',
+        priority: 'medium',
+        detail:
+          'Inspect existing evidence and limitations before shipping. Obtain independent verification where needed; do not automatically repay, retry or relax protections.',
+      },
     ])
   })
 })
