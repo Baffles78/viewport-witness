@@ -11,6 +11,7 @@ export const DEMAND_EVENTS = [
   'payment_rejected',
   'service_unavailable',
   'report_retrieved',
+  'release_brief_retrieved',
   'artifact_retrieved',
 ] as const
 export type DemandEvent = (typeof DEMAND_EVENTS)[number]
@@ -139,7 +140,11 @@ export class DemandStore {
       this.loss('write_failures')
     }
   }
-  retrieved(jobId: string, artifact = false): void {
+  retrieved(
+    jobId: string,
+    artifact: boolean | 'release-brief' = false,
+    observerSource?: string,
+  ): void {
     try {
       const row = this.db
         .prepare(
@@ -151,8 +156,14 @@ export class DemandStore {
         this.record(
           'job:' + jobId,
           String(row.kind),
-          artifact ? 'artifact_retrieved' : 'report_retrieved',
-          String(row.source),
+          artifact === 'release-brief'
+            ? 'release_brief_retrieved'
+            : artifact
+              ? 'artifact_retrieved'
+              : 'report_retrieved',
+          observerSource === 'monitor' || observerSource === 'test-client'
+            ? observerSource
+            : String(row.source),
           String(row.mode),
           jobId,
         )

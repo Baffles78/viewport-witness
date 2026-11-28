@@ -340,6 +340,7 @@ export function createChecksRouter(
             verdict: report.verdict,
             diagnosis: report.diagnosis,
             agent: buildAgentResult(report),
+            releaseBriefUrl: `/v1/checks/${job.id}/release-brief`,
             ...(report.assertions ? { assertions: report.assertions } : {}),
             ...(report.comparison ? { comparison: report.comparison } : {}),
             usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL,

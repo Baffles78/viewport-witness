@@ -1,3 +1,4 @@
+import { createReleaseBriefRouter } from './routes/release-brief.js'
 import { demandLimits } from '../config.js'
 import { demandMiddleware } from '../demand.js'
 import { createReportFeedbackRouter } from './routes/report-feedback.js'
@@ -198,6 +199,7 @@ export function createApp(
   const checksRouter = createChecksRouter(store, runner, cfg, paymentMiddleware)
   app.use(checksRouter)
   app.use(createAnnotationsRouter(store, cfg))
+  app.use(createReleaseBriefRouter(store, cfg))
 
   // 404 handler
   app.use((_req: Request, res: Response) => {

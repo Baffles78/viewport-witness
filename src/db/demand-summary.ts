@@ -66,6 +66,9 @@ export function summarizeDemand(
         likelyEvaluationReports: paid.length - candidate.length,
         otherTargetReports: candidate.length,
         returningWalletsOnOtherTargetDays: [...wallets.values()].filter((d) => d.size > 1).length,
+        releaseBriefReports: events.filter(
+          (e) => e.event === 'release_brief_retrieved' && ids.has(String(e.job_id)),
+        ).length,
         retrievedReports: events.filter(
           (e) => e.event === 'report_retrieved' && ids.has(String(e.job_id)),
         ).length,

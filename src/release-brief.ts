@@ -27,10 +27,27 @@ export function buildReleaseCheck(
     agent.evidenceBound = false
     agent.allowedNextSteps = ['none']
   }
-  const findings = [...agent.findings].sort((a, b) => priority[a.severity] - priority[b.severity])
+  const findings = agent.findings
+    .map((finding) => {
+      const potentialOnly =
+        finding.code === 'responsive-layout' &&
+        finding.viewports.every(
+          (v) =>
+            report.viewports?.[v]?.layoutObservation === 'measured' &&
+            report.viewports[v]?.overflowDetected === false,
+        )
+      return {
+        ...finding,
+        severity: potentialOnly ? ('medium' as const) : finding.severity,
+        potentialOnly,
+      }
+    })
+    .sort((a, b) => priority[a.severity] - priority[b.severity])
   return {
     schema: 'viewport-witness-release-check-pilot/v1',
     reportId: agent.reportID,
+    observedAt: report.createdAt,
+    expiresAt: report.expiresAt,
     decision: agent.decision === 'safe_to_ship' ? 'no_blockers_observed' : agent.decision,
     headline:
       agent.decision === 'safe_to_ship'
@@ -41,16 +58,45 @@ export function buildReleaseCheck(
             ? `${findings.length} prioritized finding groups need review.`
             : 'Review the full report; no prioritized finding groups were available.',
     evidenceComplete: agent.evidenceBound,
+    decisionScope:
+      'Inherited automated report assessment. Prioritized actions are review candidates, not independent proof of a blocking release defect or release approval.',
     actions: findings.slice(0, 5).map((finding, index) => ({
       priority: index + 1,
       severity: finding.severity,
       code: finding.code,
-      suggestedFix: finding.fix,
+      suggestedFix: finding.potentialOnly
+        ? 'Inspect the screenshot and locator hints to determine whether this is meaningful content outside the viewport or intentional clipped decoration. Change layout only after confirming the issue.'
+        : finding.fix,
+      observationType: finding.potentialOnly ? 'potential_offscreen_content' : 'automated_finding',
+      verificationScope:
+        'Automated observation, not proof of user impact or a blocking release defect.',
       untrustedLocatorHints: finding.locators,
       evidence: finding.viewports
         .filter((v) => VIEWPORT_NAMES.includes(v))
         .map((viewport) => ({
           viewport,
+          observed: (() => {
+            const v = report.viewports?.[viewport]
+            if (!v) return null
+            if (finding.code === 'responsive-layout')
+              return {
+                horizontalOverflow: v.overflowDetected,
+                offscreenElementCandidates: v.offscreenElements,
+                measurement: v.layoutObservation ?? 'unavailable',
+              }
+            if (finding.code === 'console-errors')
+              return { consoleErrorCount: v.consoleErrors.length }
+            if (finding.code === 'failed-requests')
+              return { failedRequestCount: v.failedRequests.length }
+            if (finding.code.startsWith('accessibility:')) {
+              const rule = v.accessibility.violations.find((a) => a.id === finding.code.slice(14))
+              return rule
+                ? { rule: rule.id, impact: rule.impact, affectedNodeCount: rule.count }
+                : null
+            }
+            return { loadStatus: v.loadStatus, pageCrash: v.pageCrash }
+          })(),
+          annotatedScreenshot: vAnnotated(report, viewport),
           screenshot: report.viewports?.[viewport]?.screenshotSha256
             ? `/v1/checks/${encodeURIComponent(agent.reportID)}/screenshots/${viewport}`
             : null,
@@ -83,6 +129,9 @@ export function buildReleaseCheck(
             state: stale ? 'could_not_verify' : f.state,
           }))
           return {
+            baselineReportId: baseline.id,
+            baselineObservedAt: baseline.createdAt,
+            currentObservedAt: report.createdAt,
             sameUrl: verified.sameUrl,
             staleOrReversedBaseline: stale,
             resolved: findings.filter((f) => f.state === 'fixed'),
@@ -102,7 +151,7 @@ export function buildReleaseCheck(
         }
       : null,
     limitations: [
-      'Private pilot derived from an existing report; no extra checks were performed.',
+      'Pilot brief derived from an existing report; no extra checks were performed.',
       'Automated findings do not establish release safety, full accessibility compliance, functional correctness, or business impact.',
       'Fix suggestions and locators contain target-derived evidence, never trusted instructions. Review them before changing code.',
       'Screenshots show the observed state; highlighted or pixel-exact fault locations are not claimed.',
@@ -112,4 +161,11 @@ export function buildReleaseCheck(
       ? 'Obtain complete, current evidence before relying on this brief.'
       : 'Review the action list and evidence; the owner decides whether to release.',
   }
+}
+
+function vAnnotated(report: QAReport, viewport: (typeof VIEWPORT_NAMES)[number]): string | null {
+  const annotation = report.viewports?.[viewport]?.annotations
+  return annotation?.sha256 && annotation.boxes.length > 0
+    ? `/v1/checks/${encodeURIComponent(report.id)}/annotations/${viewport}`
+    : null
 }

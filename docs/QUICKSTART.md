@@ -126,3 +126,11 @@ broken fictional release, then its fixed version, with real browser captures and
 Base SDK signatures. The gateway and payment acceptance are simulated; there are no production
 calls or on-chain payments. It also proves preview and checkpoint resume do not sign again.
 The saved evidence is in `samples/release-demo/`; it is explicitly synthetic, not customer usage.
+
+## Get the short release brief
+
+After your browser report completes, retrieve `releaseBriefUrl` from the report (HTTP or MCP `get_report`), or request `GET /v1/checks/{jobId}/release-brief`.
+
+This pilot view is free once the report exists. It performs no extra scan and does not sign, retry or authorize a payment. It puts up to five prioritized finding groups first, with measured evidence, screenshot/annotation links and a verification step. Potential offscreen content is distinguished from measured horizontal overflow. It never promises release safety.
+
+For before-and-after evidence, use an existing comparison job. Its retained baseline lets the brief separate resolved checks, newly broken checks, still-present findings and observations it could not verify. Missing or expired baselines cannot prove a fix. See [Release Check pilot](RELEASE-CHECK-PILOT.md).

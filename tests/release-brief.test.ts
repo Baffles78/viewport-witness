@@ -2,6 +2,33 @@ import { describe, it, expect } from 'vitest'
 import { buildReleaseCheck } from '../src/release-brief.js'
 import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
 describe('private release brief', () => {
+  it('distinguishes offscreen candidates from measured horizontal overflow', () => {
+    const report = makeReport()
+    report.diagnosis.findings = [
+      {
+        code: 'responsive-layout',
+        severity: 'high',
+        viewports: ['desktop'],
+        diagnosis: 'candidate',
+        fix: 'fix',
+        locatorHints: [],
+      },
+    ]
+    report.viewports.desktop = {
+      ...makeViewport('desktop'),
+      offscreenElements: 1,
+      overflowDetected: false,
+    }
+    const potential = buildReleaseCheck(report, NOW).actions[0]
+    expect(potential?.severity).toBe('medium')
+    expect(potential?.observationType).toBe('potential_offscreen_content')
+    expect(potential?.evidence[0]?.observed).toMatchObject({
+      horizontalOverflow: false,
+      offscreenElementCandidates: 1,
+    })
+    report.viewports.desktop.overflowDetected = true
+    expect(buildReleaseCheck(report, NOW).actions[0]?.severity).toBe('high')
+  })
   it('withholds repair claims when current evidence is stale or dates are malformed', () => {
     const before = makeReport(),
       after = makeReport()

@@ -187,6 +187,8 @@ describe('private demand evidence', () => {
     })
     const base = await listen(app)
     await fetch(base + '/')
+    await fetch(base + '/v1/checks/' + id, { headers: { 'x-viewportwitness-source': 'monitor' } })
+    expect(summary(s).products?.[0]?.retrievedReports).toBe(0)
     await fetch(base + '/v1/checks/' + id)
     await fetch(base + '/v1/checks/' + id + '/screenshots/desktop')
     expect(summary(s).products?.[0]).toMatchObject({

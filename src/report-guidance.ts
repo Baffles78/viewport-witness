@@ -16,9 +16,9 @@ const ACCESSIBILITY_FIXES: Record<string, string> = {
     'Give each button a short visible label or an aria-label that describes its action.',
   'color-contrast':
     'Increase the contrast between the foreground and background colors until it meets WCAG AA.',
-  'document-title': 'Add a short, descriptive <title> inside the document head.',
+  'document-title': 'Add a short, descriptive title element inside the document head.',
   'heading-order': 'Arrange heading levels in a logical order without skipping levels.',
-  'html-has-lang': 'Add the page language to the <html> element, for example lang="en".',
+  'html-has-lang': 'Add the page language to the root HTML element, for example lang="en".',
   'image-alt': 'Add useful alt text to informative images and alt="" to decorative images.',
   label: 'Connect a visible label to each form control with for/id or an accessible name.',
   'link-name': 'Give each link a clear accessible name using visible text or aria-label.',

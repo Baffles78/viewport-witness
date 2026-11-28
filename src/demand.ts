@@ -35,7 +35,7 @@ export function demandMiddleware(store: JobStore, mode: PaymentMode): RequestHan
             req.path,
           )
           if (match && (match[2] || res.locals['demandReportDelivered']))
-            store.demand.retrieved(match[1]!, Boolean(match[2]))
+            store.demand.retrieved(match[1]!, Boolean(match[2]), source)
         }
       }
       if (req.method === 'POST' && product) {
