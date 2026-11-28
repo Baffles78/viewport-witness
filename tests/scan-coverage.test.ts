@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import type { Page } from 'playwright'
 import { BrowserObservation } from '../src/worker/browser-observation.js'
 import { MAX_BROWSER_RESPONSE_BYTES } from '../src/worker/scan-coverage.js'
-import { computeReportStatus } from '../src/worker/verdict.js'
+import { computeReportStatus, buildVerdict } from '../src/worker/verdict.js'
 import { buildReleaseCheck } from '../src/release-brief.js'
 import { buildRepairVerification } from '../src/worker/repair-verification.js'
 import { summarizeAssertions } from '../src/worker/assertions.js'
@@ -32,6 +32,11 @@ describe('restricted browser evidence', () => {
         },
       ]
       expect(computeReportStatus(after.viewports)).toBe('INCONCLUSIVE')
+      expect(
+        buildVerdict('INCONCLUSIVE', after.viewports).recommendedActions.every(
+          (a) => !/^(Retry|Create a new)/.test(a.detail),
+        ),
+      ).toBe(true)
       const brief = buildReleaseCheck(after, NOW)
       expect(brief.evidenceComplete).toBe(false)
       expect(brief.decision).toBe('inconclusive')

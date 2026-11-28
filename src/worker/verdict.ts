@@ -132,7 +132,8 @@ export function buildVerdict(
     actions.push({
       code: 'incomplete_evidence',
       priority: 'medium',
-      detail: 'Retry the check before shipping.',
+      detail:
+        'Inspect existing evidence and limitations before shipping. Obtain independent verification where needed; do not automatically repay, retry or relax protections.',
     })
   }
   if (coverage.violationRuleOccurrences > 0) {

@@ -436,7 +436,8 @@ export class WorkerRunner {
         reportObj.verdict.recommendedActions.unshift({
           code: 'incomplete_comparison',
           priority: 'high',
-          detail: 'Create a new complete baseline and run the comparison again.',
+          detail:
+            'Inspect the existing baseline, current evidence and limitations. Incomplete comparison evidence cannot verify a repair; do not automatically repay, retry or relax protections.',
         })
       }
       const changed = Object.values(reportObj.comparison.visual).some(
