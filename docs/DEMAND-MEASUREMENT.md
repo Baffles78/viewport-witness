@@ -1,6 +1,6 @@
 # Demand measurement and private Release Check pilot
 
-Status: implemented for local review, not deployed or published. No paid checks or outreach are required to validate this work.
+Status: tracking, optional usefulness feedback, the release-brief endpoint and its free saved example are live. Production source f8b8b2884ba1af57b33e28911c3caedf16130ae1 was independently reviewed and verified with unpaid checks. The local preview command remains available for saved reports.
 
 ## The decision we are testing
 
@@ -26,9 +26,9 @@ Defaults: thirty-day events/feedback (50,000 events / 5,000 answers), ninety-day
 
 Review once a week and after fourteen days: little observed interest leaves distribution unproven; previews without purchases raise value/onboarding questions; attempted payments that fail indicate friction; purchases without helpful output raise report-quality questions; repeat purchases for different tasks are stronger evidence. Use feedback alongside counts, not an automatic pass/fail market verdict. No new scheduled automation is installed by this source change.
 
-## Private Release Check pilot
+## Release Check pilot and local preview
 
-This is an additive local brief over existing reports. It does not scan, charge, or approve a release. Use the current QA workflow to obtain a report only under its existing payment approval rules, or use a saved local/test report for free. The first version works with one current URL's report; a second saved report adds before-and-after analysis.
+The live free endpoint is `GET /v1/checks/{jobId}/release-brief`; completed HTTP/MCP browser reports link to it. [Inspect the synthetic saved example](https://qa.honeygate.app/samples/release-brief/) before buying. The brief does not scan, charge, or approve a release. A local command also works over saved reports. Use the current QA workflow to obtain a report only under its existing payment approval rules, or use a saved local/test report for free. The first version works with one current URL's report; a second saved report adds before-and-after analysis.
 
 After `npm run build`:
 
@@ -37,4 +37,4 @@ node dist/release-brief-preview.js C:/path/current-report.json
 node dist/release-brief-preview.js C:/path/current-report.json C:/path/baseline-report.json
 ```
 
-The brief prioritizes up to five actions, links observed screenshots, proposes verification steps, states limitations, and says “no blockers observed” rather than promising safety. Before/after mode uses existing measured repair-verification logic: resolved checks, newly broken checks, still-present findings, and could-not-verify observations. Different exact URLs, stale evidence or reversed dates cannot prove a repair. This is check/rule-level evidence, not identity tracking of a DOM element. Existing pixel comparison remains the source for visual differences; visual change alone is not called a regression. The pilot does not alter current prices, payment routes, scan behavior or public listings. Deployment, publication and any paid pilot run remain gated.
+The brief prioritizes up to five actions, links observed screenshots, proposes verification steps, states limitations, and says “no blockers observed” rather than promising safety. Before/after mode uses existing measured repair-verification logic: resolved checks, newly broken checks, still-present findings, and could-not-verify observations. Different exact URLs, stale evidence or reversed dates cannot prove a repair. This is check/rule-level evidence, not identity tracking of a DOM element. Existing pixel comparison remains the source for visual differences; visual change alone is not called a regression. The pilot does not alter current prices, payment routes, scan behavior or public listings. Deployments retain exact-source independent review and release verification. Paid runs require spending approval.
