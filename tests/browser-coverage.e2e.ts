@@ -88,11 +88,16 @@ describe('worker coverage and crash provenance', () => {
       'https://example.com',
       dir,
       randomUUID(),
+      undefined,
+      [{ type: 'visibleSelectorCount', selector: 'img' }],
     )
     expect(
       result.failedRequests.some((r) => r.status === null && r.reason.includes('blocked')),
     ).toBe(true)
     expect(result).toMatchObject({ scanCoverage: { complete: false } })
     expect(result.scanCoverage?.reasons).toContain('url_policy')
+    expect(result.visibleSelectorCount).toEqual({
+      measured: false, count: null, finalUrl: null, observedAt: null, reason: 'scan_limited',
+    })
   })
 })

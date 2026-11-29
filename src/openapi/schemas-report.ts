@@ -149,6 +149,23 @@ export const reportSchemas = {
           },
         },
       },
+      visibleSelectorCount: {
+        type: 'object',
+        description: 'Optional Verify observation for the requested CSS selector across the three viewports.',
+        required: ['selector', 'viewports'],
+        properties: {
+          selector: { type: 'string' },
+          viewports: {
+            type: 'object',
+            required: ['phonePortrait', 'phoneLandscape', 'desktop'],
+            properties: {
+              phonePortrait: { $ref: '#/components/schemas/VisibleSelectorCount' },
+              phoneLandscape: { $ref: '#/components/schemas/VisibleSelectorCount' },
+              desktop: { $ref: '#/components/schemas/VisibleSelectorCount' },
+            },
+          },
+        },
+      },
       comparison: {
         type: 'object',
         properties: {
@@ -257,5 +274,34 @@ export const reportSchemas = {
       },
       detail: { type: 'string' },
     },
+  },
+  VisibleSelectorCount: {
+    oneOf: [
+      {
+        type: 'object',
+        required: ['measured', 'count', 'finalUrl', 'observedAt', 'finalUrlRedacted'],
+        properties: {
+          measured: { type: 'boolean', const: true },
+          count: { type: 'integer', minimum: 0 },
+          finalUrl: { type: 'string', format: 'uri' },
+          observedAt: { type: 'string', format: 'date-time' },
+          finalUrlRedacted: { type: 'boolean' },
+        },
+      },
+      {
+        type: 'object',
+        required: ['measured', 'count', 'finalUrl', 'observedAt', 'reason'],
+        properties: {
+          measured: { type: 'boolean', const: false },
+          count: { type: 'null' },
+          finalUrl: { type: 'null' },
+          observedAt: { type: 'null' },
+          reason: {
+            type: 'string',
+            enum: ['scan_limited', 'page_unavailable', 'invalid_selector', 'evaluation_unavailable', 'timeout', 'navigation_changed', 'match_limit'],
+          },
+        },
+      },
+    ],
   },
 } as const

@@ -11,7 +11,8 @@ import { evaluatePageAssertions } from './page-assertions.js'
 import { withTimeout } from './timeout.js'
 import { installPerformanceObservers, collectPerformanceEvidence } from './performance.js'
 import { createScreenshotAnnotations, type ScreenshotAnnotations } from './annotations.js'
-import type { Viewport, ViewportResult, PageAssertion } from '../types.js'
+import type { Viewport, ViewportResult, VerifyCheck, VisibleSelectorCount } from '../types.js'
+import { observeVisibleSelectorCount, unavailableSelectorCount } from './visible-selector-count.js'
 import { VIEWPORTS as VP } from '../types.js'
 
 import { BrowserObservation, redactOrigin as redactUrl } from './browser-observation.js'
@@ -28,8 +29,8 @@ export async function runViewportCheck(
   screenshotsDir: string,
   jobId: string,
   signal?: AbortSignal,
-  assertions: PageAssertion[] = [],
-): Promise<ViewportResult & { screenshotPath: string }> {
+  checks: VerifyCheck[] = [],
+): Promise<ViewportResult & { screenshotPath: string; visibleSelectorCount?: VisibleSelectorCount }> {
   const dimensions = VP[viewport]
   const context = await browser.newContext({
     viewport: dimensions,
@@ -57,6 +58,7 @@ export async function runViewportCheck(
     let loadStatus: 'success' | 'timeout' | 'error' = 'error'
     let loadTimeMs = 0
     let finalUrl = targetUrl
+    let successfulNavigation = false
     const startTime = Date.now()
 
     // Track actual transferred bytes without using route.fetch(). route.fetch()
@@ -128,6 +130,7 @@ export async function runViewportCheck(
       loadTimeMs = Date.now() - startTime
       loadStatus = 'success'
       finalUrl = page.url()
+      successfulNavigation = response?.ok() === true
 
       // Count redirects
       if (response) {
@@ -171,6 +174,8 @@ export async function runViewportCheck(
     })
 
     // Declarative, read-only assertions (src/worker/page-assertions.ts).
+    const assertions = checks.filter((check) => check.type !== 'visibleSelectorCount')
+    const countCheck = checks.find((check) => check.type === 'visibleSelectorCount')
     const assertionResults = await evaluatePageAssertions(page, assertions, layoutData, [
       ...consoleErrors,
       ...Array.from(
@@ -178,6 +183,13 @@ export async function runViewportCheck(
         () => 'Uncaught JavaScript exception observed.',
       ),
     ])
+    const visibleSelectorCount = countCheck
+      ? observation.coverage().complete
+        ? successfulNavigation && !observation.pageCrash
+          ? await observeVisibleSelectorCount(page, targetUrl, countCheck)
+          : unavailableSelectorCount('page_unavailable')
+        : unavailableSelectorCount('scan_limited')
+      : undefined
 
     // Interaction observations
     let interactionObservations: ViewportResult['interactionObservations'] = {
@@ -285,6 +297,11 @@ export async function runViewportCheck(
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
       scanCoverage: observation.coverage(),
+      ...(visibleSelectorCount && {
+        visibleSelectorCount: observation.coverage().complete
+          ? observation.pageCrash ? unavailableSelectorCount('page_unavailable') : visibleSelectorCount
+          : unavailableSelectorCount('scan_limited'),
+      }),
       failedRequests,
       overflowDetected,
       offscreenElements,

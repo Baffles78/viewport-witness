@@ -22,7 +22,7 @@ import type { Config } from './config.js'
 import type { JobStore } from './db.js'
 import { PUBLIC_BASE_URL } from './public.js'
 import { validatePublicHttpsUrl } from './ssrf.js'
-import type { PageAssertion } from './types.js'
+import type { VerifyCheck } from './types.js'
 import type { WorkerRunner } from './worker/runner.js'
 import { assertionsSchema, jsonResult, publicPageUrlSchema, type ToolResult } from './mcp/tool-schemas.js'
 import { registerGetReportTool } from './mcp/get-report.js'
@@ -128,7 +128,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       kind: tier,
       url: typeof args['url'] === 'string' ? args['url'] : '',
       ...(tier === 'verify' && Array.isArray(args['assertions'])
-        ? { assertions: args['assertions'] as PageAssertion[] } : {}),
+        ? { assertions: args['assertions'] as VerifyCheck[] } : {}),
       ...(tier === 'compare' && typeof args['baselineJobId'] === 'string'
         ? { baselineJobId: args['baselineJobId'] } : {}),
       ...(tier === 'compare' && args['visualExclusions'] !== undefined
@@ -360,7 +360,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'verify_page',
-      `Choose this only when the caller supplies explicit website assertions that need pass/fail results across three viewports. For broad exploratory browser QA use check_page instead. Assertion types: noHorizontalOverflow, noConsoleErrors, textVisible, titleIncludes, selectorExists, selectorVisible. Costs $${cfg.VERIFY_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
+      `Choose this only when the caller supplies explicit website assertions that need pass/fail results across three viewports. For broad exploratory browser QA use check_page instead. Assertion types: noHorizontalOverflow, noConsoleErrors, textVisible, titleIncludes, selectorExists, selectorVisible. One visibleSelectorCount observation can be requested on its own or with assertions. Costs $${cfg.VERIFY_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
       {
         url: publicPageUrlSchema,
         assertions: assertionsSchema,
@@ -368,7 +368,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       wrap(
         'verify',
-        async ({ url, assertions }: { url: string; assertions: PageAssertion[] }) =>
+        async ({ url, assertions }: { url: string; assertions: VerifyCheck[] }) =>
           createToolJob('verify', { url, assertions }, { url, assertions }),
       ),
     )

@@ -125,6 +125,20 @@ const { id, pollUrl } = await fetch402('https://qa.honeygate.app/v1/verify', {
 }).then((r) => r.json())
 ```
 
+For a count, supply `{ type: 'visibleSelectorCount', selector: '.task-card', publicQueryKeys: ['state'] }`
+as an item in `assertions`. This can be the only item, or it can accompany ordinary assertions.
+The HTTP report and MCP `get_report` return it under `visibleSelectorCount.viewports` for each
+viewport. The count includes rendered matches below the fold. It leaves the assertion verdict
+unchanged.
+
+A measured zero has `count: 0` and `measured: true`. An unavailable result has `count: null`,
+`measured: false`, and a reason. Measured results include an ISO observation time and the
+observed HTTPS destination. The submitted path is included when it matches the observed
+same-origin path. Set `publicFinalPath` to disclose a known public same-origin redirect path.
+Opted-in query values are included on those paths when they match the submitted URL. Other
+destinations retain the origin only, and fragments are omitted. `finalUrlRedacted` indicates
+that destination details were omitted.
+
 ### POST /v1/compare — 0.12 USDC
 
 Diff the current render against a baseline job. `baselineJobId` must identify a completed,

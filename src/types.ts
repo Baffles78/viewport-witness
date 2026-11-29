@@ -1,4 +1,5 @@
 import type { VisualExclusion, VisualExclusions } from './visual-exclusions.js'
+import type { PageAssertion, VerifyCheck } from './verify-checks.js'
 
 export type PaymentMode = 'test' | 'testnet' | 'production'
 
@@ -51,13 +52,20 @@ export interface SecurityReport {
 
 export type StoredReport = QAReport | ExtractReport | SecurityReport
 
-export type PageAssertion =
-  | { type: 'textVisible'; value: string }
-  | { type: 'selectorExists'; selector: string }
-  | { type: 'selectorVisible'; selector: string }
-  | { type: 'titleIncludes'; value: string }
-  | { type: 'noHorizontalOverflow' }
-  | { type: 'noConsoleErrors' }
+export type { PageAssertion, VerifyCheck } from './verify-checks.js'
+
+export type VisibleSelectorCountUnavailableReason =
+  | 'scan_limited'
+  | 'page_unavailable'
+  | 'invalid_selector'
+  | 'evaluation_unavailable'
+  | 'timeout'
+  | 'navigation_changed'
+  | 'match_limit'
+
+export type VisibleSelectorCount =
+  | { measured: true; count: number; finalUrl: string; observedAt: string; finalUrlRedacted: boolean }
+  | { measured: false; count: null; finalUrl: null; observedAt: null; reason: VisibleSelectorCountUnavailableReason }
 
 export interface AssertionResult {
   assertion: PageAssertion
@@ -226,6 +234,7 @@ export interface QAReport {
       locatorHints: string[]
     }>
   }
+  visibleSelectorCount?: { selector: string; viewports: Record<Viewport, VisibleSelectorCount> }
   assertions?: {
     passed: number
     failed: number
@@ -262,7 +271,7 @@ export interface JobRecord {
   retryCount: number
   kind: JobKind
   request: {
-    assertions?: PageAssertion[]
+    assertions?: VerifyCheck[]
     maxOutputTokens?: number
     visualExclusions?: VisualExclusions
   }
