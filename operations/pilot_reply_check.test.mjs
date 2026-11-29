@@ -134,3 +134,46 @@ test('actual dry-run entry works outside checkout, without state access or subpr
   assert.equal(output.stateAccessed, false);
   assert.equal(output.fixtureEvents, 0);
 });
+
+
+test('disabled contacts are excluded, while every active conversation remains mandatory', () => {
+  const configured = contacts.map(c => ['B01','B04'].includes(c.code) ? {...c, monitoring_enabled:false} : c);
+  const subset = {builders:report().builders.filter(b => !['B01','B04'].includes(b.code))};
+  assert.equal(validateReport(subset, configured), subset);
+  assert.throws(() => validateReport(report(), configured), /INVALID_REPORT/);
+  assert.throws(() => validateReport({builders:subset.builders.slice(1)}, configured), /INVALID_REPORT/);
+  assert.throws(() => validateReport(subset, configured.map(c => ({...c,monitoring_enabled:'false'}))), /INVALID_CONTACTS/);
+  const initial = state(); initial.health={B01:'unavailable',B04:'unavailable'};
+  assert.deepEqual(notices(subset,initial,configured),[]);
+  assert.deepEqual(desktopPending([{key:'B01:old'},{key:'health:B04:unavailable'},{key:'B02:keep'},{key:'B05:keep'},{key:'B03:server'}],configured).map(e=>e.key), ['B02:keep','B05:keep']);
+});
+
+test('retiring email contacts preserves active outbox, seen history, replay and lock protections', () => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vw-retired-'));
+  const configured=contacts.map(c=>['B01','B04'].includes(c.code)?{...c,monitoring_enabled:false}:c);
+  const now=Date.parse('2026-11-29T21:00:00Z');
+  const write=(file,value)=>fs.writeFileSync(path.join(root,file),JSON.stringify(value));
+  const read=file=>JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
+  const initial={seen:['B01:history','B05:seen'],health:{B01:'unavailable',B04:'unavailable',B02:'ok',B03:'ok',B05:'ok'},pending:[{key:'health:B01:unavailable',text:'must-not-send'},{key:'B04:old',text:'must-not-send'},{key:'B02:queued',text:'active queued notice'}]};
+  const bundle={collected_at:new Date(now).toISOString(),builders:report().builders.filter(b=>!['B01','B04'].includes(b.code))};
+  bundle.builders.find(b=>b.code==='B03').incoming_ids=['server-only'];
+  const sent=[];
+  write('OUTREACH-STATE.json',{contacts:configured});write('REPLY-WATCH-STATE.json',initial);write('reply-app-result.json',bundle);
+  const options={stateRoot:root,applyCollection:true,now:()=>now,send:text=>sent.push(text),resolveCodexExecutable:()=>{throw Error('MODEL_CALLED')}};
+  try {
+    main(options);
+    const result=read('REPLY-WATCH-STATE.json');
+    assert.deepEqual(sent,['active queued notice']);
+    assert.deepEqual(result.seen,['B01:history','B05:seen','B02:queued']);
+    assert.equal(result.pending.length,0);
+    assert.equal(result.health.B01,'disabled');assert.equal(result.health.B04,'disabled');
+    assert.equal(result.health.B02,'ok');assert.equal(result.health.B03,'ok');assert.equal(result.health.B05,'ok');
+    assert.deepEqual(read('OUTREACH-STATE.json').contacts,configured);
+    assert.throws(()=>main(options),/STALE_COLLECTION/);
+    assert.equal(fs.existsSync(path.join(root,'reply-check.lock')),false);
+    write('reply-app-result.json',{...bundle,collected_at:new Date(now+1).toISOString()});
+    fs.writeFileSync(path.join(root,'reply-check.lock'),'existing lock');
+    assert.throws(()=>main({...options,now:()=>now+1}),/CHECK_ALREADY_RUNNING_OR_STALE_LOCK/);
+    assert.equal(fs.readFileSync(path.join(root,'reply-check.lock'),'utf8'),'existing lock');
+  } finally {fs.rmSync(root,{recursive:true});}
+});
