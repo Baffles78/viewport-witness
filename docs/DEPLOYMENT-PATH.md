@@ -25,7 +25,8 @@ Existing standard manifests and checkpoint hashes remain compatible.
 
 ## Owner evidence
 
-The existing private growth-summary command now includes demand.deploymentPath. Run the
+The existing private growth-summary command now includes demand.deploymentPath. The
+controlled-ledger quickstart_summary.py wrapper exposes it as deploymentPath. Run the
 wrapper documented in [GROWTH-ACTIVATION.md](GROWTH-ACTIVATION.md), including its controlled-job
 ledger. There is no public analytics endpoint and no new external analytics service.
 
