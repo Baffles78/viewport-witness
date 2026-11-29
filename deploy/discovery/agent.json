@@ -1,0 +1,113 @@
+{
+  "version": "1.4",
+  "origin": "qa.honeygate.app",
+  "display_name": "ViewportWitness by Apex Labs",
+  "description": "Public HTTPS website evidence: browser QA, assertions, baseline comparison, Markdown extraction and passive security checks. This manifest advertises Base USDC; use the live x402 challenge for current payment terms. Paid jobs are asynchronous: poll the returned job ID without repaying. Completed retained browser reports include free derivative release briefs. Free synthetic preview and API contracts: https://qa.honeygate.app/quickstart",
+  "payout_address": "0xe5fa9502bd9f32a0fc90f2c809296b4835c2c400",
+  "payments": {
+    "x402": {
+      "networks": [
+        {
+          "network": "base",
+          "asset": "USDC",
+          "contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+        }
+      ]
+    }
+  },
+  "intents": [
+    {
+      "name": "check_page",
+      "description": "Browser QA at three fixed viewports with screenshots, accessibility/layout findings and browser errors. Public HTTPS URLs only. Requires explicit x402 payment authorization; returns a queued job, not an immediate result.",
+      "endpoint": "/v1/checks",
+      "method": "POST",
+      "price": {
+        "amount": 0.08,
+        "currency": "USDC",
+        "network": "base"
+      },
+      "parameters": {
+        "url": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "verify_page",
+      "description": "Read-only declarative assertions across three viewports. Supply assertions; see OpenAPI for allowed conditions. Public HTTPS URLs only. Requires explicit x402 payment authorization; returns a queued job, not an immediate result.",
+      "endpoint": "/v1/verify",
+      "method": "POST",
+      "price": {
+        "amount": 0.1,
+        "currency": "USDC",
+        "network": "base"
+      },
+      "parameters": {
+        "url": {
+          "type": "string",
+          "required": true
+        },
+        "assertions": {
+          "type": "array",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "compare_page",
+      "description": "Visual and QA comparison against a completed, unexpired baseline report. Supply baselineJobId. Public HTTPS URLs only. Requires explicit x402 payment authorization; returns a queued job, not an immediate result.",
+      "endpoint": "/v1/compare",
+      "method": "POST",
+      "price": {
+        "amount": 0.12,
+        "currency": "USDC",
+        "network": "base"
+      },
+      "parameters": {
+        "url": {
+          "type": "string",
+          "required": true
+        },
+        "baselineJobId": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "extract_page",
+      "description": "Deterministic non-browser HTML-to-Markdown extraction from one public page. Public HTTPS URLs only. Requires explicit x402 payment authorization; returns a queued job, not an immediate result.",
+      "endpoint": "/v1/extract",
+      "method": "POST",
+      "price": {
+        "amount": 0.005,
+        "currency": "USDC",
+        "network": "base"
+      },
+      "parameters": {
+        "url": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "web_release_gate",
+      "description": "Passive HTML-response and redirect checks; no probing, code execution or security certification. Public HTTPS URLs only. Requires explicit x402 payment authorization; returns a queued job, not an immediate result.",
+      "endpoint": "/v1/security-gate",
+      "method": "POST",
+      "price": {
+        "amount": 0.05,
+        "currency": "USDC",
+        "network": "base"
+      },
+      "parameters": {
+        "url": {
+          "type": "string",
+          "required": true
+        }
+      }
+    }
+  ]
+}
