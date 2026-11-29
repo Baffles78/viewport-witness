@@ -59,3 +59,6 @@ not authentication or payment tokens; opting out does not disable mandatory sett
 Guide/events retain up to 30 days, configurable down to 14; hashed purchase/session linkage
 and existing pseudonymous payer labels retain up to 90 days. Existing caps and cleanup apply;
 normal job/report deletion remains seven days. No cookies, third-party assets or beacons.
+
+The complete flag covers observed write/cap loss only. windowFullyObserved separately states
+whether tracking predates the entire requested event window; early cohorts are partial.

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { demandLimits } from '../config.js'
+import { ACQUISITION_SOURCES, type AcquisitionSource } from '../deployment-attribution.js'
 const DAY = 86400000
 type Limits = ReturnType<typeof demandLimits>
 
@@ -17,7 +18,9 @@ export function initializeDeploymentPath(db: DatabaseSync): void {
       db.exec(
         `ALTER TABLE demand_jobs ADD COLUMN ${name} ${name === 'settled_at' ? 'INTEGER' : 'TEXT'}`,
       )
-  db.prepare("INSERT OR IGNORE INTO demand_meta VALUES('deployment_started_at',?)").run(Date.now())
+  db.prepare("INSERT OR IGNORE INTO demand_meta(key,value) VALUES('deployment_started_at',?)").run(
+    Date.now(),
+  )
 }
 
 /** Exact private-owner aggregates; no labels, job IDs, URLs or tokens are returned. */
@@ -34,10 +37,12 @@ export function summarizeDeploymentPath(
         .all()
         .map((r) => [String(r.key), Number(r.value)]),
     )
+    const days = (value: number | undefined, fallback: number, maximum: number) =>
+      Number.isInteger(value) && value! >= 14 && value! <= maximum ? value! : fallback
     limits = {
       ...limits,
-      eventDays: meta.deployment_event_days ?? limits.eventDays,
-      purchaseDays: meta.deployment_purchase_days ?? limits.purchaseDays,
+      eventDays: days(meta.deployment_event_days, limits.eventDays, 30),
+      purchaseDays: days(meta.deployment_purchase_days, limits.purchaseDays, 90),
     }
     const excluded = new Set(excludedIds),
       cutoff = now - limits.eventDays * DAY
@@ -71,6 +76,18 @@ export function summarizeDeploymentPath(
           !controlled.has(g.session) &&
           !['monitor', 'test-client'].includes(String(g.source)),
       )
+      .map((g) => ({
+        ...g,
+        session: g.session,
+        at: g.at,
+        acquisition: ACQUISITION_SOURCES.includes(g.acquisition as AcquisitionSource)
+          ? String(g.acquisition)
+          : 'unknown',
+        evidence: ['observed_referrer', 'declared', 'unknown'].includes(String(g.evidence))
+          ? String(g.evidence)
+          : 'unknown',
+      }))
+    const issuedAt = new Map(guides.map((g) => [g.session, Number(g.at)]))
     const events = db
       .prepare('SELECT * FROM demand_events WHERE at>=? AND at<=?')
       .all(cutoff, now)
@@ -84,15 +101,19 @@ export function summarizeDeploymentPath(
     const completed = new Map(
       db
         .prepare(
-          'SELECT job_id,completed_at FROM quickstart_jobs WHERE completed_at IS NOT NULL AND completed_at<=?',
+          'SELECT job_id,completed_at FROM quickstart_jobs WHERE completed_at>=? AND completed_at<=?',
         )
-        .all(now)
+        .all(now - limits.purchaseDays * DAY, now)
         .map((j) => [j.job_id, Number(j.completed_at)]),
     )
     const previews = new Map<string, number>()
     const retrieved = new Map<string, number>()
     for (const e of events) {
-      if (e.product === 'check' && e.event === 'preview')
+      if (
+        e.product === 'check' &&
+        e.event === 'preview' &&
+        Number(e.at) >= (issuedAt.get(e.identity) ?? Infinity)
+      )
         previews.set(
           String(e.identity),
           Math.min(previews.get(String(e.identity)) ?? Infinity, Number(e.at)),
@@ -156,6 +177,8 @@ export function summarizeDeploymentPath(
     return {
       available: true,
       complete: !meta.write_failures && !meta.capacity_drops,
+      windowFullyObserved:
+        Number.isFinite(meta.deployment_started_at) && meta.deployment_started_at! <= cutoff,
       trackingStartedAt: meta.deployment_started_at
         ? new Date(meta.deployment_started_at).toISOString()
         : null,

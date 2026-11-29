@@ -28,7 +28,7 @@ export function acquisitionSource(
     try {
       const url = new URL(referrer)
       const source =
-        url.protocol === 'https:' && !url.username && !url.password
+        url.protocol === 'https:' && !url.port && !url.username && !url.password
           ? hosts[url.hostname.replace(/^www\./, '')]
           : undefined
       if (source) return { source, evidence: 'observed_referrer' }

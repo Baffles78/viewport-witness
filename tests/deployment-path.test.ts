@@ -72,6 +72,38 @@ async function server(s: JobStore) {
 }
 
 describe('issued guide to settled baseline to paid comparison', () => {
+  it('uses the first preview after issuance and bounds corrupted metadata and source labels', () => {
+    const s = store(),
+      session = quickstartRunHash(randomUUID())!,
+      now = Date.now()
+    s.demand.startGuide(
+      session,
+      acquisitionSource(undefined, 'github'),
+      'agent-client',
+      'production',
+      now - 20,
+    )
+    s.demand.record(session, 'check', 'preview', 'unknown', 'production', '', now - 30)
+    s.demand.record(session, 'check', 'preview', 'agent-client', 'production', '', now - 10)
+    settle(s, session)
+    expect(summary(s)).toMatchObject({
+      previewedBaselineSessions: 1,
+      purchasedBaselineSessions: 1,
+      windowFullyObserved: false,
+    })
+    db(s).exec(
+      "UPDATE deployment_guides SET acquisition='https://private:token',evidence='secret:fragment'; INSERT OR REPLACE INTO demand_meta VALUES('deployment_event_days','bad'); INSERT OR REPLACE INTO demand_meta VALUES('deployment_purchase_days',1000000)",
+    )
+    const result = summary(s)
+    expect(result).toMatchObject({
+      available: true,
+      windowDays: 30,
+      purchaseHistoryDays: 90,
+      acquisition: [{ source: 'unknown', evidence: 'unknown' }],
+    })
+    expect(JSON.stringify(result)).not.toContain('private')
+    expect(JSON.stringify(result)).not.toContain('fragment')
+  })
   it('idempotently migrates a real legacy ledger without inventing settlement history', () => {
     const legacy = new DatabaseSync(':memory:')
     try {
