@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 // @ts-expect-error JavaScript CLI entrypoint is tested through its exported preparation API.
 import { prepareFirstCheck } from '../scripts/first-check.mjs'
+// @ts-expect-error JavaScript usage helper.
+import { quickstartUsage } from '../scripts/lib/quickstart-usage.mjs'
 
 describe('first-check buyer entrypoint', () => {
   it('prepares a no-payment run without requesting or loading wallet code', async () => {
@@ -200,5 +202,61 @@ describe('first-check buyer entrypoint', () => {
       output,
     ])
     expect(await fs.readFile(path.join(output, 'first-check.json'), 'utf8')).toBe(before)
+  })
+})
+
+describe('comparison preparation and optional journey', () => {
+  it('prepares the exact baseline and separate budget without loading a wallet, and preserves recovery', async () => {
+    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-next-'))
+    try {
+      const id = '11111111-1111-4111-8111-111111111111'
+      const args = [
+        '--url',
+        'https://example.com',
+        '--baseline-job-id',
+        id,
+        '--run-id',
+        'next-deploy',
+        '--output',
+        output,
+        '--journey',
+        id,
+      ]
+      const prepared = await prepareFirstCheck(args)
+      expect(JSON.parse(await fs.readFile(prepared.manifestPath, 'utf8'))).toMatchObject({
+        baselineJobIds: [id],
+        maxBudgetUsdc: '0.12',
+      })
+      expect(prepared.clientArgs).not.toContain('--execute')
+      expect(prepared.clientArgs).not.toContain('--wallet-module')
+      expect(prepared.journey).toBe(id)
+      expect(await quickstartUsage(output, {}, id)).toEqual({ source: 'agent-client', runId: id })
+      await expect(
+        quickstartUsage(output, {}, '22222222-2222-4222-8222-222222222222'),
+      ).rejects.toThrow('different anonymous setup ID')
+      await fs.writeFile(path.join(output, 'checkpoint.json'), '{}')
+      const changed = args.map((x) => (x === id ? '22222222-2222-4222-8222-222222222222' : x))
+      await expect(prepareFirstCheck(changed)).rejects.toThrow('checkpoint')
+      await expect(
+        prepareFirstCheck(['--url', 'https://example.com', '--journey', 'not-an-id']),
+      ).rejects.toThrow('UUIDv4')
+    } finally {
+      await fs.rm(output, { recursive: true, force: true })
+    }
+  })
+  it('omits the setup ID and file when usage is disabled', async () => {
+    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-optout-'))
+    try {
+      expect(
+        await quickstartUsage(
+          output,
+          { VW_DISABLE_USAGE_TRACKING: '1' },
+          '11111111-1111-4111-8111-111111111111',
+        ),
+      ).toEqual({ source: 'agent-client' })
+      expect(await fs.stat(path.join(output, 'quickstart-usage.json')).catch(() => null)).toBeNull()
+    } finally {
+      await fs.rm(output, { recursive: true, force: true })
+    }
   })
 })

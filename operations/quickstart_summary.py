@@ -42,7 +42,12 @@ def report(container, directory):
     funnel = summary.get('quickstart')
     if not isinstance(funnel, dict) or funnel.get('available') is not True:
         raise ValueError('Quickstart measurement unavailable; missing data is not zero')
+    demand = summary.get('demand')
+    deployment = demand.get('deploymentPath') if isinstance(demand, dict) else None
+    if not isinstance(deployment, dict):
+        deployment = {'available': False, 'reason': 'Deployment path measurement unavailable; never interpret as zero.'}
     return {'observedAt': summary['observedAt'], 'quickstart': funnel,
+            'deploymentPath': deployment,
             'exclusions': {'controlledLedgerLoaded': True, 'controlledJobCount': len(ids),
                            'sources': ['monitor', 'test-client'], 'modes': ['test', 'testnet']}}
 

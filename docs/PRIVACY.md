@@ -91,6 +91,21 @@ For questions or concerns, use the feedback link at the `/` endpoint or the GitH
 
 ## Optional demand measurement and report usefulness
 
-An optional random session UUID (or the existing client setup-run UUID) is hashed to link requests to service discovery, documentation, preview challenges, payment attempts and settled jobs. Direct visits to external documentation and requests without the optional header cannot be linked. No cookie, fingerprint, referrer or request IP is added to these records. Existing client usage opt-out also omits the setup-run ID.
+An optional random session UUID (or the existing client setup-run UUID) is hashed to link requests to service discovery, documentation, preview challenges, payment attempts and settled jobs. Direct visits to external documentation and requests without the optional header cannot be linked. No cookie, fingerprint, raw referrer URL or request IP is added to these records. Existing client usage opt-out also omits the setup-run ID.
 
 Private event metadata and optional usefulness responses expire after thirty days by default. Usefulness accepts only a job ID, a boolean and a predefined reason, with one immutable response per completed unexpired job; it does not ask for contact details or free text. Anyone holding a report job ID can submit its unverified feedback. Product/payer/session/source/timestamp metadata and a likely-evaluation flag are retained for ninety days by default, independently of report files. The additional purchase ledger contains no target URL, raw wallet address or payment proof. Defaults are capped at 50,000 events, 50,000 purchases and 5,000 usefulness answers; shorter configurable retention and lower caps are supported. Existing hourly maintenance enforces retention while the service runs. Operator reports expose aggregate counts, not payer/session IDs. Known controlled jobs and associated sessions are excluded from demand summaries; caller-declared labels and evaluation heuristics cannot establish customer identity or organic demand.
+
+## Optional deployment guide linkage
+
+GET /quickstart can issue an optional UUID for linking a guide to the client preview and
+a settled purchase. Use /quickstart?tracking=off to avoid issuing it, and set
+VW_DISABLE_USAGE_TRACKING=1 to omit it from the client. The measurement store retains only
+a hash and an allowlisted directory label derived from an optional referrer or declared
+source; it never stores raw referrer URLs, paths, queries or request IPs. Labels are unverified.
+Guide/events retain up to thirty days; matched purchase/session hashes and existing
+pseudonymous payer labels retain up to ninety days. Baseline lineage permits aggregate
+paid comparison/repeat-payer analysis without identifying a person. Controlled traffic and
+known evaluations are excluded; opt-outs and missing labels make this incomplete. No cookie,
+third-party analytics asset or public customer-level dashboard is introduced.
+
+Disabling optional linkage does not disable aggregate request counters.

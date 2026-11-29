@@ -1,4 +1,6 @@
 import { summarizeDemand } from './demand-summary.js'
+import { initializeDeploymentPath, summarizeDeploymentPath } from './deployment-path.js'
+import type { AcquisitionSource, AcquisitionEvidence } from '../deployment-attribution.js'
 import { demandLimits } from '../config.js'
 import type { DatabaseSync } from 'node:sqlite'
 
@@ -13,6 +15,7 @@ export const DEMAND_EVENTS = [
   'report_retrieved',
   'release_brief_retrieved',
   'artifact_retrieved',
+  'comparison_offer_retrieved',
 ] as const
 export type DemandEvent = (typeof DEMAND_EVENTS)[number]
 export function initializeDemand(db: DatabaseSync): void {
@@ -26,11 +29,21 @@ export function initializeDemand(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS demand_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS demand_events_at ON demand_events(at);`)
   db.prepare("INSERT OR IGNORE INTO demand_meta VALUES('started_at',?)").run(Date.now())
+  initializeDeploymentPath(db)
 }
 const configured = new WeakMap<DatabaseSync, ReturnType<typeof demandLimits>>()
 export class DemandStore {
   configure(limits: ReturnType<typeof demandLimits>): void {
     configured.set(this.db, limits)
+    try {
+      const save = this.db.prepare(
+        'INSERT INTO demand_meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      )
+      save.run('deployment_event_days', limits.eventDays)
+      save.run('deployment_purchase_days', limits.purchaseDays)
+    } catch {
+      this.loss('write_failures')
+    }
   }
   private get limits() {
     return configured.get(this.db) ?? demandLimits()
@@ -51,11 +64,49 @@ export class DemandStore {
     try {
       this.db.prepare('DELETE FROM demand_events WHERE at<?').run(now - this.limits.eventDays * DAY)
       this.db
+        .prepare('DELETE FROM deployment_guides WHERE at<?')
+        .run(now - this.limits.eventDays * DAY)
+      this.db
         .prepare('DELETE FROM demand_feedback WHERE at<?')
         .run(now - this.limits.eventDays * DAY)
       this.db
         .prepare('DELETE FROM demand_jobs WHERE at<?')
         .run(now - this.limits.purchaseDays * DAY)
+    } catch {
+      this.loss('write_failures')
+    }
+  }
+  startGuide(
+    session: string | undefined,
+    acquisition: { source: AcquisitionSource; evidence: AcquisitionEvidence },
+    source: string,
+    mode: string,
+    now = Date.now(),
+  ): void {
+    if (!session || !/^[a-f0-9]{64}$/.test(session)) return
+    try {
+      this.prune(now)
+      const inserted = this.db
+        .prepare(
+          `INSERT OR IGNORE INTO deployment_guides SELECT ?,?,?,?,?,?
+        WHERE (SELECT COUNT(*) FROM deployment_guides)<?`,
+        )
+        .run(
+          session,
+          acquisition.source,
+          acquisition.evidence,
+          source,
+          mode,
+          now,
+          this.limits.maxEvents,
+        )
+      if (
+        !Number(inserted.changes) &&
+        !this.db.prepare('SELECT 1 FROM deployment_guides WHERE session=?').get(session)
+      )
+        this.loss('capacity_drops')
+      this.record(session, 'discovery', 'discovery', source, mode, '', now)
+      this.record(session, 'discovery', 'documentation', source, mode, '', now)
     } catch {
       this.loss('write_failures')
     }
@@ -118,7 +169,7 @@ export class DemandStore {
         .run(Date.now() - this.limits.purchaseDays * DAY)
       const inserted = this.db
         .prepare(
-          `INSERT OR IGNORE INTO demand_jobs SELECT ?,?,?,?,?,?,?
+          `INSERT OR IGNORE INTO demand_jobs (job_id,product,customer_id,session,source,at,evaluation,baseline_job_id,settled_at) SELECT ?,?,?,?,?,?,?,?,?
         WHERE (SELECT COUNT(*) FROM demand_jobs)<?`,
         )
         .run(
@@ -129,6 +180,8 @@ export class DemandStore {
           String(row.source),
           Number(row.created_at),
           evaluation ? 1 : 0,
+          row.baseline_job_id ?? null,
+          row.settlement_updated_at ?? null,
           this.limits.maxJobs,
         )
       if (
@@ -142,7 +195,7 @@ export class DemandStore {
   }
   retrieved(
     jobId: string,
-    artifact: boolean | 'release-brief' = false,
+    artifact: boolean | 'release-brief' | 'comparison-offer' = false,
     observerSource?: string,
   ): void {
     try {
@@ -156,11 +209,13 @@ export class DemandStore {
         this.record(
           'job:' + jobId,
           String(row.kind),
-          artifact === 'release-brief'
-            ? 'release_brief_retrieved'
-            : artifact
-              ? 'artifact_retrieved'
-              : 'report_retrieved',
+          artifact === 'comparison-offer'
+            ? 'comparison_offer_retrieved'
+            : artifact === 'release-brief'
+              ? 'release_brief_retrieved'
+              : artifact
+                ? 'artifact_retrieved'
+                : 'report_retrieved',
           observerSource === 'monitor' || observerSource === 'test-client'
             ? observerSource
             : String(row.source),
@@ -194,6 +249,9 @@ export class DemandStore {
       : 'unavailable'
   }
   summary(now = Date.now(), excludedJobIds: string[] = []) {
-    return summarizeDemand(this.db, now, excludedJobIds, this.limits)
+    return {
+      ...summarizeDemand(this.db, now, excludedJobIds, this.limits),
+      deploymentPath: summarizeDeploymentPath(this.db, now, excludedJobIds, this.limits),
+    }
   }
 }

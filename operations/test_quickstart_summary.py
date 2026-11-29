@@ -7,6 +7,16 @@ import quickstart_summary as qs
 
 
 class QuickstartSummaryTests(unittest.TestCase):
+    def test_deployment_path_is_preserved_and_missing_data_is_not_zero(self):
+        with tempfile.TemporaryDirectory() as root, patch('quickstart_summary.subprocess.run') as run:
+            data = {'observedAt': 'now', 'quickstart': {'available': True},
+                    'demand': {'deploymentPath': {'available': True, 'samePayerComparisons': 1}}}
+            run.return_value.stdout = json.dumps(data)
+            self.assertEqual(qs.report('viewport-witness', root)['deploymentPath']['samePayerComparisons'], 1)
+            del data['demand']
+            run.return_value.stdout = json.dumps(data)
+            self.assertFalse(qs.report('viewport-witness', root)['deploymentPath']['available'])
+
     def test_ledger_exclusions_are_automatic_and_deduplicated(self):
         with tempfile.TemporaryDirectory() as root:
             for name in ['a', 'b']:

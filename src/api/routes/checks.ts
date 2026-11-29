@@ -4,7 +4,7 @@ import { UNRESOLVED_PAYMENT_DETAIL, unresolvedReplayBody } from '../../payment/a
 import path from 'path'
 import type { Request, Response, Router, RequestHandler, NextFunction } from 'express'
 import { Router as createRouter } from 'express'
-import { z } from 'zod'
+import { createCheckSchema } from '../check-input.js'
 import { v4 as uuidv4 } from 'uuid'
 import { validatePublicHttpsUrl } from '../../ssrf.js'
 import type { JobStore } from '../../db.js'
@@ -12,7 +12,9 @@ import type { WorkerRunner } from '../../worker/runner.js'
 import type { Config } from '../../config.js'
 import { VIEWPORT_NAMES, type StoredReport, type Viewport } from '../../types.js'
 import { FEEDBACK_URL } from '../../public.js'
-import { buildAgentResult } from '../../agent-result.js'
+import { isPathInside } from '../report-path.js'
+import { browserReportResponse } from '../browser-report-response.js'
+import { growthSource } from '../../growth.js'
 import { reconcileJobStatus } from '../../job-reconciliation.js'
 import { canReplayJob } from '../../idempotency-replay.js'
 import { activateAdmittedJob, challengeIfUnsigned, requireWorkerAvailable } from './products.js'
@@ -20,21 +22,6 @@ import { asyncHandler, readIdempotencyKey } from '../http-helpers.js'
 
 const VALID_VIEWPORTS = new Set<string>(VIEWPORT_NAMES)
 
-const createCheckSchema = z.object({ url: z.string().url().max(2048) }).strict()
-
-declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
-  namespace Express {
-    interface Request {
-      validatedCheckUrl?: string
-    }
-  }
-}
-
-function isPathInside(root: string, candidate: string): boolean {
-  const relative = path.relative(path.resolve(root), path.resolve(candidate))
-  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
-}
 
 export function createChecksRouter(
   store: JobStore,
@@ -88,7 +75,9 @@ export function createChecksRouter(
     const existing = store.getJobByIdempotencyKey(key)
     if (existing) {
       if (!canReplayJob(existing, req, cfg, { kind: 'check', url: req.validatedCheckUrl ?? '' })) {
-        res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
+        res
+          .status(409)
+          .json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
         return
       }
       const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
@@ -160,7 +149,8 @@ export function createChecksRouter(
         return
       }
 
-      const admittedJobId = (req.paymentResult?.settled && req.paymentResult.admittedJobId) || undefined
+      const admittedJobId =
+        (req.paymentResult?.settled && req.paymentResult.admittedJobId) || undefined
       if (admittedJobId) {
         const accepted = await activateAdmittedJob(store, runner, cfg, admittedJobId)
         res.status(202).json({
@@ -184,13 +174,15 @@ export function createChecksRouter(
         const existingPaymentJob = store.getJobByPaymentId(paymentId)
         if (existingPaymentJob) {
           if (!canReplayJob(existingPaymentJob, req, cfg, { kind: 'check', url })) {
-            res.status(409).json({ error: 'payment_replay_conflict', code: 'payment_replay_conflict' })
+            res
+              .status(409)
+              .json({ error: 'payment_replay_conflict', code: 'payment_replay_conflict' })
             return
           }
           res.status(202).json({
             id: existingPaymentJob.id,
             status: existingPaymentJob.status,
-        ...reconcileJobStatus(existingPaymentJob.status),
+            ...reconcileJobStatus(existingPaymentJob.status),
             pollUrl: `/v1/checks/${existingPaymentJob.id}`,
             paymentMode: cfg.PAYMENT_MODE,
             paymentReplay: true,
@@ -205,13 +197,15 @@ export function createChecksRouter(
         const existing = store.getJobByIdempotencyKey(idempotencyKey)
         if (existing) {
           if (!canReplayJob(existing, req, cfg, { kind: 'check', url })) {
-            res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
+            res
+              .status(409)
+              .json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
             return
           }
           res.status(202).json({
             id: existing.id,
             status: existing.status,
-        ...reconcileJobStatus(existing.status),
+            ...reconcileJobStatus(existing.status),
             pollUrl: `/v1/checks/${existing.id}`,
             paymentMode: cfg.PAYMENT_MODE,
             idempotent: true,
@@ -240,13 +234,15 @@ export function createChecksRouter(
             : null
         if (existing) {
           if (!canReplayJob(existing, req, cfg, { kind: 'check', url })) {
-            res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
+            res
+              .status(409)
+              .json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
             return
           }
           res.status(202).json({
             id: existing.id,
             status: existing.status,
-        ...reconcileJobStatus(existing.status),
+            ...reconcileJobStatus(existing.status),
             pollUrl: `/v1/checks/${existing.id}`,
             paymentMode: cfg.PAYMENT_MODE,
             idempotent: true,
@@ -308,8 +304,15 @@ export function createChecksRouter(
       }
 
       const job = store.getJob(id)
-      if (!job) {
-        res.status(404).json({ error: 'not_found', detail: 'Job not found or expired', code: 'not_found', nextAction: 'stop' })
+      if (!job || (job.status === 'complete' && job.expiresAt <= Date.now())) {
+        res
+          .status(404)
+          .json({
+            error: 'not_found',
+            detail: 'Job not found or expired',
+            code: 'not_found',
+            nextAction: 'stop',
+          })
         return
       }
 
@@ -321,32 +324,25 @@ export function createChecksRouter(
           const report = JSON.parse(reportJson) as StoredReport
           res.locals['demandReportDelivered'] = true
           if (report.kind === 'extract' || report.kind === 'security') {
-            res.json({ ...report, usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL, ...reconcileJobStatus('complete') })
+            res.json({
+              ...report,
+              usefulnessFeedback: usefulnessInvitation,
+              feedbackUrl: FEEDBACK_URL,
+              ...reconcileJobStatus('complete'),
+            })
             return
           }
-          res.json({
-            id: report.id,
-            url: report.url,
-            kind: report.kind,
-            status: report.status,
-            paymentMode: report.paymentMode,
-            createdAt: report.createdAt,
-            expiresAt: report.expiresAt,
-            checksPerformed: report.checksPerformed,
-            limitations: report.limitations,
-            contentHash: report.contentHash,
-            viewports: report.viewports,
-            summary: report.summary,
-            verdict: report.verdict,
-            diagnosis: report.diagnosis,
-            agent: buildAgentResult(report),
-            releaseBriefUrl: `/v1/checks/${job.id}/release-brief`,
-            ...(report.assertions ? { assertions: report.assertions } : {}),
-            ...(report.visibleSelectorCount ? { visibleSelectorCount: report.visibleSelectorCount } : {}),
-            ...(report.comparison ? { comparison: report.comparison } : {}),
-            usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL,
-            ...reconcileJobStatus('complete'),
-          })
+          const payload = browserReportResponse(report, cfg.COMPARE_PRICE_USDC)
+          if (payload.nextComparison)
+            res.once('finish', () => {
+              if (res.statusCode === 200)
+                store.demand.retrieved(
+                  job.id,
+                  'comparison-offer',
+                  growthSource(req.headers['x-viewportwitness-source']),
+                )
+            })
+          res.json(payload)
           return
         } catch {
           res.status(500).json({

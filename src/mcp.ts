@@ -429,7 +429,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       wrap('security', async ({ url }: { url: string }) => createToolJob('security', { url }, { url })),
     )
 
-    registerGetReportTool(mcp, store)
+    registerGetReportTool(mcp, store, cfg.COMPARE_PRICE_USDC)
     return mcp
   }
 

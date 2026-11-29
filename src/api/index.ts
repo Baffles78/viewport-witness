@@ -1,4 +1,5 @@
 import { createReleaseBriefSampleRouter } from './routes/release-brief-sample.js'
+import { createDeploymentGuideRouter } from './routes/deployment-guide.js'
 import { createReleaseBriefRouter } from './routes/release-brief.js'
 import { demandLimits } from '../config.js'
 import { demandMiddleware } from '../demand.js'
@@ -178,6 +179,7 @@ export function createApp(
 
   // Mount routers
   const infoRouter = createInfoRouter(store, runner, cfg)
+  app.use(createDeploymentGuideRouter(store, cfg))
   app.use(infoRouter)
   app.use(createReleaseBriefSampleRouter())
 
@@ -220,4 +222,3 @@ export function createApp(
 
   return app
 }
-
