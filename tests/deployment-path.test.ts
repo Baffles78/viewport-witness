@@ -141,6 +141,7 @@ describe('issued guide to settled baseline to paid comparison', () => {
     const guide = await guideResponse.json(),
       session = quickstartRunHash(guide.journeyId)!
     expect(guide.previewCommand).not.toContain('--execute')
+    expect(guide.previewCommand).toContain('npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.4.0/viewport-witness-client-0.4.0.tgz -- viewport-witness')
     now += 2
     for (let n = 0; n < 2; n++)
       await fetch(base + '/v1/checks', {

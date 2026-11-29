@@ -1,3 +1,4 @@
+import { CLIENT_PREVIEW_COMMAND } from './client-distribution.js'
 import { buildAgentResult } from './agent-result.js'
 import type { QAReport } from './types.js'
 
@@ -13,7 +14,7 @@ export function comparisonOffer(report: QAReport, priceUsdc: string, now = new D
     baselineExpiresAt: baseline.expiresAt,
     priceUsdc,
     endpoint: 'POST /v1/compare',
-    previewCommand: `viewport-witness --url https://YOUR-PUBLIC-PAGE.example --baseline-job-id ${baseline.jobId} --run-id next-deployment --output out/next-deployment --budget ${priceUsdc}`,
+    previewCommand: `${CLIENT_PREVIEW_COMMAND} --url https://YOUR-PUBLIC-PAGE.example --baseline-job-id ${baseline.jobId} --run-id next-deployment --output out/next-deployment --budget ${priceUsdc}`,
     minimumClientVersion: '0.4.0',
     spendingApproved: false,
     requiresFreshSpendingApproval: true,

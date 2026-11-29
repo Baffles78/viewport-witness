@@ -1,3 +1,4 @@
+import { CLIENT_PREVIEW_COMMAND } from './client-distribution.js'
 import { quickstartRunHash } from './quickstart-attribution.js'
 
 export function deploymentGuide(journeyId?: string) {
@@ -9,7 +10,7 @@ export function deploymentGuide(journeyId?: string) {
     fullGuide: 'https://github.com/Baffles78/viewport-witness/blob/client-v0.4.0/docs/AGENT-CLIENT.md',
     clientRelease: 'https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0',
     sample: '/samples/release-brief/',
-    previewCommand: `viewport-witness --url https://example.com --run-id deploy-123${journey ? ` --journey ${journey}` : ''}`,
+    previewCommand: `${CLIENT_PREVIEW_COMMAND} --url https://example.com --run-id deploy-123${journey ? ` --journey ${journey}` : ''}`,
     priceUsdc: '0.08',
     comparisonPriceUsdc: '0.12',
     spendingApproved: false,
