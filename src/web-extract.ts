@@ -27,7 +27,9 @@ export function htmlToMarkdown(
     emDelimiter: '*',
     strongDelimiter: '**',
   })
-  turndown.remove(['button', 'input', 'select', 'textarea'])
+  // Buttons can wrap pricing labels and links. Keep their content as Markdown;
+  // conversion does not execute controls or serialize their event handlers.
+  turndown.remove(['input', 'select', 'textarea'])
   let markdown = turndown
     .turndown(selected.html() ?? '')
     .replace(/[ \t]+$/gm, '')
