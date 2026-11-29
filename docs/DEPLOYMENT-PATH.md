@@ -26,9 +26,14 @@ Existing standard manifests and checkpoint hashes remain compatible.
 ## Owner evidence
 
 The existing private growth-summary command now includes demand.deploymentPath. The
-controlled-ledger quickstart_summary.py wrapper exposes it as deploymentPath. Run the
-wrapper documented in [GROWTH-ACTIVATION.md](GROWTH-ACTIVATION.md), including its controlled-job
-ledger. There is no public analytics endpoint and no new external analytics service.
+controlled-ledger quickstart_summary.py wrapper exposes it as deploymentPath. Run the updated wrapper from the application checkout:
+
+```sh
+python3 /opt/viewport-witness/operations/quickstart_summary.py
+```
+
+It loads the mandatory controlled-job ledger. The separately pinned operations checkout
+remains unchanged for existing monitors; its older quickstart wrapper omits this new section. There is no public analytics endpoint and no new external analytics service.
 
 The prospective guide cohort counts issued GET sessions, matching check previews, authoritative
 settled baseline purchases, completed reports and retrieved reports. Its conversion denominator

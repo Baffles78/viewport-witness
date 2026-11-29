@@ -117,3 +117,7 @@ owner summary includes demand.deploymentPath: issued guide sessions, previews, s
 baselines, completed/retrieved reports and linked paid comparisons by pseudonymous payer.
 See [DEPLOYMENT-PATH.md](DEPLOYMENT-PATH.md) for denominators, source confidence, bounded
 retention, exclusions and missing evidence. This measures reuse, not verified deployments.
+
+For the new comparison section, run `python3 /opt/viewport-witness/operations/quickstart_summary.py`
+from the deployed application checkout. The separately pinned `/opt/viewport-witness-operations`
+checkout is preserved for existing monitors; its older wrapper does not expose deploymentPath.
