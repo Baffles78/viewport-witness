@@ -24,8 +24,13 @@ Or select the supplied existing-account connector with --wallet cdp instead of -
 Retrieve an accepted job without a wallet or new payment:
   viewport-witness --resume --output <same-output-directory>
 
-Options: --url, --run-id, --output, --budget (default 0.08 USDC), --network base|solana,
+Preview a new version against an unexpired baseline (client 0.4.0+):
+  viewport-witness --url https://example.com --baseline-job-id BASELINE_UUID --run-id next-deploy --budget 0.12
+This is a separate purchase; fresh spending approval is required before --execute.
+
+Options: --url, --run-id, --output, --budget (default 0.08 check / 0.12 compare USDC), --network base|solana,
 --recipient, --fee-payer (required for Solana), --wallet-module, --wallet cdp, --execute, --resume,
+--baseline-job-id, --journey (optional anonymous setup UUID from the quickstart),
 --dns-servers <IP,IP> (explicit client-only resolver; never an OS lookup fallback).
 Keep the same run ID, arguments and output directory to resume. Use a new ID only for a new deployment.
 Never paste a key or seed phrase. Connecting an MCP client alone does not provide a signer.`
@@ -53,6 +58,8 @@ export async function prepareFirstCheck(argv) {
         '--wallet',
         '--manifest',
         '--dns-servers',
+        '--baseline-job-id',
+        '--journey',
       ].includes(flag) ||
       Object.hasOwn(args, flag)
     )
@@ -63,6 +70,11 @@ export async function prepareFirstCheck(argv) {
   }
   if (args.resume) return prepareFirstCheckResume(args)
   if (args['--manifest']) throw new Error('--manifest is only used for legacy --resume')
+  if (args['--baseline-job-id'] && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args['--baseline-job-id']))
+    throw new Error('Use a valid baseline job UUID from a completed, unexpired report')
+  if (args['--journey'] && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(args['--journey']))
+    throw new Error('The optional journey ID must be a UUIDv4; it never authorizes access or payment')
+  if (args['--journey']) args['--journey'] = args['--journey'].toLowerCase()
   if (args['--wallet'] && (args['--wallet'] !== 'cdp' || args['--wallet-module']))
     throw new Error('Use --wallet cdp or --wallet-module, not both')
   if (args['--wallet'] === 'cdp' && args['--network'] !== 'base')
@@ -89,10 +101,10 @@ export async function prepareFirstCheck(argv) {
     throw new Error('Use one public HTTPS URL without embedded credentials')
   const runId =
     args['--run-id'] ??
-    `preview-${createHash('sha256').update(args['--url']).digest('hex').slice(0, 16)}`
+    `preview-${createHash('sha256').update(args['--url'] + (args['--baseline-job-id'] ?? '')).digest('hex').slice(0, 16)}`
   if (!/^[-a-zA-Z0-9_]{1,60}$/.test(runId))
     throw new Error('Use a short run ID with letters, numbers, hyphens or underscores')
-  const budget = args['--budget'] ?? '0.08'
+  const budget = args['--budget'] ?? (args['--baseline-job-id'] ? '0.12' : '0.08')
   if (!/^\d{1,8}(\.\d{1,6})?$/.test(budget) || Number(budget) <= 0)
     throw new Error('Budget must be a positive USDC amount')
   const network = args['--network'] ? networks[args['--network']] : undefined
@@ -100,6 +112,7 @@ export async function prepareFirstCheck(argv) {
   if (args.execute && network === networks.solana && !args['--fee-payer'])
     throw new Error('Solana execution requires an approved fee payer')
   const manifest = {
+    ...(args['--baseline-job-id'] ? { baselineJobIds: [args['--baseline-job-id']] } : {}),
     runId,
     pages: [args['--url']],
     maxBudgetUsdc: budget,
@@ -163,6 +176,7 @@ export async function prepareFirstCheck(argv) {
     manifestPath,
     clientArgs,
     output,
+    journey: args['--journey'],
     execute: args.execute === true,
     walletKind: args['--wallet'],
   }
@@ -205,7 +219,7 @@ export async function main() {
         ? 'Explicit execution requested; checkpoint protections remain active.'
         : 'Unpaid preview. Wallet code will not be loaded.',
   )
-  const usage = prepared.resume ? {} : await quickstartUsage(prepared.output)
+  const usage = prepared.resume ? {} : await quickstartUsage(prepared.output, process.env, prepared.journey)
   const child = spawn(process.execPath, prepared.clientArgs, {
     stdio: 'inherit', shell: false,
     env: { ...process.env, VW_QUICKSTART_RUN_ID: usage.runId ?? '', VW_QUICKSTART_SOURCE: usage.source ?? '' },

@@ -5,6 +5,7 @@ import type { JobStore } from '../../db.js'
 import type { Config } from '../../config.js'
 import { readBrowserReport } from '../../report-reader.js'
 import { buildReleaseCheck } from '../../release-brief.js'
+import { comparisonOffer } from '../../comparison-offer.js'
 import { usefulnessInvitation } from '../../demand.js'
 import { asyncHandler } from '../http-helpers.js'
 
@@ -44,6 +45,16 @@ export function createReleaseBriefRouter(store: JobStore, cfg: Config): Router {
           }
         }
         const brief = buildReleaseCheck(report, new Date().toISOString(), before)
+        const nextComparison = comparisonOffer(report, cfg.COMPARE_PRICE_USDC)
+        if (nextComparison)
+          res.once('finish', () => {
+            if (res.statusCode === 200)
+              store.demand.retrieved(
+                job.id,
+                'comparison-offer',
+                growthSource(req.headers['x-viewportwitness-source']),
+              )
+          })
         res.once('finish', () =>
           store.demand.retrieved(
             job.id,
@@ -53,6 +64,7 @@ export function createReleaseBriefRouter(store: JobStore, cfg: Config): Router {
         )
         res.json({
           ...brief,
+          ...(nextComparison ? { nextComparison } : {}),
           pilot: true,
           paymentRequired: false,
           additionalScan: false,

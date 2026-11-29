@@ -1,6 +1,6 @@
 # Ready client for AI callers
 
-For one page, use the pinned [ready-to-run package](../client/README.md) with Node.js 22.12.0 or newer
+For one page, use the pinned [ready-to-run package](../client/README.md) with Node.js 22.13.0 or newer
 and npm; no source checkout, TypeScript build or browser installation is required.
 The repository workflow below remains available for programmatic and multi-page callers.
 
@@ -75,3 +75,11 @@ After separately approving the recipient and spending budget, repeat the same ar
 `--execute --network base --recipient <approved-address> --wallet-module ./examples/wallets/existing-cdp-base.mjs`.
 Keep the generated manifest and checkpoint together. A changed target or payment policy must
 use a new output directory and a genuinely new deployment ID, never bypass an uncertain payment.
+
+## Comparison manifests (client 0.4.0)
+
+The one-page CLI accepts --baseline-job-id UUID and defaults to a separate 0.12 USDC comparison
+ceiling. Manifest users may supply baselineJobIds, an array aligned exactly with pages; this
+selects the fixed /v1/compare route. The baseline is part of the checkpoint policy hash.
+Use a new run/output for a new comparison, never to bypass an uncertain prior payment.
+Reports include an optional nextComparison preview plan. See [DEPLOYMENT-PATH.md](DEPLOYMENT-PATH.md).

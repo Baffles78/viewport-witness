@@ -109,3 +109,11 @@ wallet addresses or customer labels are emitted. No public analytics endpoint is
 ## Preparation evidence
 
 This revision adds an existing-tool release-check client, anonymous measurement and accurate use-case descriptions; it does not change prices or payment settlement. Local checks passed: 331 unit tests, typecheck, lint, build and diff check; ten existing local end-to-end tests passed with two external-browser cases explicitly skipped. A separate five-page CLI test used a local mock service and fake adapter to verify reservation-on-disk before the callback, Windows module loading, no repayment on resume and checkpoint locking. No real payment or new production release is claimed by these checks. Apply the current owner-approved release process. Current policy uses direct Codex self-review; do not invent an independent review.
+
+## Prospective deployment path
+
+/quickstart now serves a private, no-store HTML/JSON guide rather than a redirect. The existing
+owner summary includes demand.deploymentPath: issued guide sessions, previews, settled
+baselines, completed/retrieved reports and linked paid comparisons by pseudonymous payer.
+See [DEPLOYMENT-PATH.md](DEPLOYMENT-PATH.md) for denominators, source confidence, bounded
+retention, exclusions and missing evidence. This measures reuse, not verified deployments.

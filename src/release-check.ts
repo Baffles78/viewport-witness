@@ -1,7 +1,11 @@
+import { releaseMarkdown, type SummaryPages } from './release-markdown.js'
+import { readJson } from './release-response.js'
+import { releaseProduct, releaseJobId as jobId } from './release-product.js'
+import { comparisonOffer } from './comparison-offer.js'
 import { createHash } from 'node:crypto'
 import { validatePublicHttpsUrl } from './ssrf.js'
 import { buildAgentResult } from './agent-result.js'
-import { VIEWPORT_NAMES, type QAReport } from './types.js'
+import { type QAReport } from './types.js'
 import { usdcAtomic } from './release-budget.js'
 export { usdcAtomic } from './release-budget.js'
 import { buildReleasePreview } from './release-preview.js'
@@ -30,6 +34,7 @@ export interface ReleaseManifest {
   allowedNetwork?: string
   allowedPayTo?: string
   allowedFeePayer?: string
+  baselineJobIds?: string[]
 }
 export interface ReleasePage {
   index: number
@@ -104,43 +109,6 @@ function requirementFor(challenge: Challenge, url: string, manifest: ReleaseMani
   if (!accepted.length) throw new Error('No supported exact USDC requirement')
   return accepted.sort((a, b) => (BigInt(a.amount) < BigInt(b.amount) ? -1 : 1))[0]!
 }
-async function readJson(response: Response): Promise<Record<string, unknown>> {
-  const limit = 2 * 1024 * 1024
-  const body = response.body
-  if (!body) throw new Error('No response body')
-  const reader = body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value) {
-        total += value.byteLength
-        if (total > limit) {
-          await reader.cancel()
-          throw new Error('Response exceeds report limit')
-        }
-        chunks.push(value)
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  const text = Buffer.concat(chunks).toString('utf8')
-  const value: unknown = JSON.parse(text)
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Malformed response')
-  return value as Record<string, unknown>
-}
-function jobId(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-  )
-    throw new Error('Invalid accepted job identity')
-  return value
-}
 export function safeDisplayUrl(value: string): string {
   try {
     const url = new URL(value)
@@ -174,6 +142,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
           'allowedNetwork',
           'allowedPayTo',
           'allowedFeePayer',
+          'baselineJobIds',
         ].includes(key),
     ) ||
     !/^[-a-zA-Z0-9_]{1,60}$/.test(manifest.runId) ||
@@ -186,6 +155,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
     throw new Error(
       'A release needs a stable run ID, one to five unique pages and an explicit USDC budget',
     )
+  const product = releaseProduct(manifest)
   const budget = usdcAtomic(manifest.maxBudgetUsdc)
   if (
     (manifest.allowedNetwork !== undefined &&
@@ -282,7 +252,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
   const fetchFn = options.fetchFn ?? fetch
   const request = async (url: string, init: RequestInit = {}) =>
     fetchFn(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(20000) })
-  const endpoint = service.origin + '/v1/checks',
+  const endpoint = service.origin + product.path,
     preflights: Array<{
       requirement?: Requirement
       challenge?: Challenge
@@ -304,7 +274,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
         'idempotency-key': `release-${manifestHash.slice(0, 16)}-${manifest.runId}-${index}`,
         ...quickstartClientHeaders(options.usage?.runId, options.usage?.source),
       },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(product.body(url, index)),
     })
     if (response.status === 202) {
       const body = await readJson(response)
@@ -344,17 +314,15 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
   }
   if (reserved + planned > budget)
     throw new Error('Release exceeds approved budget; no payment adapter invoked')
-  if (!execute) return buildReleasePreview({ budget, planned, reserved, preflights, pages: manifest.pages.map(safeDisplayUrl) })
-  const reports: Array<{
-    index: number
-    url: string
-    decision: Decision
-    reportUrl?: string
-    reasons: string[]
-    warnings?: number
-    findings?: Array<{ diagnosis: string; fix: string }>
-    terminal: boolean
-  }> = []
+  if (!execute)
+    return buildReleasePreview({
+      budget,
+      planned,
+      reserved,
+      preflights,
+      pages: manifest.pages.map(safeDisplayUrl),
+    })
+  const reports: SummaryPages = []
   for (const [index, url] of manifest.pages.entries()) {
     const page = state.pages[index]!,
       preflight = preflights[index]!
@@ -374,7 +342,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
               'idempotency-key': `release-${manifestHash.slice(0, 16)}-${manifest.runId}-${index}`,
               ...quickstartClientHeaders(options.usage?.runId, options.usage?.source),
             },
-            body: JSON.stringify({ url }),
+            body: JSON.stringify(product.body(url, index)),
             redirect: 'error',
             signal: AbortSignal.timeout(20000),
           },
@@ -397,6 +365,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
       reasons = [
         'No terminal report within the bounded polling window; retain job ID and resume without repaying.',
       ]
+    let nextComparison: ReturnType<typeof comparisonOffer>
     let terminal = false
     let warnings: number | undefined
     let findings: Array<{ diagnosis: string; fix: string }> | undefined
@@ -410,8 +379,18 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
         break
       }
       if (body.id !== page.jobId || (body.url !== undefined && body.url !== url)) break
-      if (['PASS', 'FAIL', 'INCONCLUSIVE'].includes(String(body.status)) && body.kind === 'check') {
+      if (
+        ['PASS', 'FAIL', 'INCONCLUSIVE'].includes(String(body.status)) &&
+        body.kind === product.kind
+      ) {
         if (typeof body.url !== 'string' || body.url !== url) break
+        if (
+          product.kind === 'compare' &&
+          (body.comparison as { baselineJobId?: string } | undefined)?.baselineJobId !==
+            manifest.baselineJobIds?.[index]
+        )
+          break
+        nextComparison = comparisonOffer(body as unknown as QAReport, '0.12')
         terminal = true
         decision = body.status as Decision
         const verdict = body.verdict as { decision?: unknown; reasons?: unknown[] } | undefined
@@ -481,6 +460,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
       terminal,
       ...(warnings !== undefined ? { warnings } : {}),
       ...(findings ? { findings } : {}),
+      ...(nextComparison ? { nextComparison } : {}),
     })
   }
   const decision: Decision = reports.some((r) => r.decision === 'FAIL')
@@ -488,28 +468,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
     : reports.every((r) => r.decision === 'PASS')
       ? 'PASS'
       : 'INCONCLUSIVE'
-  const markdown = [
-    '# ViewportWitness release check',
-    `\nResult: **${decision}**`,
-    `\nPages: ${reports.length}. Reserved payment ceiling: ${reserved} atomic USDC. This is not a revenue or actual-settlement receipt.`,
-    ...reports.flatMap((r) => [
-      `\n## Page ${r.index + 1}: ${r.decision}`,
-      r.url,
-      `[Report evidence](${r.reportUrl})`,
-      ...VIEWPORT_NAMES.map(
-        (v) => `[${v} screenshot](${r.reportUrl}/screenshots/${v})`,
-      ),
-      ...r.reasons.map((x) => '- ' + x),
-      ...(r.warnings !== undefined
-        ? [`Warnings: ${r.warnings}. PASS can still contain non-blocking findings.`]
-        : []),
-      ...(r.findings ?? []).flatMap((finding) => [
-        `Finding: ${finding.diagnosis}`,
-        `Suggested fix: ${finding.fix}`,
-      ]),
-    ]),
-    '\nReview targets and report contents before sharing. Reports expire under the service retention policy.',
-  ].join('\n')
+  const markdown = releaseMarkdown(reports, decision, reserved)
   return {
     schema: 'viewport-witness-release-summary/v1',
     runId: manifest.runId,

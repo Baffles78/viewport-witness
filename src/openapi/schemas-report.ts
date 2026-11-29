@@ -24,6 +24,19 @@ export const reportSchemas = {
       },
       feedbackUrl: { type: 'string', example: FEEDBACK_URL },
       agent: { $ref: '#/components/schemas/AgentResult' },
+      nextComparison: {
+        type: 'object',
+        description:
+          'Optional preview-only next step on complete, unexpired standard baselines with bound evidence. Also returned by MCP get_report and the free release brief. It grants no payment approval; eligibility is revalidated before purchase.',
+        properties: {
+          baselineJobId: { type: 'string', format: 'uuid' },
+          baselineExpiresAt: { type: 'string', format: 'date-time' },
+          previewCommand: { type: 'string' },
+          priceUsdc: { type: 'string' },
+          spendingApproved: { const: false },
+          requiresFreshSpendingApproval: { const: true },
+        },
+      },
       summary: {
         type: 'object',
         properties: {
@@ -151,7 +164,8 @@ export const reportSchemas = {
       },
       visibleSelectorCount: {
         type: 'object',
-        description: 'Optional Verify observation for the requested CSS selector across the three viewports.',
+        description:
+          'Optional Verify observation for the requested CSS selector across the three viewports.',
         required: ['selector', 'viewports'],
         properties: {
           selector: { type: 'string' },
@@ -298,7 +312,15 @@ export const reportSchemas = {
           observedAt: { type: 'null' },
           reason: {
             type: 'string',
-            enum: ['scan_limited', 'page_unavailable', 'invalid_selector', 'evaluation_unavailable', 'timeout', 'navigation_changed', 'match_limit'],
+            enum: [
+              'scan_limited',
+              'page_unavailable',
+              'invalid_selector',
+              'evaluation_unavailable',
+              'timeout',
+              'navigation_changed',
+              'match_limit',
+            ],
           },
         },
       },

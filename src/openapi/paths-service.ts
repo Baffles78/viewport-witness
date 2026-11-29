@@ -1,5 +1,34 @@
 // OpenAPI section: Free service, discovery and document routes.
 export const serviceInfoPaths = {
+  '/quickstart': {
+    get: {
+      summary: 'Free deployment-to-comparison guide',
+      description:
+        'Private no-store HTML by default; request application/json for a machine-readable preview plan. No payment or job is created. Optional server-issued journey IDs are measurement only, never authorization. Use tracking=off to avoid issuing an ID. Referrer-derived directory labels are allowlisted and unverified.',
+      operationId: 'getDeploymentGuide',
+      security: [],
+      parameters: [{ name: 'tracking', in: 'query', schema: { type: 'string', enum: ['off'] } }],
+      responses: {
+        '200': {
+          description: 'Unpaid guide; fresh explicit approval is required before any execution',
+          content: {
+            'text/html': { schema: { type: 'string' } },
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  schema: { const: 'viewport-witness-deployment-path/v1' },
+                  journeyId: { type: ['string', 'null'] },
+                  previewCommand: { type: 'string' },
+                  spendingApproved: { const: false },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   '/': {
     get: {
       summary: 'Service info card',

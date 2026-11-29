@@ -41,7 +41,12 @@ export const GROWTH_EVENTS = [
 export type GrowthSource = (typeof GROWTH_SOURCES)[number]
 export type GrowthProduct = (typeof GROWTH_PRODUCTS)[number]
 export type GrowthEvent = (typeof GROWTH_EVENTS)[number]
-export const growthContext = new AsyncLocalStorage<{ source: GrowthSource; mode: PaymentMode; quickstartRunHash?: string; demandSession?: string | undefined }>()
+export const growthContext = new AsyncLocalStorage<{
+  source: GrowthSource
+  mode: PaymentMode
+  quickstartRunHash?: string
+  demandSession?: string | undefined
+}>()
 
 export function growthSource(value: unknown): GrowthSource {
   return typeof value === 'string' && GROWTH_SOURCES.includes(value as GrowthSource)
@@ -72,7 +77,9 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
   return (req, res, next) => {
     // Registered before express.json(); its error observer marks only normalized parser categories.
     const source = growthSource(req.headers['x-viewportwitness-source'])
-    const runHash = quickstartRunHash(req.headers['x-viewportwitness-session'] ?? req.headers['x-viewportwitness-quickstart-run'])
+    const runHash = quickstartRunHash(
+      req.headers['x-viewportwitness-session'] ?? req.headers['x-viewportwitness-quickstart-run'],
+    )
     // Labels (including monitor/test-client) are caller-declared, never verified attribution.
     // Only allowlisted categories survive. Raw headers, bodies, URLs and IPs are never retained.
     const product = req.method === 'POST' ? productPaths[req.path] : undefined
@@ -89,10 +96,18 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
     }
     res.once('finish', () => {
       if (product && res.statusCode === 402 && runHash) {
-        try { store.quickstart.start(runHash, source, mode) } catch { /* Independent optional observer. */ }
+        try {
+          store.quickstart.start(runHash, source, mode)
+        } catch {
+          /* Independent optional observer. */
+        }
       }
       try {
-        if (req.method === 'GET' && req.path === '/quickstart' && res.statusCode === 302)
+        if (
+          req.method === 'GET' &&
+          req.path === '/quickstart' &&
+          [200, 302].includes(res.statusCode)
+        )
           store.recordGrowth('discovery', source, 'quickstart_open', mode)
         if (document && res.statusCode === 200)
           store.recordGrowth('discovery', source, 'document_request', mode)
@@ -106,14 +121,24 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
           store.recordGrowth(product, source, 'payment_rejected_response', mode)
         if (product && res.statusCode === 503)
           store.recordGrowth(product, source, 'service_unavailable_response', mode)
-        if (product && mode !== 'test' && req.paymentResult?.settled === true && req.paymentResult.mode === mode)
+        if (
+          product &&
+          mode !== 'test' &&
+          req.paymentResult?.settled === true &&
+          req.paymentResult.mode === mode
+        )
           store.recordGrowth(product, source, 'payment_accepted_response', mode)
       } catch {
         /* Observer failure cannot interrupt a delivered response. */
       }
     })
     growthContext.run(
-      { demandSession: runHash, source: source === 'unknown' && req.path === '/mcp' ? 'mcp' : source, mode, ...(runHash ? { quickstartRunHash: runHash } : {}) },
+      {
+        demandSession: runHash,
+        source: source === 'unknown' && req.path === '/mcp' ? 'mcp' : source,
+        mode,
+        ...(runHash ? { quickstartRunHash: runHash } : {}),
+      },
       next,
     )
   }
@@ -122,11 +147,19 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
 export function growthErrorObserver(): ErrorRequestHandler {
   return (error: unknown, _req, res, next) => {
     // Do not retain error messages, stacks, rejected bodies or headers.
-    if (error && typeof error === 'object' && 'type' in error
-      && ['entity.parse.failed', 'entity.too.large', 'request.aborted', 'request.size.invalid'].includes(String(error.type))) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'type' in error &&
+      [
+        'entity.parse.failed',
+        'entity.too.large',
+        'request.aborted',
+        'request.size.invalid',
+      ].includes(String(error.type))
+    ) {
       res.locals['growthParserRejected'] = true
     }
     next(error)
   }
 }
-

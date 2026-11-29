@@ -10,6 +10,7 @@ import { JobStore } from '../src/db.js'
 import { growthContext, growthMiddleware, type GrowthSource } from '../src/growth.js'
 import { quickstartClientHeaders, quickstartRunHash } from '../src/quickstart-attribution.js'
 import { createInfoRouter } from '../src/api/routes/info.js'
+import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.js'
 import { makeConfig, makeRunner } from './helpers/info-server.js'
 // @ts-expect-error JavaScript CLI helper under test.
 import { quickstartUsage } from '../scripts/lib/quickstart-usage.mjs'
@@ -55,26 +56,46 @@ function purchase(
 describe('quickstart funnel', () => {
   it('seeds retained settled history once so an existing payer is not called new', () => {
     purchase(undefined, 'prior', 'existing-payer')
-    const db = new DatabaseSync(path.join(dir,'test.db'))
-    db.exec('DROP TABLE quickstart_runs; DROP TABLE quickstart_jobs; DROP TABLE quickstart_meta'); db.close()
-    store.close(); store.init()
+    const db = new DatabaseSync(path.join(dir, 'test.db'))
+    db.exec('DROP TABLE quickstart_runs; DROP TABLE quickstart_jobs; DROP TABLE quickstart_meta')
+    db.close()
+    store.close()
+    store.init()
     const run = quickstartRunHash(randomUUID())!
-    store.quickstart.start(run,'agent-client','production'); purchase(run,'later','existing-payer')
-    expect(store.quickstart.summary()).toMatchObject({ startedRuns:1,purchasedRuns:1,firstObservedPurchaseRuns:0 })
+    store.quickstart.start(run, 'agent-client', 'production')
+    purchase(run, 'later', 'existing-payer')
+    expect(store.quickstart.summary()).toMatchObject({
+      startedRuns: 1,
+      purchasedRuns: 1,
+      firstObservedPurchaseRuns: 0,
+    })
     const before = store.quickstart.summary()
-    store.close(); store.init()
+    store.close()
+    store.init()
     expect(store.quickstart.summary()).toEqual(before)
   })
 
   it('bounds anonymous starts and preserves capacity-loss diagnostics after pruning', () => {
-    const now=Date.now(), db = new DatabaseSync(path.join(dir,'test.db'))
-    db.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10000)
-      INSERT INTO quickstart_runs SELECT 'bounded-'||x,? FROM n`).run(now)
-    const run=quickstartRunHash(randomUUID())!
-    store.quickstart.start(run,'agent-client','production',now)
-    expect(store.quickstart.summary({now})).toMatchObject({ startedRuns:10000,capacityReached:true,capacityDrops:1 })
-    db.exec('DELETE FROM quickstart_runs'); db.close()
-    expect(store.quickstart.summary()).toMatchObject({ startedRuns:0,capacityReached:true,capacityDrops:1 })
+    const now = Date.now(),
+      db = new DatabaseSync(path.join(dir, 'test.db'))
+    db.prepare(
+      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10000)
+      INSERT INTO quickstart_runs SELECT 'bounded-'||x,? FROM n`,
+    ).run(now)
+    const run = quickstartRunHash(randomUUID())!
+    store.quickstart.start(run, 'agent-client', 'production', now)
+    expect(store.quickstart.summary({ now })).toMatchObject({
+      startedRuns: 10000,
+      capacityReached: true,
+      capacityDrops: 1,
+    })
+    db.exec('DELETE FROM quickstart_runs')
+    db.close()
+    expect(store.quickstart.summary()).toMatchObject({
+      startedRuns: 0,
+      capacityReached: true,
+      capacityDrops: 1,
+    })
   })
   it('waits for authoritative settlement, preserves unknown attempts and deduplicates settlement replay', () => {
     const run = quickstartRunHash(randomUUID())!
@@ -178,9 +199,10 @@ describe('quickstart funnel', () => {
     expect(() => purchase(old, 'unblocked', 'payer')).not.toThrow()
     expect(store.getJob('unblocked')).not.toBeNull()
   })
-  it('tracks only real successful redirects and valid production challenge runs', async () => {
+  it('tracks successful guides and valid production challenge runs', async () => {
     const app = express()
     app.use(growthMiddleware(store, 'production'))
+    app.use(createDeploymentGuideRouter(store, makeConfig({ PAYMENT_MODE: 'production' })))
     app.use(createInfoRouter(store, makeRunner(), makeConfig()))
     app.post('/v1/checks', (_req, res) => {
       res.status(402).json({})
@@ -196,11 +218,9 @@ describe('quickstart funnel', () => {
         redirect: 'manual',
         headers: { 'X-ViewportWitness-Source': source },
       })
-      expect(response.status).toBe(302)
-      expect(response.headers.get('location')).toBe(
-        'https://github.com/Baffles78/viewport-witness/blob/main/docs/QUICKSTART.md',
-      )
-      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.status).toBe(200)
+      expect(response.headers.get('location')).toBeNull()
+      expect(response.headers.get('cache-control')).toContain('no-store')
     }
     const run = randomUUID()
     for (const token of [run, run, 'not-a-uuid'])

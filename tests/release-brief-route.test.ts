@@ -9,7 +9,9 @@ import { JobStore } from '../src/db.js'
 import { growthContext } from '../src/growth.js'
 import { createReleaseBriefRouter } from '../src/api/routes/release-brief.js'
 import { makeReport, makeViewport } from './helpers/qa-report-fixtures.js'
-import { makeConfig } from './helpers/info-server.js'
+import { makeConfig, makeRunner } from './helpers/info-server.js'
+import { createChecksRouter } from '../src/api/routes/checks.js'
+import { createMcpRouter } from '../src/mcp.js'
 import type { JobKind } from '../src/types.js'
 let dir: string, store: JobStore, server: Server, base: string
 beforeEach(async () => {
@@ -17,7 +19,11 @@ beforeEach(async () => {
   store = new JobStore(':memory:')
   store.init()
   const app = express()
-  app.use(createReleaseBriefRouter(store, { ...makeConfig(), SCREENSHOTS_DIR: dir }))
+  const cfg = { ...makeConfig(), SCREENSHOTS_DIR: dir }
+  app.use(express.json())
+  app.use(createReleaseBriefRouter(store, cfg))
+  app.use(createChecksRouter(store, makeRunner(), cfg, (_req, _res, next) => next()))
+  app.use(createMcpRouter(store, makeRunner(), cfg))
   server = app.listen(0, '127.0.0.1')
   await new Promise<void>((r) => server.once('listening', r))
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -56,6 +62,37 @@ async function get(id: string) {
   return fetch(base + '/v1/checks/' + id + '/release-brief')
 }
 describe('free derived release brief', () => {
+  it('returns the same safe next-comparison plan through HTTP, MCP and the free brief', async () => {
+    const { id } = await reportJob()
+    const brief = await (await get(id)).json()
+    const report = await (await fetch(base + '/v1/checks/' + id)).json()
+    const response = await fetch(base + '/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_report', arguments: { jobId: id } },
+      }),
+    })
+    const rpc = await response.json(),
+      mcp = JSON.parse(rpc.result.content[0].text)
+    expect(brief.nextComparison).toBeDefined()
+    expect(report.nextComparison).toEqual(brief.nextComparison)
+    expect(mcp.nextComparison).toEqual(brief.nextComparison)
+    expect(brief.nextComparison).toMatchObject({
+      baselineJobId: id,
+      spendingApproved: false,
+      requiresFreshSpendingApproval: true,
+    })
+    expect(brief.nextComparison.previewCommand).not.toContain('--execute')
+    expect(brief.nextComparison.previewCommand).not.toContain('https://example.com')
+    expect(store.listJobsByStatuses(['complete'])).toHaveLength(1)
+  })
   it('stops permanently failed work instead of polling forever', async () => {
     const { id } = await reportJob()
     store.updateJobStatus(id, 'failed', { error: 'fixture' })

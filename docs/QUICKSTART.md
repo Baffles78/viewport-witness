@@ -6,10 +6,10 @@ per page. It cannot inspect authenticated pages or private staging networks.
 
 ## Start with the free doctor
 
-Install Node.js 22.12.0 or newer and npm, then copy this published client command:
+Install Node.js 22.13.0 or newer and npm, then copy this published client command:
 
 ```sh
-npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.3.1/viewport-witness-client-0.3.1.tgz -- viewport-witness doctor --url https://example.com
+npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.4.0/viewport-witness-client-0.4.0.tgz -- viewport-witness doctor --url https://example.com
 ```
 
 No checkout, manual install, build, browser or credentials are needed. `npx` downloads
@@ -38,14 +38,14 @@ in funnel analytics. Set `VW_DISABLE_USAGE_TRACKING=1` to omit it. Operator test
 `VW_USAGE_SOURCE=test-client` before preview and execution (`monitor` for monitor probes).
 Neither label grants payment permission. See the [privacy policy](https://qa.honeygate.app/privacy).
 
-Prerequisites for the published client 0.3.1: Node.js 22.12.0 or newer and npm. Run the pinned client directly; no checkout,
+Prerequisites for the published client 0.4.0: Node.js 22.13.0 or newer and npm. Run the pinned client directly; no checkout,
 TypeScript build or browser installation is needed. This tarball is a GitHub release asset,
 not an npm registry listing. Runtime dependencies are pinned by its included shrinkwrap.
 
-Client 0.3.1 is published. All earlier archives remain unchanged; never overwrite a published version.
+Client 0.4.0 is published. All earlier archives remain unchanged; never overwrite a published version.
 
 ```sh
-npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.3.1/viewport-witness-client-0.3.1.tgz -- viewport-witness --url https://example.com --run-id my-deployment-001 --output out/my-deployment-001 --network base --wallet cdp
+npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.4.0/viewport-witness-client-0.4.0.tgz -- viewport-witness --url https://example.com --run-id my-deployment-001 --output out/my-deployment-001 --network base --wallet cdp
 ```
 
 For one page, no handwritten configuration is needed. The existing repository command
@@ -73,7 +73,7 @@ seed phrases into commands or this service.
 Only after granting spending authority for that run:
 
 ```sh
-npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.3.1/viewport-witness-client-0.3.1.tgz -- viewport-witness --url https://example.com --run-id my-deployment-001 --output out/my-deployment-001 --network base --wallet cdp --recipient APPROVED_RECIPIENT --execute
+npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.4.0/viewport-witness-client-0.4.0.tgz -- viewport-witness --url https://example.com --run-id my-deployment-001 --output out/my-deployment-001 --network base --wallet cdp --recipient APPROVED_RECIPIENT --execute
 ```
 
 Replace `APPROVED_RECIPIENT` with the independently approved address, and keep the same run ID,
@@ -82,7 +82,7 @@ target, budget and directory. Do not rerun with changed policy to bypass an unce
 ## Retrieve an accepted job again without a wallet
 
 ```sh
-npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.3.1/viewport-witness-client-0.3.1.tgz -- viewport-witness --resume --output out/my-deployment-001
+npx --yes --package=https://github.com/Baffles78/viewport-witness/releases/download/client-v0.4.0/viewport-witness-client-0.4.0.tgz -- viewport-witness --resume --output out/my-deployment-001
 ```
 
 This uses the saved `first-check.json` reference and original checkpoint. It can poll or
@@ -136,3 +136,10 @@ After your browser report completes, retrieve `releaseBriefUrl` from the report 
 This pilot view is free once the report exists. It performs no extra scan and does not sign, retry or authorize a payment. It puts up to five prioritized finding groups first, with measured evidence, screenshot/annotation links and a verification step. Potential offscreen content is distinguished from measured horizontal overflow. It never promises release safety.
 
 For before-and-after evidence, use an existing comparison job. Its retained baseline lets the brief separate resolved checks, newly broken checks, still-present findings and observations it could not verify. Missing or expired baselines cannot prove a fix. See [Release Check pilot](RELEASE-CHECK-PILOT.md).
+
+## Compare your next deployment
+
+Client 0.4.0 accepts --baseline-job-id with --url and a new --run-id/output. Eligible reports
+include a nextComparison preview command and baseline expiry. This is a separate $0.12 USDC
+purchase and needs fresh spending approval; the supplied command never executes. See the
+[deployment path](DEPLOYMENT-PATH.md) for tracking, opt-out and checkpoint recovery.
