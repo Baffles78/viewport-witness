@@ -23,7 +23,8 @@ export function registerGetReportTool(
     { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     async ({ jobId }) => {
       const job = store.getJob(jobId)
-      if (!job) return jsonResult({ error: 'not_found', nextAction: 'stop' }, true)
+      if (!job || (job.status === 'complete' && job.expiresAt <= Date.now()))
+        return jsonResult({ error: 'not_found', nextAction: 'stop' }, true)
       if (job.status !== 'complete') {
         return jsonResult({
           id: job.id,

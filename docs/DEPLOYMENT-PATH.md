@@ -62,3 +62,8 @@ normal job/report deletion remains seven days. No cookies, third-party assets or
 
 The complete flag covers observed write/cap loss only. windowFullyObserved separately states
 whether tracking predates the entire requested event window; early cohorts are partial.
+
+If purchase retention is configured shorter than event retention, this summary shortens its
+cohort window accordingly. Guide purchase stages include evaluation purchases; paid baseline
+and repeat-payer signals exclude them. Shared payer labels are not globally excluded: only
+known controlled jobs, sessions and labelled test/monitor traffic are excluded.

@@ -107,3 +107,5 @@ pseudonymous payer labels retain up to ninety days. Baseline lineage permits agg
 paid comparison/repeat-payer analysis without identifying a person. Controlled traffic and
 known evaluations are excluded; opt-outs and missing labels make this incomplete. No cookie,
 third-party analytics asset or public customer-level dashboard is introduced.
+
+Disabling optional linkage does not disable aggregate request counters.

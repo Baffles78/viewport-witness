@@ -17,7 +17,7 @@ export function createDeploymentGuideRouter(store: JobStore, cfg: Config): Route
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     )
     res.vary('Accept')
-    const journey = req.method === 'GET' && req.query.tracking !== 'off' ? randomUUID() : undefined
+    const journey = req.method === 'GET' && req.query.tracking === undefined ? randomUUID() : undefined
     const guide = deploymentGuide(journey)
     res.once('finish', () => {
       try {

@@ -24,13 +24,19 @@ export function releaseMarkdown(
     ...reports.flatMap((r) => [
       `\n## Page ${r.index + 1}: ${r.decision}`,
       r.url,
-      `[Report evidence](${r.reportUrl})`,
-      ...VIEWPORT_NAMES.map((v) => `[${v} screenshot](${r.reportUrl}/screenshots/${v})`),
+      ...(r.reportUrl
+        ? [
+            `[Report evidence](${r.reportUrl})`,
+            ...VIEWPORT_NAMES.map((v) => `[${v} screenshot](${r.reportUrl}/screenshots/${v})`),
+          ]
+        : []),
       ...r.reasons.map((x) => '- ' + x),
       ...(r.nextComparison
         ? [
             'Next comparison (unpaid preview, client 0.4.0+):',
+            '```sh',
             r.nextComparison.previewCommand,
+            '```',
             `Baseline expires: ${r.nextComparison.baselineExpiresAt}. Separate ${r.nextComparison.priceUsdc} USDC purchase; fresh approval required.`,
           ]
         : []),

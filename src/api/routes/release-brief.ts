@@ -55,13 +55,14 @@ export function createReleaseBriefRouter(store: JobStore, cfg: Config): Router {
                 growthSource(req.headers['x-viewportwitness-source']),
               )
           })
-        res.once('finish', () =>
-          store.demand.retrieved(
-            job.id,
-            'release-brief',
-            growthSource(req.headers['x-viewportwitness-source']),
-          ),
-        )
+        res.once('finish', () => {
+          if (res.statusCode === 200)
+            store.demand.retrieved(
+              job.id,
+              'release-brief',
+              growthSource(req.headers['x-viewportwitness-source']),
+            )
+        })
         res.json({
           ...brief,
           ...(nextComparison ? { nextComparison } : {}),

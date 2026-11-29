@@ -6,7 +6,7 @@ export function deploymentGuide(journeyId?: string) {
     schema: 'viewport-witness-deployment-path/v1',
     journeyId: journey ?? null,
     minimumClientVersion: '0.4.0',
-    fullGuide: 'https://github.com/Baffles78/viewport-witness/blob/main/docs/AGENT-CLIENT.md',
+    fullGuide: 'https://github.com/Baffles78/viewport-witness/blob/client-v0.4.0/docs/AGENT-CLIENT.md',
     clientRelease: 'https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0',
     sample: '/samples/release-brief/',
     previewCommand: `viewport-witness --url https://example.com --run-id deploy-123${journey ? ` --journey ${journey}` : ''}`,
@@ -24,7 +24,7 @@ export function deploymentGuide(journeyId?: string) {
       'Retain checkpoints. Resume retrieves accepted jobs without a wallet or repayment. An uncertain payment requires reconciliation, never a new ID to bypass the stop.',
     ],
     privacy:
-      'No cookies, third-party assets, raw referrer URLs or IPs in the measurement store. Issued setup IDs are hashed; allowlisted directory labels are optional and unverified. Guide/events retain up to 30 days; a matched purchase ledger retains the hash and existing pseudonymous payer label up to 90 days. Use /quickstart?tracking=off before requesting a guide to avoid issuing an ID; set VW_DISABLE_USAGE_TRACKING=1 locally to stop sending it. Direct API use does not require tracking.',
+      'No cookies, third-party assets, raw referrer URLs or IPs in the measurement store. Issued setup IDs are hashed; allowlisted directory labels are optional and unverified. Guide/events retain up to 30 days; a matched purchase ledger retains the hash and existing pseudonymous payer label up to 90 days. Use /quickstart?tracking=off before requesting a guide to avoid issuing an ID; set VW_DISABLE_USAGE_TRACKING=1 locally to stop sending it. Direct API use does not require tracking. Aggregate request counts still apply when optional linkage is disabled.',
   }
 }
 

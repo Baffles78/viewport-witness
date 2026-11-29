@@ -304,7 +304,7 @@ export function createChecksRouter(
       }
 
       const job = store.getJob(id)
-      if (!job) {
+      if (!job || (job.status === 'complete' && job.expiresAt <= Date.now())) {
         res
           .status(404)
           .json({

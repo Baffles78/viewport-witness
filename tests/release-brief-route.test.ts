@@ -93,6 +93,34 @@ describe('free derived release brief', () => {
     expect(brief.nextComparison.previewCommand).not.toContain('https://example.com')
     expect(store.listJobsByStatuses(['complete'])).toHaveLength(1)
   })
+  it('withholds expired completed evidence through HTTP and MCP even before cleanup', async () => {
+    const { id } = await reportJob()
+    const original = store.getJob.bind(store)
+    store.getJob = (key) => {
+      const job = original(key)
+      return job ? { ...job, expiresAt: 0 } : null
+    }
+    expect((await fetch(base + '/v1/checks/' + id)).status).toBe(404)
+    expect((await get(id)).status).toBe(404)
+    const response = await fetch(base + '/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_report', arguments: { jobId: id } },
+      }),
+    })
+    const rpc = await response.json()
+    expect(JSON.parse(rpc.result.content[0].text)).toMatchObject({
+      error: 'not_found',
+      nextAction: 'stop',
+    })
+  })
   it('stops permanently failed work instead of polling forever', async () => {
     const { id } = await reportJob()
     store.updateJobStatus(id, 'failed', { error: 'fixture' })

@@ -44,6 +44,8 @@ export function summarizeDeploymentPath(
       eventDays: days(meta.deployment_event_days, limits.eventDays, 30),
       purchaseDays: days(meta.deployment_purchase_days, limits.purchaseDays, 90),
     }
+    // Never extend a configured retention period to make a cohort look complete.
+    limits.eventDays = Math.min(limits.eventDays, limits.purchaseDays)
     const excluded = new Set(excludedIds),
       cutoff = now - limits.eventDays * DAY
     const all = db
@@ -176,7 +178,7 @@ export function summarizeDeploymentPath(
     const baselineIds = new Set(baselines.map((b) => b.job_id))
     return {
       available: true,
-      complete: !meta.write_failures && !meta.capacity_drops,
+      complete: (meta.write_failures ?? 0) === 0 && (meta.capacity_drops ?? 0) === 0,
       windowFullyObserved:
         Number.isFinite(meta.deployment_started_at) && meta.deployment_started_at! <= cutoff,
       trackingStartedAt: meta.deployment_started_at
@@ -224,6 +226,7 @@ export function summarizeDeploymentPath(
           .map((e) => e.job_id),
       ).size,
       limitations: [
+        'Guide purchase stages include evaluation purchases; settledBaselineReports and repeat-payer signals exclude known evaluation targets. Shared payer labels are not globally excluded when a controlled job is excluded; controlled sessions/jobs are excluded.',
         'Issued guide sessions are requests, not unique visitors. Tokens/source labels and Referer are optional and spoofable; no causal attribution is established.',
         'Same-payer paid baseline-to-comparison links are observed reuse, not proof of a new deployment, a person, usefulness or profitability. Missing/different payer labels are reported separately.',
         'Thirty-day-or-configured session/event cohort and up-to-ninety-day purchase history are prospective and bounded. Legacy settlement times remain unknown. Baseline follow-up windows may be incomplete; no retention rate is inferred.',
