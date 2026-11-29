@@ -20,6 +20,27 @@ export function htmlToMarkdown(
   if (!$('main').first().length && !$('article').first().length) {
     warnings.push('No main or article element was found; the document body was used.')
   }
+
+  const hidden = '[hidden], [aria-hidden="true" i], [inert]'
+  // Some pages wrap a linked content label in a button. Keep the label and
+  // leave ordinary controls for Turndown to remove.
+  selected.find('button').each((_, element) => {
+    const button = $(element)
+    if (button.is('[type="submit" i], [type="reset" i]') || button.closest(hidden).length) return
+
+    button.find(hidden).remove()
+    const link = button.find('a[href]')
+    if (link.length !== 1) return
+
+    const href = link.attr('href')?.trim() ?? ''
+    const destination = href ? URL.parse(href, 'https://example.invalid') : null
+    if (destination?.protocol === 'https:' || destination?.protocol === 'http:') {
+      button.replaceWith(link.attr('href', href))
+      return
+    }
+    button.replaceWith(link.contents())
+  })
+
   const turndown = new TurndownService({
     headingStyle: 'atx',
     bulletListMarker: '-',
