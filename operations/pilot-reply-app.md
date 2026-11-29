@@ -49,10 +49,8 @@ to `C:/projects/viewport-witness/artifacts/five-builder-pilot/reply-app-result.j
 
 ```json
 {"collected_at":"fresh UTC ISO timestamp after collection","builders":[
-  {"code":"B01","status":"ok or unavailable","incoming_ids":[]},
   {"code":"B02","status":"ok or unavailable","incoming_ids":[]},
   {"code":"B03","status":"ok or unavailable","incoming_ids":[]},
-  {"code":"B04","status":"ok or unavailable","incoming_ids":[]},
   {"code":"B05","status":"ok or unavailable","incoming_ids":[]}
 ]}
 ```

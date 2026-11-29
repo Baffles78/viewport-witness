@@ -177,3 +177,14 @@ test('retiring email contacts preserves active outbox, seen history, replay and 
     assert.equal(fs.readFileSync(path.join(root,'reply-check.lock'),'utf8'),'existing lock');
   } finally {fs.rmSync(root,{recursive:true});}
 });
+
+
+test('scheduled guide example contains only the three active conversations', () => {
+  const guide=fs.readFileSync(new URL('./pilot-reply-app.md',import.meta.url),'utf8');
+  const example=JSON.parse(guide.match(/```json\s*([\s\S]*?)```/)[1]);
+  const configured=contacts.map(c=>['B01','B04'].includes(c.code)?{...c,monitoring_enabled:false}:c);
+  for(const builder of example.builders)builder.status='ok';
+  example.collected_at='2026-11-29T21:00:00Z';
+  assert.doesNotThrow(()=>validateCollection(example,configured,null,Date.parse(example.collected_at)));
+  assert.deepEqual(example.builders.map(b=>b.code),['B02','B03','B05']);
+});
