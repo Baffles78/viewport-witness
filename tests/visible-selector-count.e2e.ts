@@ -77,13 +77,21 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
     })
   }
 
-  async function callTool(name: string, args: unknown) {
+  async function callMcp(name: string, args: unknown) {
     const response = await fetch(baseUrl + '/mcp', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     })
-    const payload = await response.json() as { result?: { isError?: boolean; content?: Array<{ text: string }> } }
+    return await response.json() as {
+      result?: { isError?: boolean; content?: Array<{ text: string }> }
+      error?: { code: number; message: string }
+    }
+  }
+
+  async function callTool(name: string, args: unknown) {
+    const payload = await callMcp(name, args)
+    expect(payload.error).toBeUndefined()
     expect(payload.result?.isError).not.toBe(true)
     return JSON.parse(payload.result?.content?.[0]?.text ?? '{}')
   }
@@ -109,6 +117,12 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
     const report = await finished(id)
     expect(report.visibleSelectorCount?.selector).toBe('.card')
     expect(report.assertions).toMatchObject({ passed: 3, failed: 0, unavailable: 0 })
+    const ordinary = await submit([{ type: 'selectorVisible', selector: 'h1' }])
+    expect(ordinary.status).toBe(202)
+    const baseline = await finished((await ordinary.json()).id)
+    expect(baseline.visibleSelectorCount).toBeUndefined()
+    expect(report.status).toBe(baseline.status)
+    expect(report.verdict).toEqual(baseline.verdict)
     for (const viewport of VIEWPORT_NAMES) {
       const observation = report.visibleSelectorCount?.viewports[viewport]
       expect(observation).toMatchObject({
@@ -142,7 +156,11 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
   })
 
   it('returns unavailable for invalid CSS and rejects duplicate count requests', async () => {
-    expect((await submit([countOf('.a'), countOf('.b')])).status).toBe(422)
+    const duplicates = [countOf('.a'), countOf('.b')]
+    expect((await submit(duplicates)).status).toBe(422)
+    const duplicateMcp = await callMcp('verify_page', { url: targetUrl, assertions: duplicates })
+    expect(duplicateMcp.error !== undefined || duplicateMcp.result?.isError === true).toBe(true)
+    expect(JSON.stringify(duplicateMcp)).toContain('at most one visibleSelectorCount')
     const response = await submit([countOf('[')])
     expect(response.status).toBe(202)
     const { id } = await response.json()
