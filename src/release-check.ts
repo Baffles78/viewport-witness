@@ -384,12 +384,18 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
         body.kind === product.kind
       ) {
         if (typeof body.url !== 'string' || body.url !== url) break
+        const actualBaseline = (body.comparison as { baselineJobId?: unknown } | undefined)
+          ?.baselineJobId
         if (
           product.kind === 'compare' &&
-          (body.comparison as { baselineJobId?: string } | undefined)?.baselineJobId !==
-            manifest.baselineJobIds?.[index]
-        )
+          (typeof actualBaseline !== 'string' ||
+            actualBaseline.toLowerCase() !== manifest.baselineJobIds?.[index]?.toLowerCase())
+        ) {
+          reasons = [
+            'Comparison baseline does not match the approved manifest; preserve this accepted job and inspect its report.',
+          ]
           break
+        }
         nextComparison = comparisonOffer(body as unknown as QAReport, '0.12')
         terminal = true
         decision = body.status as Decision

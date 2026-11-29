@@ -17,7 +17,7 @@ describe('comparison through the existing durable release runner', () => {
     const baseline = randomUUID(),
       id = randomUUID(),
       journey = randomUUID()
-    const manifest = makeManifest({ maxBudgetUsdc: '0.12', baselineJobIds: [baseline] })
+    const manifest = makeManifest({ maxBudgetUsdc: '0.12', baselineJobIds: [baseline.toUpperCase()] })
     const quote = () => challengeResponse('https://qa.honeygate.app/v1/compare', '120000')
     const preview = vi.fn(async (url, init) => {
       expect(url).toBe('https://qa.honeygate.app/v1/compare')

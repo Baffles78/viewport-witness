@@ -21,6 +21,9 @@ export function releaseProduct(manifest: ReleaseManifest) {
   return {
     kind: ids ? 'compare' : 'check',
     path: ids ? '/v1/compare' : '/v1/checks',
-    body: (url: string, index: number) => ({ url, ...(ids ? { baselineJobId: ids[index] } : {}) }),
+    body: (url: string, index: number) => ({
+      url,
+      ...(ids ? { baselineJobId: ids[index]!.toLowerCase() } : {}),
+    }),
   }
 }
