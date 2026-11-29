@@ -1,6 +1,6 @@
 import type { Request } from 'express'
 import type { Config } from './config.js'
-import type { JobKind, JobRecord, PageAssertion } from './types.js'
+import type { JobKind, JobRecord, VerifyCheck } from './types.js'
 import { paymentFingerprint, paymentFingerprintAliases } from './payment/index.js'
 import { decodePaymentHeader, describePayment, replayAllowed } from './payment/identity.js'
 import { normalizeVisualExclusions, type VisualExclusions } from './visual-exclusions.js'
@@ -8,7 +8,7 @@ import { normalizeVisualExclusions, type VisualExclusions } from './visual-exclu
 export interface JobIntent {
   kind: JobKind
   url: string
-  assertions?: PageAssertion[]
+  assertions?: VerifyCheck[]
   maxOutputTokens?: number
   baselineJobId?: string
   visualExclusions?: VisualExclusions

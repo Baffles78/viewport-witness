@@ -10,6 +10,7 @@ import { buildVerdict, computeReportStatus } from './verdict.js'
 import { summarizeAccessibility } from './accessibility-summary.js'
 import { buildComparison } from './comparison.js'
 import { summarizeAssertions } from './assertions.js'
+import { summarizeVisibleSelectorCount } from './visible-selector-count.js'
 import type { ArchiveManager } from '../archive.js'
 import { buildDiagnosis } from '../report-guidance.js'
 import { fetchBoundedHtml, WEB_JOB_BUDGET_MS } from '../web-products.js'
@@ -20,7 +21,7 @@ interface QueueItem {
   paymentMode: string
 }
 
-type InternalViewportResult = ViewportResult & { screenshotPath: string }
+type InternalViewportResult = Awaited<ReturnType<typeof runViewportCheck>>
 
 export class WorkerRunner {
   private queue: QueueItem[] = []
@@ -359,8 +360,9 @@ export class WorkerRunner {
     for (const [viewport, result] of Object.entries(viewportResults) as Array<
       [Viewport, InternalViewportResult]
     >) {
-      const publicResult = { ...result } as Partial<InternalViewportResult>
+      const publicResult: Partial<InternalViewportResult> = { ...result }
       delete publicResult.screenshotPath
+      delete publicResult.visibleSelectorCount
       publicViewportResults[viewport] = publicResult as ViewportResult
     }
 
@@ -396,6 +398,8 @@ export class WorkerRunner {
     }
 
     if (job.kind === 'verify') {
+      const visibleSelectorCount = summarizeVisibleSelectorCount(job.request.assertions, viewportResults)
+      if (visibleSelectorCount) reportObj.visibleSelectorCount = visibleSelectorCount
       const summary = summarizeAssertions(publicViewportResults)
       reportObj.assertions = summary
       const { failed } = summary

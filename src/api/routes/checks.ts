@@ -342,6 +342,7 @@ export function createChecksRouter(
             agent: buildAgentResult(report),
             releaseBriefUrl: `/v1/checks/${job.id}/release-brief`,
             ...(report.assertions ? { assertions: report.assertions } : {}),
+            ...(report.visibleSelectorCount ? { visibleSelectorCount: report.visibleSelectorCount } : {}),
             ...(report.comparison ? { comparison: report.comparison } : {}),
             usefulnessFeedback: usefulnessInvitation, feedbackUrl: FEEDBACK_URL,
             ...reconcileJobStatus('complete'),

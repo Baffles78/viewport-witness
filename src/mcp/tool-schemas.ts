@@ -11,39 +11,7 @@ export function jsonResult(value: unknown, isError = false): ToolResult {
   }
 }
 
-const assertionItemSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('noHorizontalOverflow') }).strict(),
-  z.object({ type: z.literal('noConsoleErrors') }).strict(),
-  z
-    .object({
-      type: z.literal('textVisible'),
-      value: z.string().min(1).max(200).describe('Visible text to find on the rendered page.'),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('titleIncludes'),
-      value: z.string().min(1).max(200).describe('Text that the document title must include.'),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('selectorExists'),
-      selector: z.string().min(1).max(300).describe('CSS selector that must exist in the DOM.'),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('selectorVisible'),
-      selector: z.string().min(1).max(300).describe('CSS selector that must be visibly rendered.'),
-    })
-    .strict(),
-])
-export const assertionsSchema = z
-  .array(assertionItemSchema)
-  .min(1)
-  .max(20)
-  .describe('One to twenty explicit pass/fail assertions to evaluate across all three viewports.')
+export { verifyChecksSchema as assertionsSchema } from '../verify-checks.js'
 
 export const publicPageUrlSchema = z
   .string()

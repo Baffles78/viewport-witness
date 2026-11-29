@@ -11,7 +11,8 @@ import { evaluatePageAssertions } from './page-assertions.js'
 import { withTimeout } from './timeout.js'
 import { installPerformanceObservers, collectPerformanceEvidence } from './performance.js'
 import { createScreenshotAnnotations, type ScreenshotAnnotations } from './annotations.js'
-import type { Viewport, ViewportResult, PageAssertion } from '../types.js'
+import type { Viewport, ViewportResult, VerifyCheck, VisibleSelectorCount } from '../types.js'
+import { observeVisibleSelectorCount, unavailableSelectorCount } from './visible-selector-count.js'
 import { VIEWPORTS as VP } from '../types.js'
 
 import { BrowserObservation, redactOrigin as redactUrl } from './browser-observation.js'
@@ -28,8 +29,8 @@ export async function runViewportCheck(
   screenshotsDir: string,
   jobId: string,
   signal?: AbortSignal,
-  assertions: PageAssertion[] = [],
-): Promise<ViewportResult & { screenshotPath: string }> {
+  checks: VerifyCheck[] = [],
+): Promise<ViewportResult & { screenshotPath: string; visibleSelectorCount?: VisibleSelectorCount }> {
   const dimensions = VP[viewport]
   const context = await browser.newContext({
     viewport: dimensions,
@@ -57,6 +58,7 @@ export async function runViewportCheck(
     let loadStatus: 'success' | 'timeout' | 'error' = 'error'
     let loadTimeMs = 0
     let finalUrl = targetUrl
+    let successfulNavigation = false
     const startTime = Date.now()
 
     // Track actual transferred bytes without using route.fetch(). route.fetch()
@@ -128,6 +130,7 @@ export async function runViewportCheck(
       loadTimeMs = Date.now() - startTime
       loadStatus = 'success'
       finalUrl = page.url()
+      successfulNavigation = response?.ok() === true
 
       // Count redirects
       if (response) {
@@ -171,6 +174,8 @@ export async function runViewportCheck(
     })
 
     // Declarative, read-only assertions (src/worker/page-assertions.ts).
+    const assertions = checks.filter((check) => check.type !== 'visibleSelectorCount')
+    const countCheck = checks.find((check) => check.type === 'visibleSelectorCount')
     const assertionResults = await evaluatePageAssertions(page, assertions, layoutData, [
       ...consoleErrors,
       ...Array.from(
@@ -178,7 +183,6 @@ export async function runViewportCheck(
         () => 'Uncaught JavaScript exception observed.',
       ),
     ])
-
     // Interaction observations
     let interactionObservations: ViewportResult['interactionObservations'] = {
       visibleControls: 0,
@@ -268,6 +272,19 @@ export async function runViewportCheck(
       // Screenshot failed - create placeholder path
     }
 
+    // The count runs last so the context closes after a timeout instead of
+    // sending more browser work to a potentially busy renderer.
+    let visibleSelectorCount: VisibleSelectorCount | undefined
+    if (countCheck && successfulNavigation && !observation.pageCrash && observation.coverage().complete) {
+      visibleSelectorCount = await observeVisibleSelectorCount(page, targetUrl, countCheck)
+    }
+    const scanCoverage = observation.coverage()
+    if (countCheck && !scanCoverage.complete) {
+      visibleSelectorCount = unavailableSelectorCount('scan_limited')
+    } else if (countCheck && (!visibleSelectorCount || observation.pageCrash)) {
+      visibleSelectorCount = unavailableSelectorCount('page_unavailable')
+    }
+
     return {
       viewport,
       dimensions,
@@ -284,7 +301,8 @@ export async function runViewportCheck(
       consoleErrors,
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
-      scanCoverage: observation.coverage(),
+      scanCoverage,
+      ...(visibleSelectorCount ? { visibleSelectorCount } : {}),
       failedRequests,
       overflowDetected,
       offscreenElements,
@@ -294,7 +312,7 @@ export async function runViewportCheck(
       accessibility: accessibilityResult,
       interactionObservations,
       ...(assertionResults
-        ? { assertions: coverageAssertions(assertionResults, !observation.coverage().complete) }
+        ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
         : {}),
     }
   } finally {

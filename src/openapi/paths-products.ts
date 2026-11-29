@@ -89,7 +89,7 @@ export const productPaths = {
       summary: 'Create a read-only assertion job',
       operationId: 'verifyPage',
       description:
-        'Checks up to 20 declarative assertions across all three viewports. Costs $0.10 USDC live on the production service; no payment required in test mode.',
+        'Checks up to 20 declarative conditions across all three viewports. One visible selector count can be requested as a separate observation. Costs $0.10 USDC live on the production service; no payment required in test mode.',
       security: x402Security,
       'x-payment-info': {
         protocols: [{ x402: {} }],

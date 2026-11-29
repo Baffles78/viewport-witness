@@ -12,8 +12,12 @@ export const serviceSchemas = {
       url: { type: 'string', format: 'uri' },
       assertions: {
         type: 'array',
+        description: 'One to twenty Verify checks. Include at most one visibleSelectorCount observation.',
         minItems: 1,
         maxItems: 20,
+        contains: { type: 'object', properties: { type: { const: 'visibleSelectorCount' } }, required: ['type'] },
+        minContains: 0,
+        maxContains: 1,
         items: {
           oneOf: [
             {
@@ -62,6 +66,27 @@ export const serviceSchemas = {
               properties: {
                 type: { type: 'string', enum: ['selectorVisible'] },
                 selector: { type: 'string', minLength: 1, maxLength: 300 },
+              },
+            },
+            {
+              type: 'object',
+              required: ['type', 'selector'],
+              additionalProperties: false,
+              properties: {
+                type: { type: 'string', enum: ['visibleSelectorCount'] },
+                selector: { type: 'string', minLength: 1, maxLength: 300, pattern: '\\S' },
+                publicFinalPath: {
+                  type: 'string',
+                  maxLength: 1024,
+                  pattern: '^/(?!/)[^?#\\s]*$',
+                  description: 'An expected public same-origin destination path that may be shown after a redirect.',
+                },
+                publicQueryKeys: {
+                  type: 'array',
+                  maxItems: 10,
+                  items: { type: 'string', minLength: 1, maxLength: 80 },
+                  description: 'Names of public query parameters to echo when the submitted and observed values match on the same origin.',
+                },
               },
             },
           ],

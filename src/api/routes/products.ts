@@ -7,7 +7,8 @@ import type { Config } from '../../config.js'
 import type { JobStore } from '../../db.js'
 import { validatePublicHttpsUrl } from '../../ssrf.js'
 import { canReplayJob, sameJobIntent } from '../../idempotency-replay.js'
-import { VIEWPORT_NAMES, type JobKind, type PageAssertion } from '../../types.js'
+import { VIEWPORT_NAMES, type JobKind, type VerifyCheck } from '../../types.js'
+import { verifyChecksSchema } from '../../verify-checks.js'
 import type { WorkerRunner } from '../../worker/runner.js'
 import { asyncHandler, readIdempotencyKey } from '../http-helpers.js'
 import { visualExclusionsSchema, normalizeVisualExclusions, type VisualExclusions } from '../../visual-exclusions.js'
@@ -50,19 +51,10 @@ interface ProductRunner {
   isHealthy?(): boolean
 }
 
-const assertionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('textVisible'), value: z.string().min(1).max(200) }).strict(),
-  z.object({ type: z.literal('selectorExists'), selector: z.string().min(1).max(300) }).strict(),
-  z.object({ type: z.literal('selectorVisible'), selector: z.string().min(1).max(300) }).strict(),
-  z.object({ type: z.literal('titleIncludes'), value: z.string().min(1).max(200) }).strict(),
-  z.object({ type: z.literal('noHorizontalOverflow') }).strict(),
-  z.object({ type: z.literal('noConsoleErrors') }).strict(),
-])
-
 const verifySchema = z
   .object({
     url: z.string().url().max(2048),
-    assertions: z.array(assertionSchema).min(1).max(20),
+    assertions: verifyChecksSchema,
   })
   .strict()
 
@@ -101,7 +93,7 @@ export async function createProductJob(params: {
   cfg: Config
   kind: JobKind
   url: string
-  assertions?: PageAssertion[]
+  assertions?: VerifyCheck[]
   maxOutputTokens?: number
   baselineJobId?: string
   visualExclusions?: VisualExclusions
@@ -244,7 +236,7 @@ export function createProductsRouter(
     const existing = store.getJobByIdempotencyKey(key)
     if (existing) {
       const input = (req as Request & {
-        productInput?: { url: string; assertions?: PageAssertion[]; baselineJobId?: string; visualExclusions?: VisualExclusions }
+        productInput?: { url: string; assertions?: VerifyCheck[]; baselineJobId?: string; visualExclusions?: VisualExclusions }
       }).productInput
       const intent = kind === 'verify'
         ? { kind: 'verify' as const, url: input?.url ?? '',
