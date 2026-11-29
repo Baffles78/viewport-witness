@@ -136,8 +136,8 @@ A measured zero has `count: 0` and `measured: true`. An unavailable result has `
 observed HTTPS destination. The submitted path is included when it matches the observed
 same-origin path. Set `publicFinalPath` to disclose a known public same-origin redirect path.
 Opted-in query values are included on those paths when they match the submitted URL. Other
-destinations retain the origin only, and fragments are omitted. `finalUrlRedacted` indicates
-that destination details were omitted.
+same-origin paths retain the origin only, and fragments are omitted. `finalUrlRedacted`
+indicates that destination details were omitted. Cross-origin navigation makes the count unavailable.
 
 ### POST /v1/compare — 0.12 USDC
 

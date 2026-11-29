@@ -36,6 +36,13 @@ export async function observeVisibleSelectorCount(
 ): Promise<VisibleSelectorCount> {
   try {
     const before = page.url()
+    const final = new URL(before)
+    const requested = new URL(requestedUrl)
+    if (final.protocol !== 'https:' || final.username || final.password) {
+      return unavailableSelectorCount('page_unavailable')
+    }
+    if (final.origin !== requested.origin) return unavailableSelectorCount('navigation_changed')
+
     const snapshot = await withTimeout(
       page.evaluate(({ selector, matchLimit }) => {
         let matches: NodeListOf<Element>
@@ -64,14 +71,8 @@ export async function observeVisibleSelectorCount(
       return unavailableSelectorCount('navigation_changed')
     }
 
-    const final = new URL(snapshot.url)
-    if (final.protocol !== 'https:' || final.username || final.password) {
-      return unavailableSelectorCount('page_unavailable')
-    }
-    const requested = new URL(requestedUrl)
     const reported = new URL(final.origin)
-    if (final.origin === requested.origin &&
-        (final.pathname === requested.pathname || final.pathname === check.publicFinalPath)) {
+    if (final.pathname === requested.pathname || final.pathname === check.publicFinalPath) {
       reported.pathname = final.pathname
       // Only echo query pairs explicitly named by the caller and present in
       // both the submitted URL and the measured URL.

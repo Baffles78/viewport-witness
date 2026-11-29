@@ -183,14 +183,6 @@ export async function runViewportCheck(
         () => 'Uncaught JavaScript exception observed.',
       ),
     ])
-    const visibleSelectorCount = countCheck
-      ? observation.coverage().complete
-        ? successfulNavigation && !observation.pageCrash
-          ? await observeVisibleSelectorCount(page, targetUrl, countCheck)
-          : unavailableSelectorCount('page_unavailable')
-        : unavailableSelectorCount('scan_limited')
-      : undefined
-
     // Interaction observations
     let interactionObservations: ViewportResult['interactionObservations'] = {
       visibleControls: 0,
@@ -280,6 +272,19 @@ export async function runViewportCheck(
       // Screenshot failed - create placeholder path
     }
 
+    // The count runs last so the context closes after a timeout instead of
+    // sending more browser work to a potentially busy renderer.
+    let visibleSelectorCount: VisibleSelectorCount | undefined
+    if (countCheck && successfulNavigation && !observation.pageCrash && observation.coverage().complete) {
+      visibleSelectorCount = await observeVisibleSelectorCount(page, targetUrl, countCheck)
+    }
+    const scanCoverage = observation.coverage()
+    if (countCheck && !scanCoverage.complete) {
+      visibleSelectorCount = unavailableSelectorCount('scan_limited')
+    } else if (countCheck && (!visibleSelectorCount || observation.pageCrash)) {
+      visibleSelectorCount = unavailableSelectorCount('page_unavailable')
+    }
+
     return {
       viewport,
       dimensions,
@@ -296,12 +301,8 @@ export async function runViewportCheck(
       consoleErrors,
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
-      scanCoverage: observation.coverage(),
-      ...(visibleSelectorCount && {
-        visibleSelectorCount: observation.coverage().complete
-          ? observation.pageCrash ? unavailableSelectorCount('page_unavailable') : visibleSelectorCount
-          : unavailableSelectorCount('scan_limited'),
-      }),
+      scanCoverage,
+      ...(visibleSelectorCount ? { visibleSelectorCount } : {}),
       failedRequests,
       overflowDetected,
       offscreenElements,
@@ -311,7 +312,7 @@ export async function runViewportCheck(
       accessibility: accessibilityResult,
       interactionObservations,
       ...(assertionResults
-        ? { assertions: coverageAssertions(assertionResults, !observation.coverage().complete) }
+        ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
         : {}),
     }
   } finally {
