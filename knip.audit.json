@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6.49.0/schema.json",
+  "entry": [
+    "src/server.ts",
+    "src/web-parser-worker.ts",
+    "src/payment-reconcile-cli.ts",
+    "bin/*.mjs",
+    "scripts/first-check.mjs",
+    "scripts/setup.mjs",
+    "scripts/doctor.mjs",
+    "scripts/release-check.mjs"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "bin/**/*.mjs",
+    "scripts/**/*.mjs",
+    "tests/**/*.ts"
+  ]
+}
