@@ -1,5 +1,6 @@
 import type { Page } from 'playwright'
 import type { AssertionResult } from '../types.js'
+import { withTimeout } from './timeout.js'
 
 export interface LayoutObservation {
   overflowDetected: boolean
@@ -9,12 +10,8 @@ export interface LayoutObservation {
 }
 
 export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<LayoutObservation> {
-  let timer: NodeJS.Timeout | undefined
   try {
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('layout_timeout')), timeoutMs)
-    })
-    const result = await Promise.race([
+    const result = await withTimeout(
       page.evaluate(() => {
           const overflow = Math.max(
             document.body.scrollWidth,
@@ -47,8 +44,9 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
             locators: offscreen.slice(0, 5).map(locatorFor),
           }
         }),
-      timeout,
-    ])
+      timeoutMs,
+      'layout_timeout',
+    )
     return {
       overflowDetected: result.overflow,
       offscreenElements: result.offscreen,
@@ -62,8 +60,6 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
       layoutLocatorHints: [],
       layoutObservation: 'unavailable',
     }
-  } finally {
-    if (timer) clearTimeout(timer)
   }
 }
 

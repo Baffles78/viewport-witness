@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/knip@6.49.0/schema.json",
+  "entry": [
+    "bin/*.mjs",
+    "scripts/doctor.mjs",
+    "scripts/generate-example-sample.mjs",
+    "scripts/generate-release-brief-sample.mjs",
+    "scripts/plan-recheck.mjs",
+    "scripts/release-check.mjs",
+    "scripts/setup-bridge.mjs",
+    "scripts/setup.mjs",
+    "src/feedback-summary.ts",
+    "src/growth-summary.ts",
+    "src/payment-reconcile-cli.ts",
+    "src/release-brief-preview.ts",
+    "src/web-parser-worker.ts"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "bin/**/*.mjs",
+    "scripts/**/*.mjs",
+    "tests/**/*.ts"
+  ]
+}
