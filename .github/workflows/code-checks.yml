@@ -47,4 +47,11 @@ jobs:
       - run: npm run build
       - run: node --test scripts/doctor-errors.test.mjs
       - run: node --test scripts/compare-local.test.mjs
+      - run: node --test scripts/lib/client-scratch.test.mjs
       - run: npm run test:client-package
+      - name: Keep release evidence and leave no package test scratch
+        shell: bash
+        run: |
+          test -s artifacts/client/package-evidence.json
+          (cd artifacts/client && sha256sum -c SHA256SUMS)
+          test -z "$(find artifacts/client -maxdepth 1 -type d \( -name 'smoke-*' -o -name 'stage-*' \) -print -quit)"
