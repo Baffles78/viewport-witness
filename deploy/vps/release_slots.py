@@ -52,8 +52,8 @@ class WarmSlots:
             ):
                 raise RuntimeError("A release slot does not match its required runtime configuration.")
             settings = (sorted(config["Env"]), config["User"], host["NetworkMode"],
-                        *(host[key] for key in ("CapAdd", "CapDrop", "SecurityOpt", "PidsLimit", "Memory",
-                                                "NanoCpus", "Init", "Sysctls")))
+                        *(host.get(key) for key in ("CapAdd", "CapDrop", "SecurityOpt", "PidsLimit", "Memory",
+                                                    "NanoCpus", "Init", "Sysctls")))
             if runtime is not None and settings != runtime:
                 raise RuntimeError("The prepared release slots do not have matching runtime settings.")
             runtime = settings

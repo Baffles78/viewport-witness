@@ -57,6 +57,7 @@ class SlotTests(unittest.IsolatedAsyncioTestCase):
         return {3402: self.old, 3404: self.new}[port]["State"]["Running"]
 
     async def test_keeps_exact_previous_container_for_rollback(self):
+        del self.old["HostConfig"]["Sysctls"]
         previous = await self.backend.current()
         candidate = await self.backend.candidate(previous, "b"*40, "sha256:"+"b"*64)
         self.lose_stop_reply = True
