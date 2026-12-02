@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 from release_switch import ReleaseSwitch
+from release_slots import IMAGE_ID, SLOTS, WarmSlots
 from release_telemetry import SHA, readiness
 
 STATE = Path("/var/lib/viewport-witness-release-control")
@@ -27,7 +28,6 @@ BACKUP = Path("/var/lib/viewport-witness-backups/latest-success.json")
 DATABASE = Path("/var/lib/docker/volumes/viewport-witness_vw-data/_data/vw.db")
 IMAGE = "viewport-witness-viewport-witness:latest"
 COMPOSE = ("docker", "compose", "--project-directory", str(APP), "-f", str(APP / "deploy/docker-compose.vps.yml"))
-IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 IMAGE_FORMAT = '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 RELAY_UNIT = "viewport-witness-release-router.service"
 
@@ -96,7 +96,11 @@ def database_ready(path=DATABASE):
     try:
         database = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
         try:
-            active = database.execute("SELECT 1 FROM jobs WHERE status IN ('queued','running','retryable') OR settlement_state='settling' LIMIT 1").fetchone()
+            database.execute("BEGIN")
+            active = database.execute(
+                "SELECT 1 FROM jobs WHERE status IN ('queued','running','retryable','payment_pending') "
+                "OR settlement_state IN ('settling','unknown') LIMIT 1"
+            ).fetchone()
             schema = database.execute("SELECT type,name,sql FROM sqlite_master ORDER BY type,name").fetchall()
             return active is None, hashlib.sha256(json.dumps(schema).encode()).hexdigest()
         finally:
@@ -147,6 +151,22 @@ class SocketRelay:
         if not re.fullmatch(r"[a-f0-9]{32}", owner):
             raise ValueError("Use the transaction's release owner.")
         return self.request("resume " + owner)
+
+    def resume_release(self, owner, release):
+        port = release["port"]
+        current = self.status()
+        if not current["held"]:
+            if current.get("upstreamPort") != port:
+                raise RuntimeError("The relay is already admitting traffic to a different slot.")
+            return
+        if current.get("upstreamPort") == port:
+            result = self.resume(owner)
+        else:
+            if not re.fullmatch(r"[a-f0-9]{32}", owner) or port not in SLOTS:
+                raise ValueError("Use the transaction's owner and an approved release slot.")
+            result = self.request(f"resume-at {owner} {port}")
+        if result.get("upstreamPort") != port or result.get("held") is not False:
+            raise RuntimeError("Traffic did not resume at the verified slot.")
 
 
 class DockerBackend:
@@ -199,45 +219,67 @@ class DockerBackend:
         await asyncio.to_thread(run, "docker", "tag", image_id, IMAGE)
 
 
+def release_plan_matches(plan, previous, candidate):
+    if (plan.get("previous"), plan.get("previousImage"), plan.get("candidate"), plan.get("image")) != (
+            previous["sha"], previous["image"], candidate["sha"], candidate["image"]):
+        return False
+    return "port" not in previous or (
+        plan.get("previousContainer") == previous["container"]
+        and plan.get("candidateContainer") == candidate.get("container")
+    )
+
+
 async def operate(command, sha):
     relay = SocketRelay()
-    backend = DockerBackend()
+    relay_status = relay.request("status")
+    warm = "upstreamPort" in relay_status
+    if warm and (relay_status.get("slots") != sorted(SLOTS) or relay_status["upstreamPort"] not in SLOTS):
+        raise RuntimeError("The relay's configured release slots could not be verified.")
+    journal = STATE / "switch.json"
+    if not warm and journal.exists() and "port" in json.loads(journal.read_text(encoding="utf-8"))["previous"]:
+        raise RuntimeError("Restore the two-slot relay configuration before operating this release.")
+    backend = WarmSlots(run, readiness, STATE / "docker-intent.json") if warm else DockerBackend()
     if command == "status":
         active = await backend.current()
-        relay_status = relay.request("status")
+        aligned = active and (not warm or active["port"] == relay_status["upstreamPort"])
         return {"release": active, "routeConnected": route_connected(), "relay": relay_status,
                 "relaySupportsOwnedHolds": relay.has_owned_holds(relay_status),
-                "ready": bool(active and await backend.healthy(active))}
+                "ready": bool(aligned and await backend.healthy(active))}
     async def can_restore(previous, candidate):
         plan = trusted_json(STATE / "approved" / (candidate["sha"] + ".json"))
-        if (plan.get("candidate"), plan.get("image"), plan.get("previous"), plan.get("previousImage")) != (
-                candidate["sha"], candidate["image"], previous["sha"], previous["image"]):
+        if not release_plan_matches(plan, previous, candidate):
             return False
         idle, schema = await asyncio.to_thread(database_ready)
         return idle and schema == plan.get("schemaSha256")
 
-    switch = ReleaseSwitch(relay, backend, STATE / "switch.json",
-                           restore_configuration=backend.pin_selected, can_restore=can_restore)
+    switch = ReleaseSwitch(relay, backend, journal,
+                           restore_configuration=None if warm else backend.pin_selected, can_restore=can_restore,
+                           resume_release=relay.resume_release if warm else None)
     if command == "recover":
         return await switch.recover(allow_replace=relay_on_disk())
     # Holding a disconnected relay cannot drain the public service.
     if not route_connected():
         raise RuntimeError("The public route is not connected to the release relay.")
     relay.status()
-    if command == "rollback":
-        return await switch.rollback(sha)
     active = await backend.current()
     if not active:
         raise RuntimeError("The active production release could not be identified.")
+    if warm and active["port"] != relay_status["upstreamPort"]:
+        raise RuntimeError("The selected traffic slot does not match the active application.")
+    if command == "rollback":
+        return await switch.rollback(sha, ready_to_rollback=can_restore)
     plan = trusted_json(STATE / "approved" / (sha + ".json"))
     if (plan.get("candidate") != sha or plan.get("previous") != active["sha"] or plan.get("previousImage") != active["image"]
             or not isinstance(plan.get("independentReview"), str) or not plan["independentReview"].strip()
             or not re.fullmatch(r"[a-f0-9]{64}", plan.get("schemaSha256", ""))):
         raise RuntimeError("The recorded release review does not match these two commits.")
-    if plan.get("image") != await asyncio.to_thread(backend.image_for, sha):
+    if plan.get("image") != await asyncio.to_thread(DockerBackend.image_for, sha):
         raise RuntimeError("The approved image changed.")
-    if active["image"] != await asyncio.to_thread(backend.image_for, active["sha"]):
+    if active["image"] != await asyncio.to_thread(DockerBackend.image_for, active["sha"]):
         raise RuntimeError("The pinned rollback artifact does not match the running image.")
+    candidate = await backend.candidate(active, sha, plan["image"]) if warm else {"sha": sha, "image": plan["image"]}
+    if not release_plan_matches(plan, active, candidate):
+        raise RuntimeError("The prepared containers do not match the approved release.")
     backup = trusted_json(BACKUP)
     if not valid_backup(backup, datetime.datetime.now(datetime.timezone.utc)) or (
             plan.get("backupCiphertextSha256") != backup.get("ciphertext_sha256")
@@ -246,11 +288,15 @@ async def operate(command, sha):
 
     async def verified_idle():
         idle, schema = await asyncio.to_thread(database_ready)
-        return idle and schema == plan["schemaSha256"] and valid_backup(backup, datetime.datetime.now(datetime.timezone.utc))
+        return (idle and schema == plan["schemaSha256"] and await backend.current() == active
+                and valid_backup(backup, datetime.datetime.now(datetime.timezone.utc)))
 
+    ready = await verified_idle()
     if command == "preflight":
-        return {"approvedImage": plan["image"], "candidate": sha, "ready": await verified_idle()}
-    return await switch.switch({"sha": sha, "image": plan["image"]}, ready_to_switch=verified_idle)
+        return {"approvedImage": plan["image"], "candidate": sha, "ready": ready}
+    if not ready:
+        return {"state": "active-work"}
+    return await switch.switch(candidate, ready_to_switch=verified_idle)
 
 
 def recovery_needed(journal, marker):
@@ -261,6 +307,8 @@ def recovery_needed(journal, marker):
     except (OSError, ValueError):
         return True
     if not isinstance(saved, dict) or saved.get("state") not in ("switched", "rolled-back", "drain-timed-out", "active-work"):
+        return True
+    if saved.get("trafficConfirmed") is False:
         return True
     try:
         return marker.read_text(encoding="utf-8").strip() == saved.get("owner")
@@ -279,7 +327,7 @@ def outcome_exit_code(command, result):
     if command == "switch" and state != "switched":
         return 75 if state in {"active-work", "drain-timed-out"} else 1
     if command == "rollback" and state != "rolled-back":
-        return 1
+        return 75 if state == "rollback-deferred" else 1
     return 0
 
 
