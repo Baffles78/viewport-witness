@@ -1,0 +1,16 @@
+[Unit]
+Description=Recover an interrupted ViewportWitness release
+After=docker.service viewport-witness-release-router.service
+ConditionPathExists=/var/lib/viewport-witness-release-control/switch.json
+
+[Service]
+Type=oneshot
+StateDirectory=viewport-witness-release-control
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/release_controller.py recover
+TimeoutStartSec=175
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX

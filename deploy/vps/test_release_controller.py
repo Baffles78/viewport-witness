@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from release_controller import DockerBackend, IMAGE, no_active_work, route_connected, valid_backup
+from release_controller import DockerBackend, IMAGE, database_ready, route_connected, valid_backup
 
 
 class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
@@ -36,15 +36,18 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
     def test_running_jobs_or_settling_payments_prevent_a_switch(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "fixture.sqlite"
-            self.assertFalse(no_active_work(path))
+            self.assertEqual(database_ready(path), (False, None))
             database = sqlite3.connect(path)
             try:
                 database.execute("CREATE TABLE jobs (status TEXT, settlement_state TEXT)")
-                self.assertTrue(no_active_work(path))
-                for status, settlement in (("running", None), ("payment_pending", "settling")):
+                clean = database_ready(path)
+                self.assertTrue(clean[0])
+                self.assertEqual(len(clean[1]), 64)
+                for status, settlement in (("queued", None), ("running", None), ("retryable", None),
+                                           ("payment_pending", "settling")):
                     database.execute("INSERT INTO jobs VALUES (?,?)", (status, settlement))
                     database.commit()
-                    self.assertFalse(no_active_work(path))
+                    self.assertEqual(database_ready(path), (False, clean[1]))
                     database.execute("DELETE FROM jobs")
                     database.commit()
             finally:

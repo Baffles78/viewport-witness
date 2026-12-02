@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry recovery of interrupted ViewportWitness releases
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

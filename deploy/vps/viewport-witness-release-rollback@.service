@@ -1,0 +1,16 @@
+[Unit]
+Description=Restore the release preceding failed ViewportWitness revision %i
+After=docker.service viewport-witness-release-router.service
+OnFailure=viewport-witness-release-recovery.service
+
+[Service]
+Type=oneshot
+StateDirectory=viewport-witness-release-control
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/release_controller.py rollback --sha %i
+TimeoutStartSec=175
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX

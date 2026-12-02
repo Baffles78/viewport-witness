@@ -16,7 +16,8 @@ class Backend:
         return self.active
 
     async def healthy(self, image):
-        return image == self.active and image not in self.failed
+        reference = image["sha"] if isinstance(image, dict) else image
+        return image == self.active and reference not in self.failed
 
     async def replace(self, image):
         self.replacements.append(image)
@@ -84,6 +85,54 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.router.hold("a"*32)
         self.backend.active = "candidate"
         self.assertEqual((await self.switch.recover())["state"], "switched")
+        self.assertEqual(self.backend.replacements, [])
+        self.assertFalse(self.router.status()["held"])
+
+    async def test_recovery_cannot_replace_the_image_with_a_disconnected_route(self):
+        self.switch.record("previous", "candidate", "switching", "a"*32)
+        self.router.hold("a"*32)
+        self.backend.active = "candidate"
+        self.assertEqual(await self.switch.recover(allow_replace=False), {"state": "recovery-unverified"})
+        self.assertEqual(self.backend.replacements, [])
+        self.assertTrue(self.router.status()["held"])
+
+    async def test_verified_post_promotion_rollback_is_safe_to_retry(self):
+        previous = {"sha": "b"*40}
+        candidate = {"sha": "c"*40}
+        self.backend.active = previous
+        await self.switch.switch(candidate)
+        with self.assertRaisesRegex(RuntimeError, "not the last candidate"):
+            await self.switch.rollback("d"*40)
+        self.assertEqual((await self.switch.rollback(candidate["sha"]))["state"], "rolled-back")
+        self.assertEqual((await self.switch.rollback(candidate["sha"]))["state"], "rolled-back")
+        self.assertEqual(self.backend.replacements, [candidate, previous])
+        self.assertFalse(self.router.status()["held"])
+
+    async def test_data_incompatibility_blocks_rollback_until_verified(self):
+        previous = {"sha": "b"*40}
+        candidate = {"sha": "c"*40}
+        self.backend.active = previous
+        eligible = False
+
+        async def can_restore(original, promoted):
+            self.assertEqual((original, promoted), (previous, candidate))
+            return eligible
+
+        self.switch.can_restore = can_restore
+        await self.switch.switch(candidate)
+        self.assertEqual((await self.switch.rollback(candidate["sha"]))["state"], "rollback-unverified")
+        self.assertEqual(self.backend.replacements, [candidate])
+        self.assertTrue(self.router.status()["held"])
+        eligible = True
+        self.assertEqual((await self.switch.recover())["state"], "rolled-back")
+        self.assertEqual(self.backend.replacements, [candidate, previous])
+        self.assertFalse(self.router.status()["held"])
+
+    async def test_unavailable_cutover_check_releases_previous(self):
+        async def check():
+            raise RuntimeError("A prerequisite was unavailable")
+
+        self.assertEqual((await self.switch.switch("candidate", ready_to_switch=check))["state"], "active-work")
         self.assertEqual(self.backend.replacements, [])
         self.assertFalse(self.router.status()["held"])
 
