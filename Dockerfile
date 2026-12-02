@@ -41,9 +41,11 @@ COPY --chown=pwuser:pwuser samples/release-demo/ ./samples/release-demo/
 COPY --chown=pwuser:pwuser samples/release-brief/ ./samples/release-brief/
 COPY --chown=pwuser:pwuser docs/PRIVACY.md docs/TERMS.md ./docs/
 COPY --chown=pwuser:pwuser assets/viewport-witness.png ./assets/
+COPY --chown=pwuser:pwuser deploy/serve-exclusive.sh ./serve-exclusive.sh
 
 # Create data directory owned by the service user
-RUN mkdir -p /data/screenshots && chown -R pwuser:pwuser /data
+RUN command -v flock >/dev/null && command -v realpath >/dev/null \
+    && mkdir -p /data/screenshots && chown -R pwuser:pwuser /data
 
 # Drop to non-root
 USER pwuser
@@ -61,4 +63,4 @@ ENV NODE_ENV=production \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://localhost:3000/health').then(r=>r.ok?process.exit(0):process.exit(1)).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/server.js"]
+CMD ["sh", "./serve-exclusive.sh"]
