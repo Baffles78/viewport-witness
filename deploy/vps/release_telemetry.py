@@ -12,13 +12,14 @@ from pathlib import Path
 
 LOG = Path("/var/log/nginx/viewport-witness-release.log")
 SHA = re.compile(r"[a-f0-9]{40}")
-LINE = re.compile(rb"(\d+\.\d+) ([1-5]\d\d) (\d+\.\d+)\n")
+LINE = re.compile(rb"(\d+\.\d+) (000|[1-5]\d\d) (\d+\.\d+)\n")
 BYTE_LIMIT = 262144
 
 
-def request_metrics(path, earliest, now):
+def read_records(path, earliest, now):
     with path.open("rb") as stream:
-        offset = max(0, os.fstat(stream.fileno()).st_size - BYTE_LIMIT)
+        stat = os.fstat(stream.fileno())
+        offset = max(0, stat.st_size - BYTE_LIMIT)
         stream.seek(offset)
         if offset:
             stream.readline()
@@ -36,11 +37,22 @@ def request_metrics(path, earliest, now):
         if not math.isfinite(timestamp) or not math.isfinite(duration):
             raise RuntimeError("The release measurements are invalid.")
         oldest = timestamp if oldest is None else min(oldest, timestamp)
-        if earliest <= timestamp <= now:
+        if earliest <= timestamp - duration and timestamp <= now:
             durations.append(duration * 1000)
-            errors += status == 499 or status >= 500
+            errors += status in (0, 499) or status >= 500
     if offset and (oldest is None or oldest > earliest):
         raise RuntimeError("The metrics read does not cover the requested window.")
+    return (stat.st_dev, stat.st_ino), durations, errors
+
+
+def request_metrics(path, earliest, now):
+    identity, durations, errors = read_records(path, earliest, now)
+    previous = path.with_name(path.name + ".1")
+    if previous.is_file():
+        old_identity, old_durations, old_errors = read_records(previous, earliest, now)
+        if old_identity != identity:
+            durations.extend(old_durations)
+            errors += old_errors
     if not durations:
         raise RuntimeError("No requests were measured for this release.")
     durations.sort()
@@ -53,9 +65,12 @@ def docker(*args):
     return output.stdout.strip()
 
 
-def deployed_revision():
-    template = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
-    return docker("inspect", "--format", template, "viewport-witness")
+def deployed_identity():
+    template = '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.Id}} {{.State.StartedAt}}'
+    identity = docker("inspect", "--format", template, "viewport-witness").split()
+    if len(identity) != 3:
+        raise RuntimeError("The active container identity is unavailable.")
+    return identity
 
 
 def readiness():
@@ -67,16 +82,17 @@ def readiness():
 def sample(expected_sha, activated_at):
     if not SHA.fullmatch(expected_sha) or not math.isfinite(activated_at) or activated_at <= 0:
         raise ValueError("Use an exact release revision and activation timestamp.")
-    if deployed_revision() != expected_sha:
+    identity = deployed_identity()
+    if identity[0] != expected_sha:
         raise RuntimeError("The requested release is not active.")
-    healthy = readiness()
     now = time.time()
     metrics = request_metrics(LOG, max(activated_at, now - 60), now)
+    healthy = readiness()
     raw = docker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemPerc}}", "viewport-witness")
     cpu, memory = [float(value.rstrip("%")) for value in raw.split()]
     if not all(math.isfinite(value) and value >= 0 for value in (cpu, memory)):
         raise RuntimeError("Container telemetry is unavailable.")
-    if deployed_revision() != expected_sha:
+    if deployed_identity() != identity:
         raise RuntimeError("The active release changed during telemetry sampling.")
     return {**metrics, "sha": expected_sha, "releaseId": expected_sha, "scope": "production", "healthy": healthy,
             "cpuPercent": cpu, "memoryPercent": memory, "sampledAt": int(now * 1000)}
