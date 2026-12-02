@@ -84,12 +84,25 @@ async function main(): Promise<void> {
 
     clearInterval(queueSweep)
     try {
-      await drainHttp(server, async () => {
-        await runner.stop()
-        retention.stop()
-        archive?.stop()
-        store.close()
+      const drained = await drainHttp(server, async () => {
+        try {
+          await runner.stop()
+        } finally {
+          try {
+            retention.stop()
+          } finally {
+            try {
+              archive?.stop()
+            } finally {
+              store.close()
+            }
+          }
+        }
       })
+      if (!drained) {
+        console.error('[server] timed out waiting for accepted requests to finish')
+        process.exit(1)
+      }
       console.info('[server] shutdown complete')
       process.exit(0)
     } catch {

@@ -65,6 +65,13 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.replacements, [])
         self.assertFalse(self.router.status()["held"])
 
+    async def test_operator_hold_survives_missing_journal(self):
+        self.router.hold()
+        self.assertEqual(await self.switch.recover(), {"state": "held"})
+        with self.assertRaisesRegex(RuntimeError, "already held"):
+            await self.switch.switch("candidate")
+        self.assertTrue(self.router.status()["held"])
+
     async def test_failed_rollback_does_not_forward_traffic(self):
         self.backend.failed.add("candidate")
         original_replace = self.backend.replace

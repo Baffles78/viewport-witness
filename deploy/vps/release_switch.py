@@ -55,6 +55,8 @@ class ReleaseSwitch:
                 saved = json.loads(self.journal.read_text(encoding="utf-8"))
                 if saved["state"] in {"holding", "switching", "rollback-unverified"}:
                     raise RuntimeError("Recover the interrupted release before starting another.")
+            if self.router.status()["held"]:
+                raise RuntimeError("The release relay is already held.")
             previous = await self.backend.current()
             if not previous or previous == candidate or not await self.backend.healthy(previous):
                 raise RuntimeError("An exact, healthy previous release is required.")
@@ -63,7 +65,10 @@ class ReleaseSwitch:
             try:
                 await self.drain()
             except TimeoutError:
-                return await self.finish(previous, candidate, "drain-timed-out", previous)
+                try:
+                    return await self.finish(previous, candidate, "drain-timed-out", previous)
+                except (OSError, RuntimeError, TimeoutError):
+                    return await self.restore(previous, candidate)
             self.record(previous, candidate, "switching")
             try:
                 await self.backend.replace(candidate)
@@ -73,6 +78,8 @@ class ReleaseSwitch:
 
     async def recover(self):
         async with self.lock:
+            if not self.journal.exists():
+                return {"state": "held" if self.router.status()["held"] else "idle"}
             saved = json.loads(self.journal.read_text(encoding="utf-8"))
             previous, candidate, state = saved["previous"], saved["candidate"], saved["state"]
             if state in {"switched", "rolled-back", "drain-timed-out"}:

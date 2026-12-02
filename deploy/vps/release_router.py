@@ -111,12 +111,28 @@ class ReleaseRouter:
 
 
 async def serve(options):
+    if options.control.exists() or options.control.is_symlink() or options.control.parent.stat().st_mode & 0o077:
+        raise RuntimeError("The release relay needs an unused control socket in a private directory.")
+    os.umask(0o077)
     router = ReleaseRouter(options.upstream_port, options.hold_file)
     stopped = asyncio.Event()
+    clients = set()
+
+    async def serve_client(reader, writer):
+        if stopped.is_set():
+            writer.close()
+            return
+        task = asyncio.current_task()
+        clients.add(task)
+        try:
+            await router.handle_client(reader, writer)
+        finally:
+            clients.discard(task)
+
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stopped.set)
-    listener = await asyncio.start_server(router.handle_client, "127.0.0.1", options.port)
+    listener = await asyncio.start_server(serve_client, "127.0.0.1", options.port)
     async with listener:
         control = await asyncio.start_unix_server(router.handle_control, path=options.control, limit=128)
         os.chmod(options.control, 0o600)
@@ -124,6 +140,12 @@ async def serve(options):
             async with control:
                 await stopped.wait()
         finally:
+            listener.close()
+            if clients:
+                _, pending = await asyncio.wait(clients, timeout=3)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
             with contextlib.suppress(FileNotFoundError):
                 options.control.unlink()
 

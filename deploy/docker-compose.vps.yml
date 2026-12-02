@@ -6,6 +6,7 @@ services:
       context: ..
     container_name: viewport-witness
     restart: unless-stopped
+    stop_grace_period: 110s
     init: true
     read_only: true
     security_opt:
