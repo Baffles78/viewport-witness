@@ -46,7 +46,24 @@ jobs:
       - run: python3 operations/test_validation_summary.py
       - run: node --test scripts/lib/demo-fixture-transport.test.mjs
       - run: python3 operations/test_purchase_notify.py
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare Chromium for browser tests
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          if ! timeout --kill-after=5s 90s npx playwright install chromium; then
+            timeout --kill-after=5s 90s npx playwright install chromium
+          fi
+          probe_chromium() {
+            timeout --kill-after=5s 20s node --input-type=module -e '
+              import { chromium } from "playwright"
+              const browser = await chromium.launch({ timeout: 15000 })
+              await browser.close()
+            '
+          }
+          if ! probe_chromium; then
+            timeout --kill-after=5s 120s npx playwright install-deps chromium
+            probe_chromium
+          fi
       - run: npm run test:e2e
       - run: npm run build
       - run: node --test scripts/doctor-errors.test.mjs

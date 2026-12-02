@@ -28,10 +28,26 @@ def sync_directory(path):
             os.close(directory)
 
 
+def save_marker(path, value):
+    temporary = path.with_name(path.name + "." + uuid4().hex)
+    try:
+        with temporary.open("x", encoding="utf-8") as marker:
+            marker.write(value + "\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+        temporary.replace(path)
+        sync_directory(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class ReleaseRouter:
-    def __init__(self, upstream_port, hold_file, max_pending=64, wait_seconds=15):
-        self.upstream_port = upstream_port
+    def __init__(self, upstream_port, hold_file, max_pending=64, wait_seconds=15, alternate_port=None):
         self.hold_file = hold_file
+        self.alternate_port = alternate_port
+        self.allowed_ports = {port for port in (upstream_port, alternate_port) if port is not None}
+        self.selection_file = hold_file.with_name(hold_file.name + ".upstream")
+        self.upstream_port = self.saved_upstream(upstream_port)
         self.max_pending = max_pending
         self.wait_seconds = wait_seconds
         self.ready = asyncio.Event()
@@ -42,7 +58,19 @@ class ReleaseRouter:
         self.pending = 0
 
     def status(self):
-        return {"held": not self.ready.is_set(), "active": self.active, "pending": self.pending, "holder": self.holder}
+        status = {"held": not self.ready.is_set(), "active": self.active, "pending": self.pending, "holder": self.holder}
+        if self.alternate_port is not None:
+            status["upstreamPort"] = self.upstream_port
+        return status
+
+    def saved_upstream(self, primary):
+        try:
+            selected = self.selection_file.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return primary
+        if selected not in {str(port) for port in self.allowed_ports}:
+            raise RuntimeError("The saved release slot is not configured.")
+        return int(selected)
 
     def saved_holder(self):
         try:
@@ -56,16 +84,7 @@ class ReleaseRouter:
         if self.holder is not None and self.holder != owner:
             raise PermissionError("A different hold owns the relay.")
         if self.holder is None:
-            temporary = self.hold_file.with_name(self.hold_file.name + "." + uuid4().hex)
-            try:
-                with temporary.open("x", encoding="utf-8") as marker:
-                    marker.write(owner + "\n")
-                    marker.flush()
-                    os.fsync(marker.fileno())
-                temporary.replace(self.hold_file)
-                sync_directory(self.hold_file.parent)
-            finally:
-                temporary.unlink(missing_ok=True)
+            save_marker(self.hold_file, owner)
         self.holder = owner
         self.ready.clear()
         return self.status()
@@ -78,6 +97,17 @@ class ReleaseRouter:
         self.holder = None
         self.ready.set()
         return self.status()
+
+    def resume_at(self, owner, port):
+        if self.alternate_port is None or port not in self.allowed_ports:
+            raise ValueError("Use a configured release slot.")
+        if not re.fullmatch(r"[a-f0-9]{32}", owner) or self.holder != owner:
+            raise PermissionError("The release transaction must own the current hold.")
+        if self.active:
+            raise RuntimeError("Wait for the outgoing connections to finish.")
+        save_marker(self.selection_file, str(port))
+        self.upstream_port = port
+        return self.resume(owner)
 
     async def wait_for_admission(self):
         if self.ready.is_set():
@@ -124,16 +154,18 @@ class ReleaseRouter:
     async def handle_control(self, reader, writer):
         try:
             request = (await asyncio.wait_for(reader.readline(), 2)).decode("ascii").split()
-            if request == ["status"]:
-                result = self.status()
-            elif len(request) in (1, 2) and request[0] in ("hold", "resume"):
-                action = self.hold if request[0] == "hold" else self.resume
-                try:
+            try:
+                if request == ["status"]:
+                    result = self.status()
+                elif len(request) in (1, 2) and request[0] in ("hold", "resume"):
+                    action = self.hold if request[0] == "hold" else self.resume
                     result = action(*request[1:])
-                except (PermissionError, ValueError) as error:
-                    result = {"error": str(error)}
-            else:
-                result = {"error": "Use status, hold or resume."}
+                elif len(request) == 3 and request[0] == "resume-at":
+                    result = self.resume_at(request[1], int(request[2]))
+                else:
+                    result = {"error": "Use status, hold, resume or resume-at."}
+            except (PermissionError, RuntimeError, ValueError) as error:
+                result = {"error": str(error)}
             writer.write(json.dumps(result).encode() + b"\n")
             await writer.drain()
         except (OSError, TimeoutError, ValueError):
@@ -146,7 +178,8 @@ async def serve(options):
     if options.control.exists() or options.control.is_symlink() or options.control.parent.stat().st_mode & 0o077:
         raise RuntimeError("The release relay needs an unused control socket in a private directory.")
     os.umask(0o077)
-    router = ReleaseRouter(options.upstream_port, options.hold_file, max_pending=options.max_pending)
+    router = ReleaseRouter(options.upstream_port, options.hold_file, max_pending=options.max_pending,
+                           alternate_port=options.alternate_upstream_port)
     stopped = asyncio.Event()
     clients = set()
 
@@ -186,14 +219,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--upstream-port", type=int, required=True)
+    parser.add_argument("--alternate-upstream-port", type=int)
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--hold-file", type=Path, required=True)
     parser.add_argument("--max-pending", type=int, default=64)
     options = parser.parse_args()
-    if not all(0 < port < 65536 for port in (options.port, options.upstream_port)):
+    ports = [port for port in (options.port, options.upstream_port, options.alternate_upstream_port) if port is not None]
+    if not all(0 < port < 65536 for port in ports):
         parser.error("Use loopback TCP ports between 1 and 65535.")
-    if options.port == options.upstream_port:
-        parser.error("The listener and upstream must use different ports.")
+    if len(set(ports)) != len(ports):
+        parser.error("The listener and upstream slots must use different ports.")
     if not 1 <= options.max_pending <= 256:
         parser.error("Use a pending connection limit between 1 and 256.")
     asyncio.run(serve(options))

@@ -146,13 +146,14 @@ async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=N
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
     submission = feedback_request(label)
     queued = feedback_request(label + " queued")
+    owner = uuid4().hex
     try:
         writer.write(submission[:-1])
         await writer.drain()
         async with asyncio.timeout(10):
             await until(lambda: asyncio.sleep(0, result=relay.active == 1))
             started = asyncio.get_running_loop().time()
-            relay.hold()
+            relay.hold(owner)
             async with asyncio.TaskGroup() as tasks:
                 waiting = [tasks.create_task(verify_request(port, "previous-marker")) for _ in range(24)]
                 queued_write = tasks.create_task(exchange(port, queued, status=201))
@@ -180,8 +181,7 @@ async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=N
                     assert await incoming.lease() == "75"
                     target, inactive, marker = outgoing, incoming, recovery_marker
                 assert await inactive.exited(), "The prior app is still running when admission resumes."
-                relay.upstream_port = target.port
-                relay.resume()
+                relay.resume_at(owner, target.port)
             await verify_request(port, marker)
             saved_queued = queued_write.result()["status"] == "accepted"
             assert saved_queued
@@ -225,7 +225,7 @@ async def rehearse(previous_image, candidate_image, legacy_first=False):
             else:
                 assert await new.refusal_code() == "75", "The candidate startup did not respect the existing database owner."
             with tempfile.TemporaryDirectory(prefix=prefix) as folder:
-                relay = ReleaseRouter(old.port, Path(folder) / "held", max_pending=256)
+                relay = ReleaseRouter(old.port, Path(folder) / "held", max_pending=256, alternate_port=new.port)
                 server = await asyncio.start_server(relay.handle_client, "127.0.0.1", 0)
                 async with server:
                     port = server.sockets[0].getsockname()[1]
