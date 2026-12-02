@@ -146,7 +146,7 @@ async def serve(options):
     if options.control.exists() or options.control.is_symlink() or options.control.parent.stat().st_mode & 0o077:
         raise RuntimeError("The release relay needs an unused control socket in a private directory.")
     os.umask(0o077)
-    router = ReleaseRouter(options.upstream_port, options.hold_file)
+    router = ReleaseRouter(options.upstream_port, options.hold_file, max_pending=options.max_pending)
     stopped = asyncio.Event()
     clients = set()
 
@@ -164,7 +164,7 @@ async def serve(options):
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stopped.set)
-    listener = await asyncio.start_server(serve_client, "127.0.0.1", options.port)
+    listener = await asyncio.start_server(serve_client, "127.0.0.1", options.port, backlog=max(100, options.max_pending))
     async with listener:
         control = await asyncio.start_unix_server(router.handle_control, path=options.control, limit=128)
         os.chmod(options.control, 0o600)
@@ -188,11 +188,14 @@ def main():
     parser.add_argument("--upstream-port", type=int, required=True)
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--hold-file", type=Path, required=True)
+    parser.add_argument("--max-pending", type=int, default=64)
     options = parser.parse_args()
     if not all(0 < port < 65536 for port in (options.port, options.upstream_port)):
         parser.error("Use loopback TCP ports between 1 and 65535.")
     if options.port == options.upstream_port:
         parser.error("The listener and upstream must use different ports.")
+    if not 1 <= options.max_pending <= 256:
+        parser.error("Use a pending connection limit between 1 and 256.")
     asyncio.run(serve(options))
 
 
