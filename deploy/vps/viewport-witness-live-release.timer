@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the verified ViewportWitness release queue
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

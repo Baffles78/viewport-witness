@@ -66,9 +66,9 @@ def docker(*args):
     return output.stdout.strip()
 
 
-def deployed_identity():
+def deployed_identity(container="viewport-witness"):
     template = '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.Id}} {{.State.StartedAt}}'
-    identity = docker("inspect", "--format", template, "viewport-witness").split()
+    identity = docker("inspect", "--format", template, container).split()
     if len(identity) != 3:
         raise RuntimeError("The active container identity is unavailable.")
     return identity
@@ -81,23 +81,23 @@ def readiness(port=3402, timeout=4):
         return response.geturl() == addr and response.status == 200
 
 
-def sample(expected_sha, activated_at):
+def sample(expected_sha, activated_at, container="viewport-witness", port=3402, log=LOG):
     if not SHA.fullmatch(expected_sha) or not math.isfinite(activated_at) or activated_at <= 0:
         raise ValueError("Use an exact release revision and activation timestamp.")
-    identity = deployed_identity()
+    identity = deployed_identity(container)
     if identity[0] != expected_sha:
         raise RuntimeError("The requested release is not active.")
     now = time.time()
     started = datetime.datetime.fromisoformat(identity[2].replace("Z", "+00:00"))
     if started.tzinfo is None or not started.timestamp() <= activated_at <= now:
         raise RuntimeError("The traffic window is outside the active container lifetime.")
-    metrics = request_metrics(LOG, max(activated_at, now - 60), now)
-    healthy = readiness()
-    raw = docker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemPerc}}", "viewport-witness")
+    metrics = request_metrics(log, max(activated_at, now - 60), now)
+    healthy = readiness(port)
+    raw = docker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemPerc}}", container)
     cpu, memory = [float(value.rstrip("%")) for value in raw.split()]
     if not all(math.isfinite(value) and value >= 0 for value in (cpu, memory)):
         raise RuntimeError("Container telemetry is unavailable.")
-    if deployed_identity() != identity:
+    if deployed_identity(container) != identity:
         raise RuntimeError("The active release changed during telemetry sampling.")
     return {**metrics, "sha": expected_sha, "releaseId": expected_sha, "scope": "production", "healthy": healthy,
             "cpuPercent": cpu, "memoryPercent": memory, "sampledAt": int(now * 1000)}

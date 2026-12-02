@@ -9,6 +9,7 @@ restarts anything. Repeats of the same problem are muted for ALERT_REPEAT_SECOND
 import json, os, re, subprocess, time, urllib.error, urllib.request
 
 CONTAINER = os.environ.get('WATCH_CONTAINER', 'viewport-witness')
+STANDBY_CONTAINER = os.environ.get('WATCH_STANDBY_CONTAINER')
 BASE_URL = os.environ.get('WATCH_BASE_URL', 'http://127.0.0.1:3402')
 STATE_PATH = os.environ.get('WATCH_STATE', '/var/lib/viewport-witness-watch/state.json')
 HEADER_LIMIT = int(os.environ.get('WATCH_HEADER_LIMIT', '3900'))
@@ -25,15 +26,26 @@ def run(cmd):
         return subprocess.CompletedProcess(cmd, 124, '', 'docker command timed out')
 
 
-def container_health():
-    out = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', CONTAINER])
+def active_container():
+    if not STANDBY_CONTAINER:
+        return CONTAINER
+    out = run(['docker', 'inspect', '--format', '{{.Name}} {{.State.Running}}', CONTAINER, STANDBY_CONTAINER])
+    if out.returncode != 0:
+        return None
+    running = [line.removeprefix('/').split()[0] for line in out.stdout.splitlines()
+               if line in (f'/{CONTAINER} true', f'/{STANDBY_CONTAINER} true')]
+    return running[0] if len(running) == 1 else None
+
+
+def container_health(container=CONTAINER):
+    out = run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', container])
     if out.returncode == 124:
         return 'unknown (docker timed out)'
     return out.stdout.strip() if out.returncode == 0 else 'missing'
 
 
-def new_error_lines(since):
-    out = run(['docker', 'logs', '--since', since, CONTAINER])
+def new_error_lines(since, container=CONTAINER):
+    out = run(['docker', 'logs', '--since', since, container])
     if out.returncode == 124:
         return ['error: docker logs timed out']
     lines = (out.stdout + out.stderr).splitlines()
@@ -61,13 +73,13 @@ def probe_route(route):
         return 0, 0
 
 
-def find_problems(health, error_lines, probes):
+def find_problems(health, error_lines, probes, container=CONTAINER):
     problems = []
     if health != 'healthy':
         problems.append(('health', f'Container health is {health}.'))
     if error_lines:
         problems.append(('logs', f'{len(error_lines)} new error line(s) in container logs; '
-                                 'run docker logs --since 10m viewport-witness.'))
+                                 f'run docker logs --since 10m {container}.'))
     for route, (status, size) in probes.items():
         if status != 402:
             problems.append((f'route-{route}', f'POST /v1/{route} returned {status or "no answer"}, expected 402.'))
@@ -102,8 +114,10 @@ def main(now=None):
     now = now or time.time()
     state = load_state()
     since = str(int(state.get('last_run', now - 600)))
-    problems = find_problems(container_health(), new_error_lines(since),
-                             {route: probe_route(route) for route in PAID_ROUTES})
+    container = active_container()
+    health = container_health(container) if container else 'unknown (no sole running release slot)'
+    errors = new_error_lines(since, container) if container else []
+    problems = find_problems(health, errors, {route: probe_route(route) for route in PAID_ROUTES}, container)
     muted = state.get('alerted', {})
     for key, message in problems:
         if key not in muted or now - muted[key] >= REPEAT_SECONDS:

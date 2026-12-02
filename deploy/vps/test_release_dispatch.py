@@ -1,0 +1,74 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
+
+from live_release import CANARY_SECONDS, ReleaseService
+
+
+class DispatchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.old = {"sha": "a"*40, "port": 3402, "container": "a"*64, "image": "sha256:"+"a"*64}
+        self.new = {"sha": "b"*40, "port": 3404, "container": "b"*64, "image": "sha256:"+"b"*64}
+        self.service = ReleaseService()
+        self.service.boot = AsyncMock(return_value=self.old)
+        self.service.receipt = Mock(side_effect=lambda sha, state, **data: {"sha": sha, "state": state, **data})
+
+    async def test_checked_queue_defers_busy_work(self):
+        with (patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, None, None]),
+              patch("live_release.controller.operate", new_callable=AsyncMock, return_value={"ready": False}) as operate):
+            result = await self.service.tick()
+        self.assertEqual(result["state"], "waiting-for-idle")
+        operate.assert_awaited_once_with("preflight", self.new["sha"])
+
+    async def test_full_monitor_window_is_required(self):
+        journal = {"state": "switched", "previous": self.old, "candidate": self.new, "trafficConfirmed": True}
+        self.service.boot.return_value = self.new
+        self.service.observe = AsyncMock(return_value={"requests": 4})
+        started = 1000
+        with (patch("live_release.controller.trusted_json", return_value=journal),
+              patch("live_release.optional_record", side_effect=[
+                  {"sha": self.new["sha"]},
+                  {"sha": self.new["sha"], "state": "observing", "started": started,
+                   "lastSample": started+CANARY_SECONDS-20},
+                  journal,
+              ])):
+            result = await self.service.tick(now=lambda: started+CANARY_SECONDS)
+        self.assertEqual(result["state"], "deployed")
+        self.service.observe.assert_awaited_once_with(self.new, started)
+
+    async def test_risky_sample_checks_rollback_without_interrupting_busy_work(self):
+        journal = {"state": "switched", "previous": self.old, "candidate": self.new, "trafficConfirmed": True}
+        self.service.boot.return_value = self.new
+        self.service.observe = AsyncMock(side_effect=subprocess.CalledProcessError(1, ["docker", "stats"]))
+        with (patch("live_release.controller.trusted_json", return_value=journal),
+              patch("live_release.optional_record", side_effect=[
+                  {"sha": self.new["sha"]},
+                  {"sha": self.new["sha"], "state": "observing", "started": 10, "lastSample": 15},
+                  journal,
+              ]),
+              patch("live_release.controller.operate", new_callable=AsyncMock,
+                    return_value={"state": "rollback-deferred"}) as operate):
+            result = await self.service.tick(now=lambda: 20)
+        self.assertEqual(result["state"], "rollback-pending")
+        operate.assert_awaited_once_with("rollback", self.new["sha"])
+
+    async def test_rolled_back_revision_stays_rejected_after_queue_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.service.state = Path(tmp)
+            with (patch("live_release.controller.operate", new_callable=AsyncMock,
+                        return_value={"state": "rolled-back"}) as operate,
+                  patch("live_release.controller.trusted_directory"),
+                  patch("live_release.public_probe"), patch("live_release.verify_payment_challenges")):
+                result = await self.service.rollback(self.new["sha"])
+                self.assertEqual(result["state"], "rolled-back")
+                with patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, None, None]):
+                    replayed = await self.service.tick()
+            self.assertEqual(replayed["state"], "rejected")
+            self.assertEqual(replayed["reason"], "previously-rolled-back")
+            operate.assert_awaited_once_with("rollback", self.new["sha"])
+
+
+if __name__ == "__main__":
+    unittest.main()
