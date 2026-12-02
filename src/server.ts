@@ -6,6 +6,7 @@ import { RetentionManager } from './retention.js'
 import { WorkerRunner } from './worker/runner.js'
 import { createApp } from './api/index.js'
 import { ArchiveManager } from './archive.js'
+import { drainHttp } from './http-drain.js'
 
 async function main(): Promise<void> {
   // Validate config (throws on invalid payment mode configuration)
@@ -81,29 +82,20 @@ async function main(): Promise<void> {
 
     console.info(`[server] ${signal} received, starting graceful shutdown`)
 
-    // Stop accepting new connections
-    const serverClosed = new Promise<void>((resolve) => {
-      server.close(() => {
-        console.info('[server] HTTP server closed')
-        resolve()
-      })
-    })
-
-    // Stop worker (marks in-progress jobs as retryable)
     clearInterval(queueSweep)
-    await runner.stop()
-
-    // Stop retention
-    retention.stop()
-    archive?.stop()
-
-    // Close database
-    store.close()
-
-    await serverClosed
-
-    console.info('[server] shutdown complete')
-    process.exit(0)
+    try {
+      await drainHttp(server, async () => {
+        await runner.stop()
+        retention.stop()
+        archive?.stop()
+        store.close()
+      })
+      console.info('[server] shutdown complete')
+      process.exit(0)
+    } catch {
+      console.error('[server] shutdown could not complete cleanly')
+      process.exit(1)
+    }
   }
 
   process.on('SIGTERM', () => void shutdown('SIGTERM'))
