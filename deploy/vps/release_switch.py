@@ -9,13 +9,15 @@ from release_router import sync_directory
 
 
 class ReleaseSwitch:
-    def __init__(self, router, backend, journal, drain_seconds=5, restore_configuration=None, can_restore=None):
+    def __init__(self, router, backend, journal, drain_seconds=5, restore_configuration=None, can_restore=None,
+                 resume_release=None):
         self.router = router
         self.backend = backend
         self.journal = Path(journal)
         self.drain_seconds = drain_seconds
         self.restore_configuration = restore_configuration
         self.can_restore = can_restore
+        self.resume_release = resume_release
         self.lock = asyncio.Lock()
 
     def record(self, previous, candidate, state, owner):
@@ -33,7 +35,10 @@ class ReleaseSwitch:
         if await self.backend.current() != expected or not await self.backend.healthy(expected):
             raise RuntimeError("The expected release is not serving.")
         result = self.record(previous, candidate, state, owner)
-        self.router.resume(owner)
+        if self.resume_release:
+            self.resume_release(owner, expected)
+        else:
+            self.router.resume(owner)
         return result
 
     async def drain(self):
@@ -43,12 +48,9 @@ class ReleaseSwitch:
 
     async def restore(self, previous, candidate, owner, allow_replace=True):
         try:
-            if self.can_restore or await self.backend.current() != previous:
-                await self.drain()
-            if self.can_restore and not await self.can_restore(previous, candidate):
-                return self.record(previous, candidate, "rollback-unverified", owner)
             if await self.backend.current() != previous:
-                if not allow_replace:
+                await self.drain()
+                if not allow_replace or (self.can_restore and not await self.can_restore(previous, candidate)):
                     return self.record(previous, candidate, "rollback-unverified", owner)
                 await self.backend.replace(previous)
             elif self.restore_configuration:
@@ -62,7 +64,7 @@ class ReleaseSwitch:
         async with self.lock:
             if self.journal.exists():
                 saved = json.loads(self.journal.read_text(encoding="utf-8"))
-                if saved["state"] in {"holding", "switching", "rolling-back", "rollback-unverified"}:
+                if saved["state"] in {"holding", "switching", "rollback-checking", "rolling-back", "rollback-unverified"}:
                     raise RuntimeError("Recover the interrupted release before starting another.")
             if self.router.status()["held"]:
                 raise RuntimeError("The release relay is already held.")
@@ -93,7 +95,7 @@ class ReleaseSwitch:
             except (OSError, RuntimeError, TimeoutError):
                 return await self.restore(previous, candidate, owner)
 
-    async def rollback(self, candidate_sha):
+    async def rollback(self, candidate_sha, ready_to_rollback=None):
         async with self.lock:
             saved = json.loads(self.journal.read_text(encoding="utf-8"))
             previous, candidate, state, owner = (saved[key] for key in ("previous", "candidate", "state", "owner"))
@@ -103,6 +105,19 @@ class ReleaseSwitch:
                 return saved
             if state != "switched" or await self.backend.current() != candidate or self.router.status()["held"]:
                 raise RuntimeError("The target is not the current release from this controller.")
+            if ready_to_rollback:
+                if not await ready_to_rollback(previous, candidate):
+                    return {**saved, "state": "rollback-deferred"}
+                self.record(previous, candidate, "rollback-checking", owner)
+                self.router.hold(owner)
+                try:
+                    await self.drain()
+                    ready = await ready_to_rollback(previous, candidate)
+                except (OSError, RuntimeError, TimeoutError):
+                    ready = False
+                if not ready:
+                    settled = await self.finish(previous, candidate, "switched", candidate, owner)
+                    return {**settled, "state": "rollback-deferred"}
             self.record(previous, candidate, "rolling-back", owner)
             self.router.hold(owner)
             return await self.restore(previous, candidate, owner)
@@ -117,6 +132,10 @@ class ReleaseSwitch:
             holder = self.router.status()["holder"]
             if not owner or (holder is not None and holder != owner):
                 return {"state": "held" if holder else "recovery-unverified"}
+            if state == "holding":
+                return await self.finish(previous, candidate, "active-work", previous, owner)
+            if state == "rollback-checking":
+                return await self.finish(previous, candidate, "switched", candidate, owner)
             if state in {"switched", "rolled-back", "drain-timed-out", "active-work"}:
                 if holder:
                     expected = candidate if state == "switched" else previous

@@ -108,6 +108,31 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.replacements, [candidate, previous])
         self.assertFalse(self.router.status()["held"])
 
+    async def test_busy_rollback_keeps_the_current_version_serving_and_can_resume_later(self):
+        previous = {"sha": "b"*40}
+        candidate = {"sha": "c"*40}
+        self.backend.active = previous
+        await self.switch.switch(candidate)
+        checks = []
+
+        async def work_appeared(_previous, _candidate):
+            checks.append(self.router.status()["held"])
+            return not checks[-1]
+
+        receipt = await self.switch.rollback(candidate["sha"], ready_to_rollback=work_appeared)
+        self.assertEqual(receipt["state"], "rollback-deferred")
+        self.assertEqual(checks, [False, True])
+        self.assertFalse(self.router.status()["held"])
+        self.assertEqual(self.backend.replacements, [candidate])
+        self.assertEqual((await self.switch.rollback(candidate["sha"]))["state"], "rolled-back")
+
+    async def test_recovery_of_pre_stop_hold_keeps_the_current_version_serving(self):
+        self.switch.record("previous", "candidate", "holding", "a"*32)
+        self.router.hold("a"*32)
+        self.assertEqual((await self.switch.recover())["state"], "active-work")
+        self.assertFalse(self.router.status()["held"])
+        self.assertEqual(self.backend.replacements, [])
+
     async def test_data_incompatibility_blocks_rollback_until_verified(self):
         previous = {"sha": "b"*40}
         candidate = {"sha": "c"*40}

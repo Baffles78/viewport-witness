@@ -4,10 +4,11 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from release_controller import (
-    DockerBackend, IMAGE, SocketRelay, database_ready, outcome_exit_code, recovery_needed, route_connected, valid_backup,
+    DockerBackend, IMAGE, SocketRelay, database_ready, operate, outcome_exit_code, recovery_needed, route_connected,
+    valid_backup,
 )
 
 
@@ -43,6 +44,42 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 SocketRelay().status()
             command.assert_called_once_with("status")
 
+    def test_resume_at_verified_slot_requires_confirmed_traffic(self):
+        owner = "a"*32
+        replies = [
+            {"held": True, "holder": owner, "upstreamPort": 3402, "slots": [3402, 3404]},
+            {"held": False, "holder": None, "upstreamPort": 3402, "slots": [3402, 3404]},
+        ]
+        with patch.object(SocketRelay, "request", side_effect=replies) as command:
+            with self.assertRaisesRegex(RuntimeError, "Traffic did not resume"):
+                SocketRelay().resume_release(owner, {"port": 3404})
+            self.assertEqual(command.call_args.args, (f"resume-at {owner} 3404",))
+
+    async def test_busy_switch_does_not_hold_traffic_or_stop_a_slot(self):
+        previous = {"port": 3402, "container": "a"*64, "image": "sha256:"+"a"*64, "sha": "a"*40}
+        candidate = {"port": 3404, "container": "b"*64, "image": "sha256:"+"b"*64, "sha": "b"*40}
+        plan = {"previous": previous["sha"], "previousImage": previous["image"],
+                "previousContainer": previous["container"], "candidate": candidate["sha"],
+                "image": candidate["image"], "candidateContainer": candidate["container"],
+                "independentReview": "test receipt", "schemaSha256": "c"*64,
+                "backupCiphertextSha256": "d"*64}
+        backup = {"ciphertext_sha256": "d"*64}
+        backend = AsyncMock()
+        backend.current.return_value = previous
+        backend.candidate.return_value = candidate
+        relay_status = {"held": False, "holder": None, "upstreamPort": 3402, "slots": [3402, 3404]}
+        with (patch.object(SocketRelay, "request", return_value=relay_status) as relay,
+              patch("release_controller.WarmSlots", return_value=backend),
+              patch("release_controller.route_connected", return_value=True),
+              patch("release_controller.database_ready", return_value=(False, "c"*64)),
+              patch("release_controller.valid_backup", return_value=True),
+              patch("release_controller.trusted_json", side_effect=[plan, backup]),
+              patch.object(DockerBackend, "image_for", side_effect=lambda sha: "sha256:" + sha[:1]*64)):
+            result = await operate("switch", candidate["sha"])
+        self.assertEqual(result["state"], "active-work")
+        self.assertTrue(all(call.args == ("status",) for call in relay.call_args_list))
+        backend.replace.assert_not_called()
+
     def test_switch_only_reports_success_if_the_candidate_is_serving(self):
         self.assertEqual(outcome_exit_code("switch", {"state": "switched"}), 0)
         self.assertEqual(outcome_exit_code("switch", {"state": "rolled-back"}), 1)
@@ -50,6 +87,7 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome_exit_code("switch", {"state": "drain-timed-out"}), 75)
         self.assertEqual(outcome_exit_code("preflight", {"ready": False}), 75)
         self.assertEqual(outcome_exit_code("rollback", {"state": "rolled-back"}), 0)
+        self.assertEqual(outcome_exit_code("rollback", {"state": "rollback-deferred"}), 75)
 
     def test_recovery_only_checks_persisted_unfinished_work(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -87,7 +125,7 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(clean[0])
                 self.assertEqual(len(clean[1]), 64)
                 for status, settlement in (("queued", None), ("running", None), ("retryable", None),
-                                           ("payment_pending", "settling")):
+                                           ("payment_pending", "settling"), ("payment_pending", "unknown")):
                     database.execute("INSERT INTO jobs VALUES (?,?)", (status, settlement))
                     database.commit()
                     self.assertEqual(database_ready(path), (False, clean[1]))

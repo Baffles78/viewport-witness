@@ -74,10 +74,10 @@ def deployed_identity():
     return identity
 
 
-def readiness():
-    addr = "http://127.0.0.1:3402/ready"
+def readiness(port=3402, timeout=4):
+    addr = f"http://127.0.0.1:{port}/ready"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(addr, timeout=4) as response:
+    with opener.open(addr, timeout=timeout) as response:
         return response.geturl() == addr and response.status == 200
 
 

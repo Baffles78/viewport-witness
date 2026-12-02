@@ -61,6 +61,7 @@ class ReleaseRouter:
         status = {"held": not self.ready.is_set(), "active": self.active, "pending": self.pending, "holder": self.holder}
         if self.alternate_port is not None:
             status["upstreamPort"] = self.upstream_port
+            status["slots"] = sorted(self.allowed_ports)
         return status
 
     def saved_upstream(self, primary):
