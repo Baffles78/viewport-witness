@@ -123,7 +123,14 @@ class SocketRelay:
         return result
 
     def status(self):
-        return self.request("status")
+        result = self.request("status")
+        if not self.has_owned_holds(result):
+            raise RuntimeError("Install the release relay with per-transaction hold ownership.")
+        return result
+
+    @staticmethod
+    def has_owned_holds(result):
+        return "holder" in result and (result["holder"] is not None) == result.get("held")
 
     def hold(self, owner):
         if not re.fullmatch(r"[a-f0-9]{32}", owner):
@@ -191,7 +198,9 @@ async def operate(command, sha):
     backend = DockerBackend()
     if command == "status":
         active = await backend.current()
-        return {"release": active, "routeConnected": route_connected(), "relay": relay.status(),
+        relay_status = relay.request("status")
+        return {"release": active, "routeConnected": route_connected(), "relay": relay_status,
+                "relaySupportsOwnedHolds": relay.has_owned_holds(relay_status),
                 "ready": bool(active and await backend.healthy(active))}
     async def can_restore(previous, candidate):
         plan = trusted_json(STATE / "approved" / (candidate["sha"] + ".json"))
@@ -208,6 +217,7 @@ async def operate(command, sha):
     # Holding a disconnected relay cannot drain the public service.
     if not route_connected():
         raise RuntimeError("The public route is not connected to the release relay.")
+    relay.status()
     if command == "rollback":
         return await switch.rollback(sha)
     active = await backend.current()

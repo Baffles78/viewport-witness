@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from release_controller import DockerBackend, IMAGE, database_ready, route_connected, valid_backup
+from release_controller import DockerBackend, IMAGE, SocketRelay, database_ready, route_connected, valid_backup
 
 
 class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
@@ -32,6 +32,12 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(valid_backup(receipt, now))
         self.assertFalse(valid_backup({**receipt, "full_r2_readback": False}, now))
         self.assertFalse(valid_backup(receipt, now + datetime.timedelta(hours=1)))
+
+    def test_older_relay_cannot_own_a_release(self):
+        with patch.object(SocketRelay, "request", return_value={"held": False}) as command:
+            with self.assertRaisesRegex(RuntimeError, "hold ownership"):
+                SocketRelay().status()
+            command.assert_called_once_with("status")
 
     def test_running_jobs_or_settling_payments_prevent_a_switch(self):
         with tempfile.TemporaryDirectory() as directory:
