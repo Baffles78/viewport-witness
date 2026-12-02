@@ -1,6 +1,7 @@
 """Measure release health without reading URLs, credentials, or visitor identifiers."""
 
 import argparse
+import datetime
 import json
 import math
 import os
@@ -75,7 +76,8 @@ def deployed_identity():
 
 def readiness():
     addr = "http://127.0.0.1:3402/ready"
-    with urllib.request.urlopen(addr, timeout=4) as response:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(addr, timeout=4) as response:
         return response.geturl() == addr and response.status == 200
 
 
@@ -86,6 +88,9 @@ def sample(expected_sha, activated_at):
     if identity[0] != expected_sha:
         raise RuntimeError("The requested release is not active.")
     now = time.time()
+    started = datetime.datetime.fromisoformat(identity[2].replace("Z", "+00:00"))
+    if started.tzinfo is None or not started.timestamp() <= activated_at <= now:
+        raise RuntimeError("The traffic window is outside the active container lifetime.")
     metrics = request_metrics(LOG, max(activated_at, now - 60), now)
     healthy = readiness()
     raw = docker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemPerc}}", "viewport-witness")
