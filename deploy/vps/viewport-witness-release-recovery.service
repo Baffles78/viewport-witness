@@ -7,6 +7,7 @@ ConditionPathExists=/var/lib/viewport-witness-release-control/switch.json
 Type=oneshot
 StateDirectory=viewport-witness-release-control
 StateDirectoryMode=0700
+ExecCondition=/usr/bin/python3 -B /opt/viewport-witness-release/release_controller.py recovery-needed
 ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/release_controller.py recover
 TimeoutStartSec=175
 NoNewPrivileges=yes

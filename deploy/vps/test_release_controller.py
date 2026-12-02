@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from release_controller import DockerBackend, IMAGE, SocketRelay, database_ready, route_connected, valid_backup
+from release_controller import (
+    DockerBackend, IMAGE, SocketRelay, database_ready, outcome_exit_code, recovery_needed, route_connected, valid_backup,
+)
 
 
 class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
@@ -17,6 +19,7 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
             relay = b"    proxy_pass http://127.0.0.1:3403;\n"
             proof = {"publicProbeVerified": True, "configSha256": hashlib.sha256(relay).hexdigest()}
             with patch("release_controller.SITE", site), patch("release_controller.trusted_json", return_value=proof):
+                self.assertFalse(route_connected())
                 site.write_bytes(direct)
                 self.assertFalse(route_connected())
                 site.write_bytes(relay)
@@ -26,11 +29,12 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
 
     def test_backup_must_be_recent_and_verified(self):
         now = datetime.datetime(2026, 12, 3, tzinfo=datetime.timezone.utc)
-        receipt = {"schema": "viewport-witness-backup/v1", "full_r2_readback": True,
+        receipt = {"schema": "viewport-witness-backup/v1", "online_sqlite_backup": True, "full_r2_readback": True,
                    "authenticated_decryption": True, "restored_integrity": "ok",
                    "completed_at": "2026-12-02T23:55:00Z"}
         self.assertTrue(valid_backup(receipt, now))
         self.assertFalse(valid_backup({**receipt, "full_r2_readback": False}, now))
+        self.assertFalse(valid_backup({**receipt, "online_sqlite_backup": False}, now))
         self.assertFalse(valid_backup(receipt, now + datetime.timedelta(hours=1)))
 
     def test_older_relay_cannot_own_a_release(self):
@@ -38,6 +42,28 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "hold ownership"):
                 SocketRelay().status()
             command.assert_called_once_with("status")
+
+    def test_switch_only_reports_success_if_the_candidate_is_serving(self):
+        self.assertEqual(outcome_exit_code("switch", {"state": "switched"}), 0)
+        self.assertEqual(outcome_exit_code("switch", {"state": "rolled-back"}), 1)
+        self.assertEqual(outcome_exit_code("switch", {"state": "active-work"}), 75)
+        self.assertEqual(outcome_exit_code("switch", {"state": "drain-timed-out"}), 75)
+        self.assertEqual(outcome_exit_code("preflight", {"ready": False}), 75)
+        self.assertEqual(outcome_exit_code("rollback", {"state": "rolled-back"}), 0)
+
+    def test_recovery_only_checks_persisted_unfinished_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal, marker = root / "switch.json", root / "held"
+            self.assertFalse(recovery_needed(journal, marker))
+            journal.write_text('{"state":"switching","owner":"fixture"}')
+            self.assertTrue(recovery_needed(journal, marker))
+            journal.write_text('{"state":"switched","owner":"fixture"}')
+            self.assertFalse(recovery_needed(journal, marker))
+            marker.write_text("operator")
+            self.assertFalse(recovery_needed(journal, marker))
+            marker.write_text("fixture")
+            self.assertTrue(recovery_needed(journal, marker))
 
     def test_running_jobs_or_settling_payments_prevent_a_switch(self):
         with tempfile.TemporaryDirectory() as directory:

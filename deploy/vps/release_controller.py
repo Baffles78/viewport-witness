@@ -20,6 +20,7 @@ from release_telemetry import SHA, readiness
 
 STATE = Path("/var/lib/viewport-witness-release-control")
 CONTROL = "/run/viewport-witness-release-router/control.sock"
+HOLD_MARKER = Path("/var/lib/viewport-witness-release-router/held")
 SITE = Path("/etc/nginx/sites-available/qa.honeygate.app")
 APP = Path("/opt/viewport-witness")
 BACKUP = Path("/var/lib/viewport-witness-backups/latest-success.json")
@@ -41,18 +42,22 @@ def run(*command, timeout=10):
     return output.stdout.strip()
 
 
+def relay_config(config):
+    return re.findall(rb"^\s*proxy_pass\s+(\S+);", config, re.M) == [b"http://127.0.0.1:3403"]
+
+
 def relay_on_disk():
     try:
-        return re.findall(rb"^\s*proxy_pass\s+(\S+);", SITE.read_bytes(), re.M) == [b"http://127.0.0.1:3403"]
+        return relay_config(SITE.read_bytes())
     except OSError:
         return False
 
 
 def route_connected():
-    config = SITE.read_bytes()
-    if not relay_on_disk():
-        return False
     try:
+        config = SITE.read_bytes()
+        if not relay_config(config):
+            return False
         proof = trusted_json(STATE / "route-proof.json")
         return proof.get("publicProbeVerified") is True and proof.get("configSha256") == hashlib.sha256(config).hexdigest()
     except (OSError, RuntimeError, ValueError):
@@ -82,7 +87,8 @@ def valid_backup(record, now):
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
     return (record.get("schema") == "viewport-witness-backup/v1" and 0 <= age <= 1800
-            and record.get("full_r2_readback") is True and record.get("authenticated_decryption") is True
+            and record.get("online_sqlite_backup") is True and record.get("full_r2_readback") is True
+            and record.get("authenticated_decryption") is True
             and record.get("restored_integrity") == "ok")
 
 
@@ -166,10 +172,10 @@ class DockerBackend:
         if not SHA.fullmatch(sha):
             raise ValueError("Use an exact release revision.")
         ref = "viewport-witness:release-" + sha
-        identity, actual_sha = run("docker", "image", "inspect", "--format", IMAGE_FORMAT, ref).split()
-        if actual_sha != sha or not IMAGE_ID.fullmatch(identity):
+        fields = run("docker", "image", "inspect", "--format", IMAGE_FORMAT, ref).split()
+        if len(fields) != 2 or fields[1] != sha or not IMAGE_ID.fullmatch(fields[0]):
             raise RuntimeError("The immutable release image could not be verified.")
-        return identity
+        return fields[0]
 
     async def replace(self, release):
         # Compose keeps the same volume, runtime settings, and loopback port.
@@ -247,17 +253,47 @@ async def operate(command, sha):
     return await switch.switch({"sha": sha, "image": plan["image"]}, ready_to_switch=verified_idle)
 
 
+def recovery_needed(journal, marker):
+    try:
+        saved = json.loads(journal.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except ValueError:
+        return True
+    if saved.get("state") not in {"switched", "rolled-back", "drain-timed-out", "active-work"}:
+        return True
+    try:
+        return marker.read_text(encoding="utf-8").strip() == saved.get("owner")
+    except FileNotFoundError:
+        return False
+
+
+def outcome_exit_code(command, result):
+    state = result.get("state")
+    if state in {"rollback-unverified", "recovery-unverified"}:
+        return 1
+    if command == "preflight" and not result.get("ready"):
+        return 75
+    if command == "switch" and state != "switched":
+        return 75 if state in {"active-work", "drain-timed-out"} else 1
+    if command == "rollback" and state != "rolled-back":
+        return 1
+    return 0
+
+
 def main():
     import fcntl
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["status", "preflight", "switch", "rollback", "recover"])
+    parser.add_argument("command", choices=["status", "preflight", "switch", "rollback", "recover", "recovery-needed"])
     parser.add_argument("--sha")
     options = parser.parse_args()
     if options.command in ("preflight", "switch", "rollback") and not SHA.fullmatch(options.sha or ""):
         parser.error("Supply the exact approved release with --sha.")
     if os.geteuid() != 0:
         parser.error("Run using the project's authorized operations account.")
+    if options.command == "recovery-needed":
+        return 0 if recovery_needed(STATE / "switch.json", HOLD_MARKER) else 1
     if options.command == "status":
         print(json.dumps(asyncio.run(operate(options.command, options.sha))))
         return
@@ -276,7 +312,7 @@ def main():
             return 0 if options.command == "recover" else 75
         result = asyncio.run(operate(options.command, options.sha))
         print(json.dumps(result))
-        return 1 if result.get("state") in {"rollback-unverified", "recovery-unverified"} else 0
+        return outcome_exit_code(options.command, result)
 
 
 if __name__ == "__main__":
