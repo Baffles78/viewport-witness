@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from release_slots import FENCED, LEGACY, WarmSlots
+from release_slots import FENCED, LEGACY, WarmSlots, error_fingerprint
 
 
 def container(letter, name, port, command, status):
@@ -81,6 +81,21 @@ class SlotTests(unittest.IsolatedAsyncioTestCase):
         self.old["State"].update(Status="exited", Running=False)
         self.assertIsNone(await self.backend.current())
         self.assertFalse(self.pending.exists())
+
+    async def test_docker_verified_failed_start_permits_restoring_the_previous_slot(self):
+        previous = await self.backend.current()
+        self.old["State"].update(Status="exited", Running=False)
+        state = self.new["State"]
+        self.pending.write_text(json.dumps({"port": 3404, "container": "b"*64, "action": "start",
+                                            "startedAt": state["StartedAt"],
+                                            "errorFingerprint": error_fingerprint(state)}), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "still unconfirmed"):
+            await self.backend.current()
+        state["Error"] = "Docker recorded a start failure."
+        self.assertIsNone(await self.backend.current())
+        self.assertFalse(self.pending.exists())
+        await self.backend.replace(previous)
+        self.assertEqual(await self.backend.current(), previous)
 
     async def test_rejects_different_data_volume_restart_policy_or_runtime_environment(self):
         original = copy.deepcopy(self.new)

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from release_router import ReleaseRouter
-from release_switch import ReleaseSwitch
+from release_switch import ReleaseSwitch, TrafficUnconfirmed
 
 
 class Backend:
@@ -132,6 +132,30 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.switch.recover())["state"], "active-work")
         self.assertFalse(self.router.status()["held"])
         self.assertEqual(self.backend.replacements, [])
+
+    async def test_lost_traffic_confirmation_does_not_start_an_unplanned_rollback(self):
+        self.router = ReleaseRouter(12345, self.path / "hold", alternate_port=12346)
+        journal = self.path / "release"
+        responses = []
+
+        def confirm(owner, release):
+            self.assertEqual(release, "candidate")
+            responses.append(self.router.status()["held"])
+            if self.router.status()["held"]:
+                self.router.resume_at(owner, 12346)
+                raise OSError("Response not delivered.")
+            self.assertEqual(self.router.status()["upstreamPort"], 12346)
+
+        controller = ReleaseSwitch(self.router, self.backend, journal, resume_release=confirm)
+        with self.assertRaises(TrafficUnconfirmed):
+            await controller.switch("candidate")
+        self.assertFalse(self.router.status()["held"])
+        self.assertEqual(self.backend.replacements, ["candidate"])
+        recovered = await controller.recover()
+        self.assertEqual(recovered["state"], "switched")
+        self.assertTrue(recovered["trafficConfirmed"])
+        self.assertEqual(self.backend.replacements, ["candidate"])
+        self.assertEqual(responses, [True, False])
 
     async def test_data_incompatibility_blocks_rollback_until_verified(self):
         previous = {"sha": "b"*40}

@@ -98,7 +98,7 @@ def database_ready(path=DATABASE):
         try:
             database.execute("BEGIN")
             active = database.execute(
-                "SELECT 1 FROM jobs WHERE status IN ('queued','running','retryable') "
+                "SELECT 1 FROM jobs WHERE status IN ('queued','running','retryable','payment_pending') "
                 "OR settlement_state IN ('settling','unknown') LIMIT 1"
             ).fetchone()
             schema = database.execute("SELECT type,name,sql FROM sqlite_master ORDER BY type,name").fetchall()
@@ -155,6 +155,10 @@ class SocketRelay:
     def resume_release(self, owner, release):
         port = release["port"]
         current = self.status()
+        if not current["held"]:
+            if current.get("upstreamPort") != port:
+                raise RuntimeError("The relay is already admitting traffic to a different slot.")
+            return
         if current.get("upstreamPort") == port:
             result = self.resume(owner)
         else:
@@ -303,6 +307,8 @@ def recovery_needed(journal, marker):
     except (OSError, ValueError):
         return True
     if not isinstance(saved, dict) or saved.get("state") not in ("switched", "rolled-back", "drain-timed-out", "active-work"):
+        return True
+    if saved.get("trafficConfirmed") is False:
         return True
     try:
         return marker.read_text(encoding="utf-8").strip() == saved.get("owner")

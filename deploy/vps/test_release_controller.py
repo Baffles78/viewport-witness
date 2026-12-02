@@ -98,6 +98,9 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(recovery_needed(journal, marker))
             journal.write_text('{"state":"switched","owner":"fixture"}')
             self.assertFalse(recovery_needed(journal, marker))
+            journal.write_text('{"state":"switched","owner":"fixture","trafficConfirmed":false}')
+            self.assertTrue(recovery_needed(journal, marker))
+            journal.write_text('{"state":"switched","owner":"fixture","trafficConfirmed":true}')
             marker.write_text("operator")
             self.assertFalse(recovery_needed(journal, marker))
             marker.write_text("fixture")
@@ -125,7 +128,8 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(clean[0])
                 self.assertEqual(len(clean[1]), 64)
                 for status, settlement in (("queued", None), ("running", None), ("retryable", None),
-                                           ("payment_pending", "settling"), ("payment_pending", "unknown")):
+                                           ("payment_pending", "settling"), ("payment_pending", "unknown"),
+                                           ("payment_pending", None)):
                     database.execute("INSERT INTO jobs VALUES (?,?)", (status, settlement))
                     database.commit()
                     self.assertEqual(database_ready(path), (False, clean[1]))

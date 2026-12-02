@@ -1,6 +1,7 @@
 """Move a shared database between two already prepared application containers."""
 
 import asyncio
+import hashlib
 import json
 import re
 
@@ -12,6 +13,10 @@ IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 CONTAINER_ID = re.compile(r"[a-f0-9]{64}")
 FENCED = ["sh", "./serve-exclusive.sh"]
 LEGACY = ["node", "dist/server.js"]
+
+
+def error_fingerprint(state):
+    return hashlib.sha256((state.get("Error") or "").encode()).hexdigest()
 
 
 class WarmSlots:
@@ -70,7 +75,10 @@ class WarmSlots:
             raise RuntimeError("The container in the pending release operation changed.")
         state = target["state"]
         if intent.get("action") == "start":
-            settled = state["StartedAt"] != intent.get("startedAt")
+            settled = state["StartedAt"] != intent.get("startedAt") or (
+                state["Status"] in ("created", "exited") and bool(state.get("Error"))
+                and error_fingerprint(state) != intent.get("errorFingerprint")
+            )
         elif intent.get("action") == "stop":
             settled = state["Status"] == "exited" and state["StartedAt"] == intent.get("startedAt")
         else:
@@ -115,7 +123,7 @@ class WarmSlots:
     async def transition(self, target, action, command):
         release = target["release"]
         intent = {"port": release["port"], "container": release["container"], "action": action,
-                  "startedAt": target["state"]["StartedAt"]}
+                  "startedAt": target["state"]["StartedAt"], "errorFingerprint": error_fingerprint(target["state"])}
         save_marker(self.pending, json.dumps(intent))
         try:
             await asyncio.to_thread(self.run, "docker", *command, release["container"], timeout=3)
