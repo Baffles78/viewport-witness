@@ -65,6 +65,17 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
             marker.write_text("fixture")
             self.assertTrue(recovery_needed(journal, marker))
 
+    def test_invalid_recovery_state_is_never_silently_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal, marker = root / "switch.json", root / "held"
+            for content in ("[]", "null", "{", '{"state":[]}'):
+                journal.write_text(content)
+                self.assertTrue(recovery_needed(journal, marker))
+            journal.write_text('{"state":"switched","owner":"fixture"}')
+            marker.mkdir()
+            self.assertTrue(recovery_needed(journal, marker))
+
     def test_running_jobs_or_settling_payments_prevent_a_switch(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "fixture.sqlite"

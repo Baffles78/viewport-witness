@@ -258,14 +258,16 @@ def recovery_needed(journal, marker):
         saved = json.loads(journal.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return False
-    except ValueError:
+    except (OSError, ValueError):
         return True
-    if saved.get("state") not in {"switched", "rolled-back", "drain-timed-out", "active-work"}:
+    if not isinstance(saved, dict) or saved.get("state") not in ("switched", "rolled-back", "drain-timed-out", "active-work"):
         return True
     try:
         return marker.read_text(encoding="utf-8").strip() == saved.get("owner")
     except FileNotFoundError:
         return False
+    except (OSError, ValueError):
+        return True
 
 
 def outcome_exit_code(command, result):
