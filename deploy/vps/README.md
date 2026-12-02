@@ -2,7 +2,9 @@
 
 Target: `qa.honeygate.app` on the existing HoneyGate VPS.
 
-The application binds only to `127.0.0.1:3402`. Nginx is the public entry point.
+Nginx is the public entry point. Managed production forwards traffic to the
+release relay on `127.0.0.1:3403`. The relay selects the active application
+slot on loopback port 3402 or 3404.
 The browser container has a fixed private subnet, and `viewport-witness-egress`
 blocks private, reserved, metadata, and same-VPS destinations independently of
 the application URL checks.
@@ -14,7 +16,10 @@ a stable anonymous customer label. Never reuse a wallet key or CDP credential fo
 value across releases; rotating it resets repeat-customer measurement for future jobs. Attribution
 is best-effort analytics and must never block a job after a verified payment.
 
-Installation order:
+## First install on a new host
+
+Use this order for a new instance. For the running production service, use
+the managed release process below.
 
 1. Install Docker Engine and the Compose plugin from the Ubuntu repository.
    Install `docker-daemon.json` as `/etc/docker/daemon.json` so Docker IPv6 is
@@ -32,12 +37,43 @@ Installation order:
 Mainnet remains a separate release. It requires an exact-source review, changing
 both `PAYMENT_MODE` and `ENABLE_MAINNET_PAYMENTS`, and a real $0.08 smoke payment.
 
-## Rollback
+## Managed production releases
 
-Before an update, tag the running image with a dated backup tag. To roll back,
-stop the service, restore the previous reviewed commit and image tag, then start
-the service and repeat the origin/public smoke checks. Named data volumes are not
-removed by `docker compose down`.
+`viewport-witness-live-release.timer` processes the protected queue under
+`/var/lib/viewport-witness-release-control`. Use
+`python3 -B /opt/viewport-witness-release/release_controller.py status` on the
+host to see the selected slot and its exact running revision. Both slots use
+the same SQLite volume. The relay drains traffic and the outgoing container
+exits before the controller starts the incoming container.
+
+1. Verify CI and obtain independent Peer Review for the exact source. Build
+   that revision as `viewport-witness:release-<sha>` and retain the verified
+   image used by the serving revision as the rollback target.
+2. Prepare the reviewed candidate in the inactive slot, with Docker restart
+   disabled and the same environment, volume and isolation settings as the
+   active slot. Leave it stopped. Keep the previous slot until any active
+   watch has finished.
+3. Use the existing backup service and confirm a fresh encrypted readback
+   with SQLite integrity verified. Record the exact source revisions, image
+   and container IDs, review receipt, SQLite schema hash and backup receipt
+   hash in `approved/<sha>.json`. Keep these records under the root-managed
+   release directory.
+4. Check `release_controller.py preflight --sha <sha>`. Write `queue.json`
+   atomically with the approved `sha` at the root of the release directory.
+   The timer performs the cutover and records the state in `queue-result.json`.
+   The release is complete when that receipt says `deployed` and the live
+   status confirms the same revision.
+
+The timer verifies the public API and five unsigned payment challenges, then
+checks live requests and resources for 15 minutes. It requests rollback when
+those checks fail. It waits while active work or unsettled payments make it
+unsafe to move the SQLite writer. After rollback it verifies the restored
+release and records the failed revision under `rejected/`.
+
+Keep the supervised boot drop-in installed. On the managed host, restarting by
+running Compose can replace a pinned slot or take down the serving container.
+
+## Retiring an unmanaged instance
 
 To remove only this service's firewall hooks, stop `viewport-witness`, disable
 the egress unit, remove
