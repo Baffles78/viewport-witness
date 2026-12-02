@@ -1,0 +1,16 @@
+[Unit]
+Description=Process a verified ViewportWitness production release
+After=docker.service viewport-witness-release-router.service viewport-witness.service
+ConditionPathExists=/var/lib/viewport-witness-release-control/baseline.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/live_release.py tick
+TimeoutStartSec=120
+StateDirectory=viewport-witness-release-control
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
