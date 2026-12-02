@@ -12,7 +12,7 @@ from rehearse_release import docker, unused_port
 from release_router import ReleaseRouter
 
 
-LEASE = "/data/.rehearsal-writer.lock"
+LEASE = "/data/vw.db.service.lock"
 PID = "/tmp/rehearsal-app.pid"
 LOCK = ("flock", "-n", "-E", "75", "-F", LEASE)
 SEED = """
@@ -56,12 +56,12 @@ def feedback_request(label):
     return headers + body
 
 
-async def exchange(port, payload):
+async def exchange(port, payload, status=200):
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
     try:
         writer.write(payload)
         await writer.drain()
-        return await response(reader)
+        return await response(reader, status)
     finally:
         writer.close()
         await writer.wait_closed()
@@ -97,11 +97,15 @@ class Slot:
         # The helper itself takes the lease only for the instant it probes it.
         return await self.exec("sh", "-c", 'flock -n -E 75 -F "$1" true; echo "$?"', "lease", LEASE)
 
+    async def refusal_code(self):
+        return await self.exec("sh", "-c", "sh ./serve-exclusive.sh 2>/tmp/rehearsal-refusal.log; echo $?")
+
     async def start(self, marker):
+        if await self.lease() != "0":
+            raise RuntimeError("The previous application still owns the shared database.")
+        await self.exec(*LOCK, "node", "--input-type=module", "-e", SEED, marker)
         launcher = f'echo "$$" > {PID}; exec "$@" >>/tmp/rehearsal-app.log 2>&1'
-        application = 'node --input-type=module -e "$1" "$2"; exec node dist/server.js'
-        await docker("exec", "-d", self.name, "sh", "-ec", launcher, "launcher",
-                     *LOCK, "sh", "-ec", application, "application", SEED, marker)
+        await docker("exec", "-d", self.name, "sh", "-ec", launcher, "launcher", "sh", "./serve-exclusive.sh")
 
         async def ready():
             try:
@@ -118,8 +122,8 @@ class Slot:
             recent = await self.exec("tail", "-n", "12", "/tmp/rehearsal-app.log")
             raise RuntimeError(f"The fenced app could not serve its new database row.\n{recent}") from error
 
-    async def stop(self):
-        await self.exec("sh", "-ec", f'kill -TERM "$(cat {PID})"')
+    async def stop(self, signal="TERM"):
+        await self.exec("sh", "-ec", f'kill -"$1" "$(cat {PID})"', "stop", signal)
         async with asyncio.timeout(4):
             await until(self.released)
 
@@ -127,10 +131,11 @@ class Slot:
         return await self.lease() == "0"
 
 
-async def turn(relay, port, outgoing, incoming, marker, label):
+async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=None):
     # Hold after admitting a write. Finish it before the outgoing database owner exits.
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
     submission = feedback_request(label)
+    queued = feedback_request(label + " queued")
     try:
         writer.write(submission[:-1])
         await writer.drain()
@@ -139,29 +144,46 @@ async def turn(relay, port, outgoing, incoming, marker, label):
             started = asyncio.get_running_loop().time()
             relay.hold()
             async with asyncio.TaskGroup() as tasks:
-                for _ in range(25):
-                    tasks.create_task(verify_request(port, "previous-marker"))
-                await until(lambda: asyncio.sleep(0, result=relay.pending == 25))
+                waiting = [tasks.create_task(verify_request(port, "previous-marker")) for _ in range(24)]
+                queued_write = tasks.create_task(exchange(port, queued, status=201))
+                waiting.append(queued_write)
+                await until(lambda: asyncio.sleep(0, result=relay.pending == len(waiting)))
                 writer.write(submission[-1:])
                 await writer.drain()
-                assert (await response(reader, 201))["status"] == "accepted"
+                accepted = (await response(reader, 201))["status"] == "accepted"
+                assert accepted
                 writer.close()
                 await writer.wait_closed()
                 await until(lambda: asyncio.sleep(0, result=relay.active == 0))
                 await outgoing.stop()
                 await incoming.start(marker)
-                assert await outgoing.lease() == "75", "The old slot could reacquire the active writer lease."
-                relay.upstream_port = incoming.port
+                blocked = await outgoing.lease() == "75"
+                assert blocked, "The active app did not fence the stopped slot."
+                target = incoming
+                if recovery_marker:
+                    # Simulate a rejected candidate that terminates abruptly before admitting traffic.
+                    await incoming.stop("KILL")
+                    await outgoing.start(recovery_marker)
+                    assert await incoming.lease() == "75"
+                    target, marker = outgoing, recovery_marker
+                relay.upstream_port = target.port
                 relay.resume()
             await verify_request(port, marker)
-            assert (await exchange(port, submission))["status"] == "duplicate"
-            return round(asyncio.get_running_loop().time() - started, 3)
+            saved_queued = queued_write.result()["status"] == "accepted"
+            assert saved_queued
+            replays = [(await exchange(port, payload))["status"] for payload in (submission, queued)]
+            assert replays == ["duplicate", "duplicate"]
+            return {"seconds": round(asyncio.get_running_loop().time() - started, 3),
+                    "held": sum(task.done() for task in waiting), "writes": accepted + saved_queued,
+                    "duplicates": replays.count("duplicate"), "fenced": blocked}
     finally:
         writer.close()
         await writer.wait_closed()
 
 
 async def rehearse(previous_image, candidate_image):
+    if not __debug__:
+        raise RuntimeError("Run this rehearsal with Python assertions enabled.")
     if previous_image == candidate_image:
         raise ValueError("Supply two distinct application images.")
     prefix = "peer-vw-db-" + uuid4().hex[:10]
@@ -174,7 +196,8 @@ async def rehearse(previous_image, candidate_image):
             await old.provision(network, volume)
             await new.provision(network, volume)
             await old.start("previous-marker")
-            assert await new.lease() == "75", "The candidate obtained the lease while the old app was serving."
+            refused = await new.refusal_code() == "75"
+            assert refused, "The candidate startup did not respect the existing database owner."
             with tempfile.TemporaryDirectory(prefix=prefix) as folder:
                 relay = ReleaseRouter(old.port, Path(folder) / "held", max_pending=256)
                 server = await asyncio.start_server(relay.handle_client, "127.0.0.1", 0)
@@ -184,21 +207,26 @@ async def rehearse(previous_image, candidate_image):
                     promoted = await turn(relay, port, old, new, "candidate-marker", "Promotion handoff fixture")
                     rolled_back = await turn(relay, port, new, old, "rollback-marker", "Rollback handoff fixture")
                     await verify_request(port, "candidate-marker")
+                    rejected = await turn(relay, port, old, new, "rejected-marker", "Rejected handoff fixture",
+                                          recovery_marker="recovered-marker")
             await old.stop()
             proof = json.loads(await old.exec(*LOCK, "node", "--input-type=module", "-e", INTEGRITY))
-            expected = ["candidate-marker", "previous-marker", "rollback-marker"]
+            expected = ["candidate-marker", "previous-marker", "recovered-marker", "rejected-marker", "rollback-marker"]
             assert proof["check"] == "ok"
             assert [(row["id"], row["status"], row["idempotency_key"]) for row in proof["rows"]] == [
                 (marker, "failed", marker) for marker in expected
             ]
-            assert proof["feedback"] == [
-                {"mode": "test", "label": "Promotion handoff fixture"},
-                {"mode": "test", "label": "Rollback handoff fixture"},
-            ]
-            return {"cutoverSeconds": promoted, "rollbackSeconds": rolled_back, "heldRequests": 50,
-                    "acceptedWritesDrained": 2, "duplicateWritesPrevented": 2,
+            labels = ["Promotion handoff fixture", "Rejected handoff fixture", "Rollback handoff fixture"]
+            assert proof["feedback"] == [{"mode": "test", "label": label + suffix}
+                                         for label in labels for suffix in ("", " queued")]
+            turns = (promoted, rolled_back, rejected)
+            return {"cutoverSeconds": promoted["seconds"], "rollbackSeconds": rolled_back["seconds"],
+                    "rejectedCandidateRecoverySeconds": rejected["seconds"],
+                    "heldRequests": sum(turn["held"] for turn in turns),
+                    "acceptedWrites": sum(turn["writes"] for turn in turns),
+                    "duplicateWritesPrevented": sum(turn["duplicates"] for turn in turns),
                     "verifiedRows": len(expected)+len(proof["feedback"]), "integrity": proof["check"],
-                    "fencedWriter": True, "database": "one disposable volume"}
+                    "fencedWriter": refused and all(turn["fenced"] for turn in turns), "database": "one disposable volume"}
         finally:
             for slot in (new, old):
                 with contextlib.suppress(RuntimeError):
