@@ -74,7 +74,7 @@ def deployed_identity():
 
 
 def readiness():
-    addr = "https://qa.honeygate.app/ready"
+    addr = "http://127.0.0.1:3402/ready"
     with urllib.request.urlopen(addr, timeout=4) as response:
         return response.geturl() == addr and response.status == 200
 
