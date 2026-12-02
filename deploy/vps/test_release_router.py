@@ -3,6 +3,7 @@ import contextlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from release_router import ReleaseRouter
 
@@ -88,6 +89,66 @@ class ReleaseRouterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             restarted.resume()
         self.assertTrue(restarted.resume(owner)["holder"] is None)
+
+    async def test_slot_change_requires_an_owned_hold_and_drained_connections(self):
+        alternate = self.port + 1 if self.port < 65535 else self.port - 1
+        relay = ReleaseRouter(self.port, self.hold_file, alternate_port=alternate)
+        owner = "a" * 32
+        with self.assertRaises(PermissionError):
+            relay.resume_at(owner, alternate)
+        relay.hold(owner)
+        with self.assertRaises(PermissionError):
+            relay.resume_at("b" * 32, alternate)
+        with self.assertRaises(ValueError):
+            relay.resume_at(owner, 0)
+        relay.active = 1
+        with self.assertRaisesRegex(RuntimeError, "outgoing connections"):
+            relay.resume_at(owner, alternate)
+        self.assertTrue(relay.status()["held"])
+        self.assertEqual(relay.status()["upstreamPort"], self.port)
+        self.assertFalse(relay.selection_file.exists())
+
+    async def test_restart_between_selecting_a_slot_and_releasing_traffic(self):
+        alternate = self.port + 1 if self.port < 65535 else self.port - 1
+        relay = ReleaseRouter(self.port, self.hold_file, alternate_port=alternate)
+        owner = "a" * 32
+        relay.hold(owner)
+        with patch.object(relay, "resume", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            relay.resume_at(owner, alternate)
+        restarted = ReleaseRouter(self.port, self.hold_file, alternate_port=alternate)
+        self.assertTrue(restarted.status()["held"])
+        self.assertEqual(restarted.status()["upstreamPort"], alternate)
+        self.assertFalse(restarted.resume_at(owner, self.port)["held"])
+        self.assertEqual(ReleaseRouter(self.port, self.hold_file, alternate_port=alternate).upstream_port, self.port)
+
+    async def test_selected_slot_serves_requests_after_restart(self):
+        async def reply(reader, writer):
+            try:
+                if await reader.readline():
+                    writer.write(b"alternate\n")
+                    await writer.drain()
+            finally:
+                writer.close()
+
+        other = await asyncio.start_server(reply, "127.0.0.1", 0)
+        self.addAsyncCleanup(self.close_listener, other)
+        alternate = other.sockets[0].getsockname()[1]
+        relay = ReleaseRouter(self.port, self.hold_file, alternate_port=alternate)
+        owner = "a" * 32
+        relay.hold(owner)
+        relay.resume_at(owner, alternate)
+        with self.assertRaisesRegex(RuntimeError, "not configured"):
+            ReleaseRouter(self.port, self.hold_file)
+        restarted = ReleaseRouter(self.port, self.hold_file, alternate_port=alternate)
+        inlet = await asyncio.start_server(restarted.handle_client, "127.0.0.1", 0)
+        self.addAsyncCleanup(self.close_listener, inlet)
+        reader, writer = await asyncio.open_connection("127.0.0.1", inlet.sockets[0].getsockname()[1])
+        self.addAsyncCleanup(self.close_writer, writer)
+        writer.write(b"one request\n")
+        await writer.drain()
+        writer.write_eof()
+        self.assertEqual(await asyncio.wait_for(reader.readline(), 1), b"alternate\n")
+        self.assertEqual(self.requests, [])
 
     async def test_larger_hold_carries_eighty_unique_requests_through_once(self):
         self.router.max_pending = 256
