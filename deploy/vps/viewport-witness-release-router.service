@@ -1,0 +1,23 @@
+[Unit]
+Description=ViewportWitness release traffic relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=viewport-witness-release-router
+StateDirectoryMode=0700
+RuntimeDirectory=viewport-witness-release-router
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/release_router.py --port 3403 --upstream-port 3402 --control /run/viewport-witness-release-router/control.sock --hold-file /var/lib/viewport-witness-release-router/held
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
