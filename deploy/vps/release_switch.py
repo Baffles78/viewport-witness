@@ -9,15 +9,17 @@ from release_router import sync_directory
 
 
 class ReleaseSwitch:
-    def __init__(self, router, backend, journal, drain_seconds=5):
+    def __init__(self, router, backend, journal, drain_seconds=5, restore_configuration=None, can_restore=None):
         self.router = router
         self.backend = backend
         self.journal = Path(journal)
         self.drain_seconds = drain_seconds
+        self.restore_configuration = restore_configuration
+        self.can_restore = can_restore
         self.lock = asyncio.Lock()
 
-    def record(self, previous, candidate, state):
-        result = {"previous": previous, "candidate": candidate, "state": state}
+    def record(self, previous, candidate, state, owner):
+        result = {"previous": previous, "candidate": candidate, "state": state, "owner": owner}
         temporary = self.journal.with_name(self.journal.name + "." + uuid4().hex)
         with temporary.open("x", encoding="utf-8") as stream:
             json.dump(result, stream)
@@ -27,11 +29,11 @@ class ReleaseSwitch:
         sync_directory(self.journal.parent)
         return result
 
-    async def finish(self, previous, candidate, state, expected):
+    async def finish(self, previous, candidate, state, expected, owner):
         if await self.backend.current() != expected or not await self.backend.healthy(expected):
             raise RuntimeError("The expected release is not serving.")
-        result = self.record(previous, candidate, state)
-        self.router.resume()
+        result = self.record(previous, candidate, state, owner)
+        self.router.resume(owner)
         return result
 
     async def drain(self):
@@ -39,56 +41,91 @@ class ReleaseSwitch:
             while self.router.status()["active"]:
                 await asyncio.sleep(0.05)
 
-    async def restore(self, previous, candidate):
+    async def restore(self, previous, candidate, owner, allow_replace=True):
         try:
-            if await self.backend.current() != previous:
+            if self.can_restore or await self.backend.current() != previous:
                 await self.drain()
+            if self.can_restore and not await self.can_restore(previous, candidate):
+                return self.record(previous, candidate, "rollback-unverified", owner)
+            if await self.backend.current() != previous:
+                if not allow_replace:
+                    return self.record(previous, candidate, "rollback-unverified", owner)
                 await self.backend.replace(previous)
-            return await self.finish(previous, candidate, "rolled-back", previous)
+            elif self.restore_configuration:
+                await self.restore_configuration(previous)
+            return await self.finish(previous, candidate, "rolled-back", previous, owner)
         except (OSError, RuntimeError, TimeoutError):
-            self.router.hold()
-            return self.record(previous, candidate, "rollback-unverified")
+            self.router.hold(owner)
+            return self.record(previous, candidate, "rollback-unverified", owner)
 
-    async def switch(self, candidate):
+    async def switch(self, candidate, ready_to_switch=None):
         async with self.lock:
             if self.journal.exists():
                 saved = json.loads(self.journal.read_text(encoding="utf-8"))
-                if saved["state"] in {"holding", "switching", "rollback-unverified"}:
+                if saved["state"] in {"holding", "switching", "rolling-back", "rollback-unverified"}:
                     raise RuntimeError("Recover the interrupted release before starting another.")
             if self.router.status()["held"]:
                 raise RuntimeError("The release relay is already held.")
             previous = await self.backend.current()
             if not previous or previous == candidate or not await self.backend.healthy(previous):
                 raise RuntimeError("An exact, healthy previous release is required.")
-            self.record(previous, candidate, "holding")
-            self.router.hold()
+            owner = uuid4().hex
+            self.record(previous, candidate, "holding", owner)
+            self.router.hold(owner)
             try:
                 await self.drain()
             except TimeoutError:
                 try:
-                    return await self.finish(previous, candidate, "drain-timed-out", previous)
+                    return await self.finish(previous, candidate, "drain-timed-out", previous, owner)
                 except (OSError, RuntimeError, TimeoutError):
-                    return await self.restore(previous, candidate)
-            self.record(previous, candidate, "switching")
+                    return await self.restore(previous, candidate, owner)
+            if ready_to_switch:
+                try:
+                    ready = await ready_to_switch()
+                except (OSError, RuntimeError, TimeoutError):
+                    ready = False
+                if not ready:
+                    return await self.finish(previous, candidate, "active-work", previous, owner)
+            self.record(previous, candidate, "switching", owner)
             try:
                 await self.backend.replace(candidate)
-                return await self.finish(previous, candidate, "switched", candidate)
+                return await self.finish(previous, candidate, "switched", candidate, owner)
             except (OSError, RuntimeError, TimeoutError):
-                return await self.restore(previous, candidate)
+                return await self.restore(previous, candidate, owner)
 
-    async def recover(self):
+    async def rollback(self, candidate_sha):
+        async with self.lock:
+            saved = json.loads(self.journal.read_text(encoding="utf-8"))
+            previous, candidate, state, owner = (saved[key] for key in ("previous", "candidate", "state", "owner"))
+            if candidate.get("sha") != candidate_sha:
+                raise RuntimeError("The requested revision is not the last candidate.")
+            if state == "rolled-back" and await self.backend.healthy(previous):
+                return saved
+            if state != "switched" or await self.backend.current() != candidate or self.router.status()["held"]:
+                raise RuntimeError("The target is not the current release from this controller.")
+            self.record(previous, candidate, "rolling-back", owner)
+            self.router.hold(owner)
+            return await self.restore(previous, candidate, owner)
+
+    async def recover(self, allow_replace=True):
         async with self.lock:
             if not self.journal.exists():
                 return {"state": "held" if self.router.status()["held"] else "idle"}
             saved = json.loads(self.journal.read_text(encoding="utf-8"))
             previous, candidate, state = saved["previous"], saved["candidate"], saved["state"]
-            if state in {"switched", "rolled-back", "drain-timed-out"}:
-                if self.router.status()["held"]:
+            owner = saved.get("owner")
+            holder = self.router.status()["holder"]
+            if not owner or (holder is not None and holder != owner):
+                return {"state": "held" if holder else "recovery-unverified"}
+            if state in {"switched", "rolled-back", "drain-timed-out", "active-work"}:
+                if holder:
                     expected = candidate if state == "switched" else previous
                     try:
-                        return await self.finish(previous, candidate, state, expected)
+                        return await self.finish(previous, candidate, state, expected, owner)
                     except (OSError, RuntimeError, TimeoutError):
-                        return await self.restore(previous, candidate)
+                        return await self.restore(previous, candidate, owner, allow_replace)
                 return saved
-            self.router.hold()
-            return await self.restore(previous, candidate)
+            if not allow_replace and await self.backend.current() != previous:
+                return {"state": "recovery-unverified"}
+            self.router.hold(owner)
+            return await self.restore(previous, candidate, owner, allow_replace)

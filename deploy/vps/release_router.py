@@ -5,8 +5,10 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 from pathlib import Path
+from uuid import uuid4
 
 
 async def copy_stream(reader, writer):
@@ -33,24 +35,47 @@ class ReleaseRouter:
         self.max_pending = max_pending
         self.wait_seconds = wait_seconds
         self.ready = asyncio.Event()
-        if not hold_file.exists():
+        self.holder = self.saved_holder()
+        if self.holder is None:
             self.ready.set()
         self.active = 0
         self.pending = 0
 
     def status(self):
-        return {"held": not self.ready.is_set(), "active": self.active, "pending": self.pending}
+        return {"held": not self.ready.is_set(), "active": self.active, "pending": self.pending, "holder": self.holder}
 
-    def hold(self):
-        with self.hold_file.open("a", encoding="utf-8") as marker:
-            os.fsync(marker.fileno())
-        sync_directory(self.hold_file.parent)
+    def saved_holder(self):
+        try:
+            return self.hold_file.read_text(encoding="utf-8").strip() or "operator"
+        except FileNotFoundError:
+            return None
+
+    def hold(self, owner="operator"):
+        if not re.fullmatch(r"(?:operator|[a-f0-9]{32})", owner):
+            raise ValueError("Invalid release hold owner.")
+        if self.holder is not None and self.holder != owner:
+            raise PermissionError("A different hold owns the relay.")
+        if self.holder is None:
+            temporary = self.hold_file.with_name(self.hold_file.name + "." + uuid4().hex)
+            try:
+                with temporary.open("x", encoding="utf-8") as marker:
+                    marker.write(owner + "\n")
+                    marker.flush()
+                    os.fsync(marker.fileno())
+                temporary.replace(self.hold_file)
+                sync_directory(self.hold_file.parent)
+            finally:
+                temporary.unlink(missing_ok=True)
+        self.holder = owner
         self.ready.clear()
         return self.status()
 
-    def resume(self):
+    def resume(self, owner="operator"):
+        if self.holder is not None and self.holder != owner:
+            raise PermissionError("A different hold owns the relay.")
         self.hold_file.unlink(missing_ok=True)
         sync_directory(self.hold_file.parent)
+        self.holder = None
         self.ready.set()
         return self.status()
 
@@ -98,10 +123,17 @@ class ReleaseRouter:
 
     async def handle_control(self, reader, writer):
         try:
-            request = (await asyncio.wait_for(reader.readline(), 2)).strip()
-            operations = {b"status": self.status, b"hold": self.hold, b"resume": self.resume}
-            action = operations.get(request)
-            result = action() if action else {"error": "Use status, hold or resume."}
+            request = (await asyncio.wait_for(reader.readline(), 2)).decode("ascii").split()
+            if request == ["status"]:
+                result = self.status()
+            elif len(request) in (1, 2) and request[0] in ("hold", "resume"):
+                action = self.hold if request[0] == "hold" else self.resume
+                try:
+                    result = action(*request[1:])
+                except (PermissionError, ValueError) as error:
+                    result = {"error": str(error)}
+            else:
+                result = {"error": "Use status, hold or resume."}
             writer.write(json.dumps(result).encode() + b"\n")
             await writer.drain()
         except (OSError, TimeoutError, ValueError):
