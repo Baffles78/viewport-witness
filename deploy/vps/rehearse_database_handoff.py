@@ -14,6 +14,7 @@ from release_router import ReleaseRouter
 
 LEASE = "/data/vw.db.service.lock"
 PID = "/tmp/rehearsal-app.pid"
+READ_PID = 'pid=$(cat -- "$1"); case "$pid" in ""|*[!0-9]*|0|1) exit 2;; esac; '
 LOCK = ("flock", "-n", "-E", "75", "-F", LEASE)
 FENCED_START = ["sh", "./serve-exclusive.sh"]
 LEGACY_START = ["node", "dist/server.js"]
@@ -126,13 +127,14 @@ class Slot:
             raise RuntimeError(f"The fenced app could not serve its new database row.\n{recent}") from error
 
     async def stop(self, signal="TERM"):
-        await self.exec("sh", "-ec", f'kill -"$1" "$(cat {PID})"', "stop", signal)
+        await self.exec("sh", "-ec", READ_PID + 'kill -"$2" "$pid"', "stop", PID, signal)
         async with asyncio.timeout(4):
             await until(self.exited)
             await until(self.released)
 
     async def exited(self):
-        observed = await self.exec("sh", "-c", f'if kill -0 "$(cat {PID})" 2>/dev/null; then echo alive; else echo exited; fi')
+        observed = await self.exec("sh", "-ec", READ_PID + 'if kill -0 "$pid" 2>/dev/null; then echo alive; else echo exited; fi',
+                                   "observe", PID)
         return observed == "exited"
 
     async def released(self):
@@ -165,6 +167,8 @@ async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=N
                 await writer.wait_closed()
                 await until(lambda: asyncio.sleep(0, result=relay.active == 0))
                 await outgoing.stop()
+                prior_exited = await outgoing.exited()
+                assert prior_exited, "Database ownership cannot move before the previous app has exited."
                 await incoming.start(marker)
                 blocked = await outgoing.lease() == "75"
                 assert blocked, "The active app did not fence the stopped slot."
@@ -185,7 +189,7 @@ async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=N
             assert replays == ["duplicate", "duplicate"]
             return {"seconds": round(asyncio.get_running_loop().time() - started, 3),
                     "held": held_count, "writes": accepted + saved_queued,
-                    "duplicates": replays.count("duplicate"), "fenced": blocked}
+                    "duplicates": replays.count("duplicate"), "fenced": blocked, "priorExited": prior_exited}
     finally:
         writer.close()
         await writer.wait_closed()
@@ -194,13 +198,17 @@ async def turn(relay, port, outgoing, incoming, marker, label, recovery_marker=N
 async def rehearse(previous_image, candidate_image, legacy_first=False):
     if not __debug__:
         raise RuntimeError("Run this rehearsal with Python assertions enabled.")
-    if previous_image == candidate_image:
-        raise ValueError("Supply two distinct application images.")
     previous_command = LEGACY_START if legacy_first else FENCED_START
-    for image, command in ((previous_image, previous_command), (candidate_image, FENCED_START)):
-        actual = await docker("image", "inspect", "--format", "{{json .Config.Cmd}}", image)
+    images = []
+    for reference, command in ((previous_image, previous_command), (candidate_image, FENCED_START)):
+        data = await docker("image", "inspect", "--format", "{{.Id}} {{json .Config.Cmd}}", reference)
+        identifier, _, actual = data.partition(" ")
         if json.loads(actual) != command:
             raise ValueError("The rehearsal image does not match its expected startup command.")
+        images.append(identifier)
+    if len(set(images)) != 2:
+        raise ValueError("Supply two distinct application image IDs.")
+    previous_image, candidate_image = images
     prefix = "peer-vw-db-" + uuid4().hex[:10]
     network, volume = prefix + "-net", prefix + "-db"
     old = Slot(prefix + "-old", previous_image, previous_command)
@@ -228,10 +236,12 @@ async def rehearse(previous_image, candidate_image, legacy_first=False):
                         await new.stop()
                         proof = json.loads(await new.exec(*LOCK, "node", "--input-type=module", "-e", INTEGRITY))
                         assert proof["check"] == "ok" and len(proof["rows"]) == 2 and len(proof["feedback"]) == 2
-                        return {"legacyOwnerExitedBeforeFencedStartup": True, "cutoverSeconds": promoted["seconds"],
+                        return {"legacyOwnerExitedBeforeFencedStartup": promoted["priorExited"],
+                                "cutoverSeconds": promoted["seconds"], "images": images,
                                 "heldRequests": promoted["held"], "acceptedWrites": promoted["writes"],
                                 "duplicateWritesPrevented": promoted["duplicates"], "integrity": proof["check"],
-                                "fencedWriter": promoted["fenced"]}
+                                "verifiedRows": len(proof["rows"])+len(proof["feedback"]),
+                                "incomingWriterFenced": promoted["fenced"], "database": "one disposable volume"}
                     rolled_back = await turn(relay, port, new, old, "rollback-marker", "Rollback handoff fixture")
                     await verify_request(port, "candidate-marker")
                     rejected = await turn(relay, port, old, new, "rejected-marker", "Rejected handoff fixture",
@@ -247,7 +257,7 @@ async def rehearse(previous_image, candidate_image, legacy_first=False):
             assert proof["feedback"] == [{"mode": "test", "label": label + suffix}
                                          for label in labels for suffix in ("", " queued")]
             turns = (promoted, rolled_back, rejected)
-            return {"cutoverSeconds": promoted["seconds"], "rollbackSeconds": rolled_back["seconds"],
+            return {"cutoverSeconds": promoted["seconds"], "rollbackSeconds": rolled_back["seconds"], "images": images,
                     "rejectedCandidateRecoverySeconds": rejected["seconds"],
                     "heldRequests": sum(turn["held"] for turn in turns),
                     "acceptedWrites": sum(turn["writes"] for turn in turns),
