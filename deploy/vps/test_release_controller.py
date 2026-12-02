@@ -1,0 +1,68 @@
+import datetime
+import hashlib
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from release_controller import DockerBackend, IMAGE, no_active_work, route_connected, valid_backup
+
+
+class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
+    def test_route_must_match_a_verified_public_connection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory) / "site"
+            direct = b"    proxy_pass http://127.0.0.1:3402;\n"
+            relay = b"    proxy_pass http://127.0.0.1:3403;\n"
+            proof = {"publicProbeVerified": True, "configSha256": hashlib.sha256(relay).hexdigest()}
+            with patch("release_controller.SITE", site), patch("release_controller.trusted_json", return_value=proof):
+                site.write_bytes(direct)
+                self.assertFalse(route_connected())
+                site.write_bytes(relay)
+                self.assertTrue(route_connected())
+                site.write_bytes(relay + b"# Changed without verifying the route\n")
+                self.assertFalse(route_connected())
+
+    def test_backup_must_be_recent_and_verified(self):
+        now = datetime.datetime(2026, 12, 3, tzinfo=datetime.timezone.utc)
+        receipt = {"schema": "viewport-witness-backup/v1", "full_r2_readback": True,
+                   "authenticated_decryption": True, "restored_integrity": "ok",
+                   "completed_at": "2026-12-02T23:55:00Z"}
+        self.assertTrue(valid_backup(receipt, now))
+        self.assertFalse(valid_backup({**receipt, "full_r2_readback": False}, now))
+        self.assertFalse(valid_backup(receipt, now + datetime.timedelta(hours=1)))
+
+    def test_running_jobs_or_settling_payments_prevent_a_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.sqlite"
+            self.assertFalse(no_active_work(path))
+            database = sqlite3.connect(path)
+            try:
+                database.execute("CREATE TABLE jobs (status TEXT, settlement_state TEXT)")
+                self.assertTrue(no_active_work(path))
+                for status, settlement in (("running", None), ("payment_pending", "settling")):
+                    database.execute("INSERT INTO jobs VALUES (?,?)", (status, settlement))
+                    database.commit()
+                    self.assertFalse(no_active_work(path))
+                    database.execute("DELETE FROM jobs")
+                    database.commit()
+            finally:
+                database.close()
+
+    async def test_rollback_tag_uses_only_the_locked_artifact(self):
+        expected = "sha256:" + "a" * 64
+        source = "b" * 40
+        release = {"sha": source, "image": expected}
+        backend = DockerBackend()
+        with patch("release_controller.run", side_effect=[expected + " " + source, ""]) as operation:
+            await backend.pin_selected(release)
+            self.assertEqual(operation.call_args.args, ("docker", "tag", expected, IMAGE))
+        with patch("release_controller.run", return_value="sha256:" + "c" * 64 + " " + source) as operation:
+            with self.assertRaisesRegex(RuntimeError, "pinned release artifact"):
+                await backend.pin_selected(release)
+            self.assertEqual(operation.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

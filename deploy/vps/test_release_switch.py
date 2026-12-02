@@ -46,9 +46,18 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.replacements, [])
         self.assertFalse(self.router.status()["held"])
 
+    async def test_active_work_check_runs_only_after_holding_traffic(self):
+        async def busy():
+            self.assertTrue(self.router.status()["held"])
+            return False
+
+        self.assertEqual((await self.switch.switch("candidate", ready_to_switch=busy))["state"], "active-work")
+        self.assertEqual(self.backend.replacements, [])
+        self.assertFalse(self.router.status()["held"])
+
     async def test_restart_recovers_interrupted_switch(self):
-        self.switch.record("previous", "candidate", "switching")
-        self.router.hold()
+        self.switch.record("previous", "candidate", "switching", "a"*32)
+        self.router.hold("a"*32)
         self.backend.active = "candidate"
         router = ReleaseRouter(12345, self.path / "hold")
         recovery = ReleaseSwitch(router, self.backend, self.path / "release")
@@ -57,9 +66,22 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.replacements, ["previous"])
         self.assertFalse(router.status()["held"])
 
+    async def test_recovery_restores_the_configured_image_even_when_old_one_is_still_running(self):
+        pinned = []
+
+        async def pin(image):
+            pinned.append(image)
+
+        self.switch.record("previous", "candidate", "switching", "a"*32)
+        self.router.hold("a"*32)
+        recovery = ReleaseSwitch(self.router, self.backend, self.path / "release", restore_configuration=pin)
+        self.assertEqual((await recovery.recover())["state"], "rolled-back")
+        self.assertEqual(self.backend.replacements, [])
+        self.assertEqual(pinned, ["previous"])
+
     async def test_restart_resumes_a_committed_healthy_release(self):
-        self.switch.record("previous", "candidate", "switched")
-        self.router.hold()
+        self.switch.record("previous", "candidate", "switched", "a"*32)
+        self.router.hold("a"*32)
         self.backend.active = "candidate"
         self.assertEqual((await self.switch.recover())["state"], "switched")
         self.assertEqual(self.backend.replacements, [])
@@ -71,6 +93,14 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "already held"):
             await self.switch.switch("candidate")
         self.assertTrue(self.router.status()["held"])
+
+    async def test_old_success_does_not_clear_a_new_operator_hold(self):
+        self.switch.record("previous", "candidate", "switched", "a"*32)
+        self.backend.active = "candidate"
+        self.router.hold()
+        self.assertEqual(await self.switch.recover(), {"state": "held"})
+        self.assertEqual(self.router.status()["holder"], "operator")
+        self.assertEqual(self.backend.replacements, [])
 
     async def test_failed_rollback_does_not_forward_traffic(self):
         self.backend.failed.add("candidate")

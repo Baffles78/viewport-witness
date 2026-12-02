@@ -51,7 +51,7 @@ class ReleaseRouterTests(unittest.IsolatedAsyncioTestCase):
     async def test_drain_and_resume_after_upstream_switch(self):
         older = await self.connect(b"accepted")
         await asyncio.wait_for(self.old_request.wait(), 1)
-        self.assertEqual(self.router.hold(), {"held": True, "active": 1, "pending": 0})
+        self.assertEqual(self.router.hold(), {"held": True, "active": 1, "pending": 0, "holder": "operator"})
         replacement = ReleaseRouter(self.port, self.hold_file)
         self.assertTrue(replacement.status()["held"])
         queued = await self.connect(b"queued")
@@ -79,6 +79,15 @@ class ReleaseRouterTests(unittest.IsolatedAsyncioTestCase):
         dropped = await self.connect(b"disconnect")
         await self.assert_dropped(dropped)
         self.assertEqual(self.requests, [b"disconnect\n"])
+
+    async def test_only_the_owner_can_release_a_persisted_hold(self):
+        owner = "a" * 32
+        self.router.hold(owner)
+        restarted = ReleaseRouter(self.port, self.hold_file)
+        self.assertEqual(restarted.status()["holder"], owner)
+        with self.assertRaises(PermissionError):
+            restarted.resume()
+        self.assertTrue(restarted.resume(owner)["holder"] is None)
 
     @staticmethod
     async def close_listener(listener):
