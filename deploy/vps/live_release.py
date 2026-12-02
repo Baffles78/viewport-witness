@@ -5,6 +5,7 @@ import asyncio
 import errno
 import json
 import os
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +37,7 @@ def invoke_public(path, body=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     request = urllib.request.Request(url, data=body, headers={
         "Cache-Control": "no-cache", "Content-Type": "application/json",
+        "X-ViewportWitness-Source": "monitor",
     })
     return opener.open(request, timeout=6)
 
@@ -56,8 +58,9 @@ def verify_payment_challenges():
             with invoke_public(path, b'{"url":"https://example.com"}'):
                 raise RuntimeError("A live paid route unexpectedly accepted an unpaid request.")
         except urllib.error.HTTPError as error:
-            if error.code != 402 or error.geturl() != PUBLIC + path:
-                raise RuntimeError("A live paid route did not return its expected challenge.") from error
+            with error:
+                if error.code != 402 or error.geturl() != PUBLIC + path:
+                    raise RuntimeError("A live paid route did not return its expected challenge.") from error
 
 
 def journal_release(journal):
@@ -115,6 +118,10 @@ class ReleaseService:
             return self.receipt(sha, "rollback-pending")
         if result.get("state") != "rolled-back":
             return self.receipt(sha, "rollback-unverified")
+        rejected = self.state / "rejected"
+        rejected.mkdir(mode=0o700, exist_ok=True)
+        controller.trusted_directory(rejected)
+        save_marker(rejected / sha, "rolled-back")
         await asyncio.to_thread(public_probe)
         await asyncio.to_thread(verify_payment_challenges)
         return self.receipt(sha, "rolled-back", active=(await self.boot())["sha"])
@@ -135,7 +142,9 @@ class ReleaseService:
             return await self.rollback(sha)
         journal = optional_record(self.state / "switch.json")
         if journal and journal["candidate"]["sha"] == sha and journal["state"] == "rolled-back":
-            return self.receipt(sha, "rolled-back", active=active["sha"])
+            return await self.rollback(sha)
+        if (self.state / "rejected" / sha).exists():
+            return self.receipt(sha, "rejected", reason="previously-rolled-back")
         if active["sha"] != sha:
             if not (await controller.operate("preflight", sha))["ready"]:
                 return self.receipt(sha, "waiting-for-idle")
@@ -144,6 +153,8 @@ class ReleaseService:
             result = await controller.operate("switch", sha)
             if result.get("state") in {"active-work", "drain-timed-out"}:
                 return self.receipt(sha, "waiting-for-idle")
+            if result.get("state") == "rolled-back":
+                return await self.rollback(sha)
             if result.get("state") != "switched":
                 return self.receipt(sha, "rejected", reason=result.get("state"))
             active = await self.boot(require_ready=False)
@@ -161,7 +172,7 @@ class ReleaseService:
             status = "deployed" if stamp - started >= CANARY_SECONDS else "observing"
             return self.receipt(sha, status, active=active["sha"], started=started, lastSample=stamp,
                                 requests=metrics["requests"])
-        except (OSError, RuntimeError, ValueError):
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             self.receipt(sha, "rollback-pending")
             return await self.rollback(sha)
 

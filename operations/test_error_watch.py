@@ -46,6 +46,18 @@ class DockerTimeout(unittest.TestCase):
             self.assertEqual(len(w.new_error_lines('0')), 1)
 
 
+class ActiveSlot(unittest.TestCase):
+    def test_managed_watch_follows_the_sole_running_slot(self):
+        primary, standby = w.CONTAINER, 'viewport-witness-next'
+        for before, after, expected in (
+            ('true', 'false', primary), ('false', 'true', standby),
+            ('false', 'false', None), ('true', 'true', None),
+        ):
+            out = w.subprocess.CompletedProcess([], 0, f'/{primary} {before}\n/{standby} {after}\n', '')
+            with mock.patch.object(w, 'STANDBY_CONTAINER', standby), mock.patch.object(w, 'run', return_value=out):
+                self.assertEqual(w.active_container(), expected)
+
+
 class Main(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

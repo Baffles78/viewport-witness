@@ -1,4 +1,7 @@
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from live_release import CANARY_SECONDS, ReleaseService
@@ -38,7 +41,7 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_risky_sample_checks_rollback_without_interrupting_busy_work(self):
         journal = {"state": "switched", "previous": self.old, "candidate": self.new, "trafficConfirmed": True}
         self.service.boot.return_value = self.new
-        self.service.observe = AsyncMock(side_effect=RuntimeError("Fixture health failed."))
+        self.service.observe = AsyncMock(side_effect=subprocess.CalledProcessError(1, ["docker", "stats"]))
         with (patch("live_release.controller.trusted_json", return_value=journal),
               patch("live_release.optional_record", side_effect=[
                   {"sha": self.new["sha"]},
@@ -50,6 +53,21 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             result = await self.service.tick(now=lambda: 20)
         self.assertEqual(result["state"], "rollback-pending")
         operate.assert_awaited_once_with("rollback", self.new["sha"])
+
+    async def test_rolled_back_revision_stays_rejected_after_queue_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.service.state = Path(tmp)
+            with (patch("live_release.controller.operate", new_callable=AsyncMock,
+                        return_value={"state": "rolled-back"}) as operate,
+                  patch("live_release.controller.trusted_directory"),
+                  patch("live_release.public_probe"), patch("live_release.verify_payment_challenges")):
+                result = await self.service.rollback(self.new["sha"])
+                self.assertEqual(result["state"], "rolled-back")
+                with patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, None, None]):
+                    replayed = await self.service.tick()
+            self.assertEqual(replayed["state"], "rejected")
+            self.assertEqual(replayed["reason"], "previously-rolled-back")
+            operate.assert_awaited_once_with("rollback", self.new["sha"])
 
 
 if __name__ == "__main__":
