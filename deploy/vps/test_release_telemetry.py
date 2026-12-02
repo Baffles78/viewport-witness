@@ -1,0 +1,39 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from release_telemetry import request_metrics, sample
+
+
+class TelemetryTests(unittest.TestCase):
+    def setUp(self):
+        self.scope = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scope.cleanup)
+        self.log = Path(self.scope.name) / "metrics"
+
+    def test_counts_only_current_release_and_reports_error_rate_and_p95(self):
+        self.log.write_bytes(b"999.000 504 99.00\n1000.000 200 0.05\n1001.000 503 0.20\n1002.000 402 0.10\n")
+        self.assertEqual(request_metrics(self.log, 1000, 1002),
+                         {"requests": 3, "errorRate": 1 / 3, "p95Ms": 200})
+
+    def test_rejects_empty_or_malformed_measurements(self):
+        self.log.write_bytes(b"1000.000 200 0.10\n")
+        with self.assertRaisesRegex(RuntimeError, "No requests"):
+            request_metrics(self.log, 1001, 1002)
+        self.log.write_bytes(b"unexpected data\n")
+        with self.assertRaisesRegex(RuntimeError, "configured format"):
+            request_metrics(self.log, 1000, 1002)
+
+    def test_rejects_a_change_of_exact_release_during_measurement(self):
+        pinned = "a" * 40
+        with patch("release_telemetry.deployed_revision", side_effect=[pinned, "b" * 40]), \
+             patch("release_telemetry.readiness", return_value=True), \
+             patch("release_telemetry.request_metrics", return_value={"requests": 2}), \
+             patch("release_telemetry.docker", return_value="4.7% 16.5%"):
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                sample(pinned, 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
