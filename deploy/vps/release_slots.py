@@ -108,7 +108,7 @@ class WarmSlots:
         matches = [slot for slot in (await self.inventory()).values()
                    if slot["release"]["port"] != active["port"] and slot["release"]["sha"] == sha
                    and slot["release"]["image"] == image and slot["command"] == FENCED
-                   and not slot["state"]["Running"]]
+                   and not slot["state"]["Running"] and not slot["state"].get("Error")]
         if len(matches) != 1:
             raise RuntimeError("Prepare the exact fenced candidate in the other slot before cutover.")
         return matches[0]["release"]

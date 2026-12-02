@@ -121,6 +121,13 @@ class SlotTests(unittest.IsolatedAsyncioTestCase):
             await self.backend.current()
         self.assertEqual(self.actions, [])
 
+    async def test_rejected_prepared_slot_is_not_retried(self):
+        previous = await self.backend.current()
+        self.new["State"]["Error"] = "Docker recorded a start failure."
+        with self.assertRaisesRegex(RuntimeError, "exact fenced candidate"):
+            await self.backend.candidate(previous, "b"*40, "sha256:"+"b"*64)
+        self.assertEqual(self.actions, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,9 +46,9 @@ class ReleaseSwitch:
                 self.resume_release(owner, expected)
             else:
                 self.router.resume(owner)
+            return self.record(previous, candidate, state, owner, traffic_confirmed=True)
         except (OSError, RuntimeError, ValueError) as error:
-            raise TrafficUnconfirmed("The relay did not confirm the verified release.") from error
-        return self.record(previous, candidate, state, owner, traffic_confirmed=True)
+            raise TrafficUnconfirmed("The verified traffic change could not be confirmed durably.") from error
 
     async def drain(self):
         async with asyncio.timeout(self.drain_seconds):

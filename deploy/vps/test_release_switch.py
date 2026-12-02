@@ -157,6 +157,25 @@ class ReleaseSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.replacements, ["candidate"])
         self.assertEqual(responses, [True, False])
 
+    async def test_failed_final_journal_write_does_not_stop_the_release_already_serving(self):
+        write = self.switch.record
+        failed = False
+
+        def record(*args, **kwargs):
+            nonlocal failed
+            if kwargs.get("traffic_confirmed") and not failed:
+                failed = True
+                raise OSError("Journal temporarily unavailable.")
+            return write(*args, **kwargs)
+
+        self.switch.record = record
+        with self.assertRaises(TrafficUnconfirmed):
+            await self.switch.switch("candidate")
+        self.assertFalse(self.router.status()["held"])
+        self.assertEqual(self.backend.replacements, ["candidate"])
+        self.assertTrue((await self.switch.recover())["trafficConfirmed"])
+        self.assertEqual(self.backend.replacements, ["candidate"])
+
     async def test_data_incompatibility_blocks_rollback_until_verified(self):
         previous = {"sha": "b"*40}
         candidate = {"sha": "c"*40}
