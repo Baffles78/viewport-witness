@@ -89,6 +89,23 @@ class ReleaseRouterTests(unittest.IsolatedAsyncioTestCase):
             restarted.resume()
         self.assertTrue(restarted.resume(owner)["holder"] is None)
 
+    async def test_larger_hold_carries_eighty_unique_requests_through_once(self):
+        self.router.max_pending = 256
+        self.router.wait_seconds = 5
+        self.router.hold()
+        payloads = [str(index).encode() for index in range(80)]
+        readers = await asyncio.gather(*(self.connect(payload) for payload in payloads))
+        async with asyncio.timeout(4):
+            while self.router.status()["pending"] != len(payloads):
+                await asyncio.sleep(.01)
+        self.assertEqual(self.requests, [])
+        self.version = b"replacement"
+        self.router.resume()
+        async with asyncio.timeout(4):
+            replies = await asyncio.gather(*(reader.readline() for reader in readers))
+        self.assertEqual(replies, [b"replacement\n"] * len(payloads))
+        self.assertCountEqual(self.requests, [payload + b"\n" for payload in payloads])
+
     @staticmethod
     async def close_listener(listener):
         listener.close()
