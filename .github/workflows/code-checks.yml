@@ -40,6 +40,7 @@ jobs:
       - run: python3 operations/test_error_watch.py
       - run: python3 -B deploy/vps/test_release_router.py
       - run: python3 -B deploy/vps/test_release_switch.py
+      - run: python3 -B deploy/vps/test_release_telemetry.py
       - run: python3 operations/test_quickstart_summary.py
       - run: python3 operations/test_validation_summary.py
       - run: node --test scripts/lib/demo-fixture-transport.test.mjs
