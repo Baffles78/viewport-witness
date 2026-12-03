@@ -29,12 +29,11 @@ def run(cmd):
 def active_container():
     if not STANDBY_CONTAINER:
         return CONTAINER
-    out = run(['docker', 'inspect', '--format', '{{.Name}} {{.State.Running}}', CONTAINER, STANDBY_CONTAINER])
+    out = run(['docker', 'ps', '--format', '{{.Names}}'])
     if out.returncode != 0:
         return None
-    running = [line.removeprefix('/').split()[0] for line in out.stdout.splitlines()
-               if line in (f'/{CONTAINER} true', f'/{STANDBY_CONTAINER} true')]
-    return running[0] if len(running) == 1 else None
+    running = set(out.stdout.splitlines()) & {CONTAINER, STANDBY_CONTAINER}
+    return next(iter(running)) if len(running) == 1 else None
 
 
 def container_health(container=CONTAINER):

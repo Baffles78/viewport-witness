@@ -49,13 +49,22 @@ class DockerTimeout(unittest.TestCase):
 class ActiveSlot(unittest.TestCase):
     def test_managed_watch_follows_the_sole_running_slot(self):
         primary, standby = w.CONTAINER, 'viewport-witness-next'
-        for before, after, expected in (
-            ('true', 'false', primary), ('false', 'true', standby),
-            ('false', 'false', None), ('true', 'true', None),
+        for rows, expected in (
+            ([primary], primary), ([standby], standby),
+            ([], None), ([primary, standby], None),
+            ([primary, f'{standby}-old'], primary),
+            ([f'{primary}-backup'], None),
         ):
-            out = w.subprocess.CompletedProcess([], 0, f'/{primary} {before}\n/{standby} {after}\n', '')
-            with mock.patch.object(w, 'STANDBY_CONTAINER', standby), mock.patch.object(w, 'run', return_value=out):
+            out = w.subprocess.CompletedProcess([], 0, '\n'.join(rows), '')
+            with mock.patch.object(w, 'STANDBY_CONTAINER', standby), mock.patch.object(w, 'run', return_value=out) as docker:
                 self.assertEqual(w.active_container(), expected)
+                docker.assert_called_once_with(['docker', 'ps', '--format', '{{.Names}}'])
+
+    def test_partial_or_failed_docker_read_leaves_the_slot_unknown(self):
+        for code in (1, 124):
+            out = w.subprocess.CompletedProcess([], code, w.CONTAINER, 'unavailable')
+            with mock.patch.object(w, 'STANDBY_CONTAINER', 'viewport-witness-next'), mock.patch.object(w, 'run', return_value=out):
+                self.assertIsNone(w.active_container())
 
 
 class Main(unittest.TestCase):
