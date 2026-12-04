@@ -7,7 +7,7 @@ export const productPaths = {
       summary: 'Extract clean Markdown from one public HTML page',
       operationId: 'extractPage',
       description:
-        'Non-browser, deterministic extraction. Costs $0.005 USDC live. The response is queued and retained for seven days.',
+        'Non-browser, deterministic Markdown extraction with bounded price-text evidence and nearby labels. Does not render JavaScript or verify offers. Costs $0.005 USDC live. The response is queued and retained for seven days.',
       security: x402Security,
       'x-payment-info': {
         protocols: [{ x402: {} }],

@@ -1,5 +1,6 @@
 import type { VisualExclusion, VisualExclusions } from './visual-exclusions.js'
 import type { PageAssertion, VerifyCheck } from './verify-checks.js'
+import type { PriceEvidence } from './price-evidence.js'
 
 export type PaymentMode = 'test' | 'testnet' | 'production'
 
@@ -19,6 +20,7 @@ export interface ExtractReport {
   expiresAt: string
   sourceUrl: string
   markdown: string
+  priceEvidence?: PriceEvidence
   contentHash: string
   inputBytes: number
   outputBytes: number
@@ -64,8 +66,20 @@ export type VisibleSelectorCountUnavailableReason =
   | 'match_limit'
 
 export type VisibleSelectorCount =
-  | { measured: true; count: number; finalUrl: string; observedAt: string; finalUrlRedacted: boolean }
-  | { measured: false; count: null; finalUrl: null; observedAt: null; reason: VisibleSelectorCountUnavailableReason }
+  | {
+      measured: true
+      count: number
+      finalUrl: string
+      observedAt: string
+      finalUrlRedacted: boolean
+    }
+  | {
+      measured: false
+      count: null
+      finalUrl: null
+      observedAt: null
+      reason: VisibleSelectorCountUnavailableReason
+    }
 
 export interface AssertionResult {
   assertion: PageAssertion
