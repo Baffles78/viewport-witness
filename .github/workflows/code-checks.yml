@@ -70,6 +70,7 @@ jobs:
       - run: npm run build
       - run: node --test scripts/doctor-errors.test.mjs
       - run: node --test scripts/compare-local.test.mjs
+      - run: node --test scripts/compare-price-evidence.test.mjs
       - run: node --test scripts/lib/client-scratch.test.mjs
       - run: npm run test:client-package
       - name: Keep release evidence and leave no package test scratch
