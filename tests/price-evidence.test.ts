@@ -3,6 +3,22 @@ import { collectPriceEvidence, comparePriceEvidence } from '../src/price-evidenc
 import { htmlToMarkdown, buildExtractReport } from '../src/web-extract.js'
 
 describe('price evidence pilot', () => {
+  it('keeps magnitude suffixes and excludes sentence punctuation from amounts', () => {
+    const result = collectPriceEvidence('$9, $90. $1.5M and $10k; USD 1,200.50')
+    expect(result.observations.map((p) => p.amountText)).toEqual([
+      '$9',
+      '$90',
+      '$1.5M',
+      '$10k',
+      'USD 1,200.50',
+    ])
+  })
+
+  it('does not attribute prices after an oversized heading to the preceding section', () => {
+    const result = collectPriceEvidence(`## Old plan\n\n$9\n\n## ${'New'.repeat(180)}\n\n$19`)
+    expect(result.observations[1]?.heading).toMatch(/^New/)
+    expect(result.truncated).toBe(true)
+  })
   it('retains add-on labels, raw prices and monthly versus annual evidence', () => {
     const { markdown } = htmlToMarkdown(
       '<main><h2>Add-ons</h2><p>Teams</p><p>+$9/month or $90/year</p><p>Storage</p><p>€5/month</p></main>',

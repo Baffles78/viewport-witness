@@ -18,7 +18,7 @@ Both files must be Extract report JSON for the same final source URL, with the a
 
 The existing live Extract quote is $0.005 USDC per page; two separately purchased snapshots total $0.01 before any external fees. This change does not alter payment terms. Running this offline command adds no service charge. No paid model or new external service is introduced.
 
-Do not advertise this as cheaper than all competitors. Firecrawl offers free credits and basic scraping below this unit price on some plans; structured extraction has different credit costs. Comparison must use the same capabilities and volume. Published references checked December 4, 2026:
+Do not advertise this as cheaper than all competitors. Firecrawl offers free credits and basic scraping below this unit price on some plans; structured extraction has different credit costs. Comparison must use the same capabilities and volume. Published references checked December 4, 2026 UTC (December 3 in US Eastern time):
 
 - https://www.firecrawl.dev/pricing
 - https://github.com/firecrawl/firecrawl-docs/blob/main/billing.mdx

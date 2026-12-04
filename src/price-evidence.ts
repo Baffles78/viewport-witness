@@ -21,16 +21,16 @@ export function collectPriceEvidence(markdown: string): PriceEvidence {
   let truncated = markdown.includes('[Output truncated by maxOutputTokens]')
   for (const [index, line] of lines.entries()) {
     const text = line.trim()
+    if (/^#{1,6}\s/.test(text)) heading = text.slice(text.indexOf(' ') + 1).slice(0, 200)
     if (text.length > 500) {
       truncated = true
       previous = ''
       continue
     }
-    if (/^#{1,6}\s/.test(text)) heading = text.slice(text.indexOf(' ') + 1).slice(0, 200)
     // Exclude Markdown link destinations: a URL containing "$19" is not price evidence.
     const readable = text.replace(/\]\([^)]*\)/g, ']')
     const prices = readable.matchAll(
-      /(?:[$€£]\s?\d[\d,]*(?:\.\d{1,4})?|\b(?:USD|EUR|GBP|USDC)\s+\d[\d,]*(?:\.\d{1,4})?|\b\d[\d,]*(?:\.\d{1,4})?\s+(?:USD|EUR|GBP|USDC)\b)/g,
+      /(?:[$€£]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmMbB]\b)?|\b(?:USD|EUR|GBP|USDC)\s+\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmMbB]\b)?|\b\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmMbB]\b)?\s+(?:USD|EUR|GBP|USDC)\b)/g,
     )
     for (const match of prices) {
       if (observations.length >= 100) {
@@ -55,6 +55,7 @@ export function collectPriceEvidence(markdown: string): PriceEvidence {
       'Amounts are text observations, not verified plan associations, currencies, billing periods or purchasable offers.',
       'No observations does not establish that the page has no prices. Free and contact-sales offers may be omitted.',
       'At most 100 observations; evidence and headings are bounded excerpts from the extracted Markdown.',
+      'Recognizes $, euro and pound symbols and USD, EUR, GBP, USDC codes only; symbols are not currency identification.',
     ],
   }
 }
