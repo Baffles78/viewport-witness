@@ -34,6 +34,29 @@ export const webProductSchemas = {
         description: 'Final URL with query values redacted.',
       },
       markdown: { type: 'string', maxLength: 48050 },
+      priceEvidence: {
+        type: 'object',
+        description:
+          'Bounded raw price-text observations from fetched HTML, not rendered or verified offers. Optional on older reports.',
+        properties: {
+          version: { type: 'integer', const: 1 },
+          truncated: { type: 'boolean' },
+          limitations: { type: 'array', items: { type: 'string' } },
+          observations: {
+            type: 'array',
+            maxItems: 100,
+            items: {
+              type: 'object',
+              properties: {
+                amountText: { type: 'string' },
+                heading: { type: ['string', 'null'], maxLength: 200 },
+                evidence: { type: 'string', maxLength: 1000 },
+                line: { type: 'integer', minimum: 1 },
+              },
+            },
+          },
+        },
+      },
       contentHash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       inputBytes: { type: 'integer', maximum: 1048576 },
       outputBytes: { type: 'integer' },
