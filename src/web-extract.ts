@@ -3,6 +3,7 @@ import { load } from 'cheerio'
 import TurndownService from 'turndown'
 import type { ExtractReport, PaymentMode } from './types.js'
 import type { BoundedHtml } from './web-products.js'
+import { collectPriceEvidence } from './price-evidence.js'
 
 // extract_page product: fetched HTML to deterministic Markdown.
 export function htmlToMarkdown(
@@ -80,6 +81,7 @@ export function buildExtractReport(
     expiresAt: new Date(expiresAt).toISOString(),
     sourceUrl: fetched.finalUrl,
     markdown: parsed.markdown,
+    priceEvidence: collectPriceEvidence(parsed.markdown),
     contentHash: createHash('sha256').update(parsed.markdown).digest('hex'),
     inputBytes: fetched.inputBytes,
     outputBytes: Buffer.byteLength(parsed.markdown),
