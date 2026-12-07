@@ -215,7 +215,7 @@ describe('MCP tools/list — verify_page assertions schema', () => {
     expect(hasDiscrimination).toBe(true)
   })
 
-  it('verify_page advertises the six assertions and one visible selector count observation', async () => {
+  it('verify_page advertises the six assertions, selector count and optional capture readiness', async () => {
     const { port } = await startMcpServer(makeConfig())
     const response = await callToolsList(port)
     const tool = response.result?.tools?.find((t) => t.name === 'verify_page')
@@ -223,8 +223,10 @@ describe('MCP tools/list — verify_page assertions schema', () => {
       Record<string, unknown> | undefined
     const items = assertions?.['items'] as Record<string, unknown> | undefined
     const variants = ((items?.['anyOf'] ?? items?.['oneOf']) as unknown[]) ?? []
-    expect(variants).toHaveLength(7)
-    expect(JSON.stringify(variants)).toContain('visibleSelectorCount')
+    expect(variants).toHaveLength(8)
+    const schema = JSON.stringify(variants)
+    expect(schema).toContain('visibleSelectorCount')
+    expect(schema).toContain('captureReady')
   })
 })
 
