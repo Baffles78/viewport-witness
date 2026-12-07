@@ -50,6 +50,7 @@ class Notifications(unittest.TestCase):
         self.insert('one', maxPriceUsdc=0.02, purchaseIntent='considering')
         self.assertEqual(self.check()['delivered'], 1)
         self.assertIn('PDF export', self.sent[0])
+        self.assertTrue(self.sent[0].startswith('ℹ️ FYI | Viewport Witness · Feedback\n'))
         self.assertIn('0.02 USDC (not a payment)', self.sent[0])
         self.assertIn('Unverified', self.sent[0])
         self.assertEqual(self.check()['delivered'], 0)
