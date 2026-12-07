@@ -23,7 +23,7 @@ export async function buildComparison(
 ): Promise<NonNullable<QAReport['comparison']>> {
   const exclusions = normalizeVisualExclusions(requestedExclusions)
   const baselineJob = store.getJob(baselineJobId)
-  if (!baselineJob?.reportPath || baselineJob.status !== 'complete') {
+  if (!baselineJob?.reportPath || baselineJob.status !== 'complete' || baselineJob.expiresAt <= Date.now()) {
     throw new Error('baseline_unavailable')
   }
   const baseline = JSON.parse(await fs.readFile(baselineJob.reportPath, 'utf8')) as QAReport

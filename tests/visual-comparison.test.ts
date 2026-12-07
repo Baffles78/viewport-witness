@@ -30,7 +30,7 @@ function viewport(violations: string[], errors = 0) {
   }
 }
 
-async function compare(requiresReadiness = false): Promise<Comparison> {
+async function compare(requiresReadiness = false, currentUnready = false): Promise<Comparison> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-compare-'))
   await fs.mkdir(path.join(dir, 'current'))
   const shots: Record<string, { path: string; sha256: string }> = {}
@@ -49,15 +49,18 @@ async function compare(requiresReadiness = false): Promise<Comparison> {
     reportPath,
     JSON.stringify({
       summary: { totalErrors: 1 },
-      viewports: { desktop: viewport(['old', 'kept']) },
+      viewports: {
+        desktop: viewport(['old', 'kept']),
+        ...(currentUnready ? { phonePortrait: { ...viewport([]), captureReadiness: 'ready' } } : {}),
+      },
     }),
   )
   const store = {
-    getJob: (id: string) => (id === 'base' ? { status: 'complete', reportPath } : undefined),
+    getJob: (id: string) => (id === 'base' ? { status: 'complete', reportPath, expiresAt: Date.now() + 60_000 } : undefined),
     getScreenshot: (job: string, v: string) => shots[`${job}:${v}`] ?? null,
   }
   return (await buildComparison(store as never, dir, 'current', 'base', {
-    phonePortrait: viewport(['kept', 'new'], 2),
+    phonePortrait: { ...viewport(['kept', 'new'], 2), ...(currentUnready ? { captureReadiness: 'not_ready' } : {}) },
     phoneLandscape: viewport([]),
   } as never, {}, requiresReadiness)) as unknown as Comparison
 }
@@ -67,6 +70,15 @@ describe('baseline comparison', () => {
     const result = await compare(true)
     expect(result.evidenceComplete).toBe(false)
     expect(result.visual).toEqual({})
+    expect(result.evidenceLimitations).toContain(
+      'phonePortrait: required content readiness was not established on both captures.',
+    )
+  })
+
+  it('refuses a current screenshot without readiness even if its baseline was ready', async () => {
+    const result = await compare(true, true)
+    expect(result.evidenceComplete).toBe(false)
+    expect(result.visual.phonePortrait).toBeUndefined()
     expect(result.evidenceLimitations).toContain(
       'phonePortrait: required content readiness was not established on both captures.',
     )

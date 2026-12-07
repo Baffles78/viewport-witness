@@ -333,9 +333,14 @@ export async function runViewportCheck(
       performance: performanceEvidence,
       accessibility: accessibilityResult,
       interactionObservations,
-      ...(assertionResults
-        ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
-        : {}),
+      ...(captureReadiness && captureReadiness !== 'ready' && assertions.length
+        ? { assertions: assertions.map((assertion) => ({
+          assertion, passed: false, measured: false,
+          detail: 'Assertion not measured because required capture readiness was not established.',
+        })) }
+        : assertionResults
+          ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
+          : {}),
     }
   } finally {
     signal?.removeEventListener('abort', abortHandler)

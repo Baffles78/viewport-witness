@@ -407,7 +407,7 @@ export class WorkerRunner {
       const summary = summarizeAssertions(publicViewportResults)
       reportObj.assertions = summary
       const { failed } = summary
-      if (failed > 0 && !notReady) {
+      if (failed > 0) {
         reportObj.status = 'FAIL'
         reportObj.verdict = buildVerdict('FAIL', publicViewportResults)
         reportObj.verdict.blockingIssues += failed

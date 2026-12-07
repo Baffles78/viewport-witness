@@ -5,10 +5,11 @@ import { withTimeout } from './timeout.js'
 
 export function captureReadinessFor(store: Pick<JobStore, 'getJob'>, job: JobRecord) {
   // Compare inherits a Verify baseline's declared gate, never silently downgrades it.
-  const request = job.kind === 'compare' && job.baselineJobId
-    ? store.getJob(job.baselineJobId)?.request
-    : job.request
-  return request?.assertions?.find((check) => check.type === 'captureReady')
+  if (job.kind !== 'compare') return job.request.assertions?.find((check) => check.type === 'captureReady')
+  const baseline = job.baselineJobId ? store.getJob(job.baselineJobId) : null
+  if (!baseline?.reportPath || baseline.status !== 'complete' || baseline.expiresAt <= Date.now())
+    throw new Error('baseline_unavailable')
+  return baseline.request.assertions?.find((check) => check.type === 'captureReady')
 }
 
 export function unreadyViewports(
@@ -16,7 +17,10 @@ export function unreadyViewports(
   limitations: string[],
 ): boolean {
   const missing = VIEWPORT_NAMES.filter((viewport) => results[viewport]?.captureReadiness !== 'ready')
-  for (const viewport of missing) limitations.push(`viewport:${viewport} required capture content was not ready.`)
+  for (const viewport of missing) {
+    const state = results[viewport]?.captureReadiness ?? 'page_unavailable'
+    limitations.push(`viewport:${viewport} required capture readiness could not be established (${state}).`)
+  }
   return missing.length > 0
 }
 
@@ -58,6 +62,8 @@ export async function observeCaptureReadiness(
     if (page.url() !== startUrl) return 'page_unavailable'
     return result || 'not_ready'
   } catch (error) {
-    return error instanceof Error && error.name === 'TimeoutError' ? 'not_ready' : 'page_unavailable'
+    return error instanceof Error &&
+      (error.name === 'TimeoutError' || error.message === 'readiness_read_timeout')
+      ? 'not_ready' : 'page_unavailable'
   }
 }

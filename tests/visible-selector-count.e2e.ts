@@ -202,10 +202,14 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
   })
 
   it('is inconclusive without required content and does not report an unmeasured count as zero', async () => {
-    const response = await submit([{ type: 'captureReady', selector: '#never' }, countOf('.absent')])
+    const response = await submit([
+      { type: 'captureReady', selector: '#never' }, countOf('.absent'),
+      { type: 'selectorVisible', selector: 'h1' },
+    ])
     expect(response.status).toBe(202)
     const report = await finished((await response.json()).id)
     expect(report.status).toBe('INCONCLUSIVE')
+    expect(report.assertions).toMatchObject({ unavailable: 3, failed: 0, passed: 0 })
     for (const viewport of VIEWPORT_NAMES) {
       expect(report.viewports[viewport]?.captureReadiness).toBe('not_ready')
       expect(report.viewports[viewport]?.screenshotBytes).toBe(0)
