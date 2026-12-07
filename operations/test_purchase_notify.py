@@ -53,6 +53,7 @@ class PurchaseAlerts(unittest.TestCase):
         self.assertEqual(self.check()['delivered'], 0)
         self.assertEqual(len(self.sent), 1)
         self.assertIn('Production USDC payment accepted', self.sent[0])
+        self.assertTrue(self.sent[0].startswith('ℹ️ FYI | Viewport Witness · Payments\n'))
         self.assertNotIn('cust_', self.sent[0])
 
     def test_excludes_monitors_tests_controlled_pending_unknown_and_missing_identity(self):
