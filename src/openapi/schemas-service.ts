@@ -12,12 +12,17 @@ export const serviceSchemas = {
       url: { type: 'string', format: 'uri' },
       assertions: {
         type: 'array',
-        description: 'One to twenty Verify checks. Include at most one visibleSelectorCount observation.',
+        description: 'One to twenty Verify checks. Include at most one visibleSelectorCount and one captureReady.',
         minItems: 1,
         maxItems: 20,
         contains: { type: 'object', properties: { type: { const: 'visibleSelectorCount' } }, required: ['type'] },
         minContains: 0,
         maxContains: 1,
+        allOf: [{
+          contains: { type: 'object', properties: { type: { const: 'captureReady' } }, required: ['type'] },
+          minContains: 0,
+          maxContains: 1,
+        }],
         items: {
           oneOf: [
             {
@@ -66,6 +71,15 @@ export const serviceSchemas = {
               properties: {
                 type: { type: 'string', enum: ['selectorVisible'] },
                 selector: { type: 'string', minLength: 1, maxLength: 300 },
+              },
+            },
+            {
+              type: 'object',
+              required: ['type', 'selector'],
+              additionalProperties: false,
+              properties: {
+                type: { const: 'captureReady' },
+                selector: { type: 'string', minLength: 1, maxLength: 300, pattern: '\\S' },
               },
             },
             {

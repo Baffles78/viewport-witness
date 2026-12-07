@@ -30,7 +30,7 @@ function viewport(violations: string[], errors = 0) {
   }
 }
 
-async function compare(): Promise<Comparison> {
+async function compare(requiresReadiness = false): Promise<Comparison> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-compare-'))
   await fs.mkdir(path.join(dir, 'current'))
   const shots: Record<string, { path: string; sha256: string }> = {}
@@ -59,10 +59,19 @@ async function compare(): Promise<Comparison> {
   return (await buildComparison(store as never, dir, 'current', 'base', {
     phonePortrait: viewport(['kept', 'new'], 2),
     phoneLandscape: viewport([]),
-  } as never)) as unknown as Comparison
+  } as never, {}, requiresReadiness)) as unknown as Comparison
 }
 
 describe('baseline comparison', () => {
+  it('does not compare missing readiness evidence as a successful opted-in baseline', async () => {
+    const result = await compare(true)
+    expect(result.evidenceComplete).toBe(false)
+    expect(result.visual).toEqual({})
+    expect(result.evidenceLimitations).toContain(
+      'phonePortrait: required content readiness was not established on both captures.',
+    )
+  })
+
   it('diffs screenshots, accessibility ids and error counts', async () => {
     const result = await compare()
     expect(result.visual.phonePortrait.changedPixels).toBe(16)

@@ -19,6 +19,7 @@ export async function buildComparison(
   baselineJobId: string,
   currentViewports: Partial<Record<Viewport, ViewportResult>>,
   requestedExclusions: VisualExclusions = {},
+  requiresReadiness = false,
 ): Promise<NonNullable<QAReport['comparison']>> {
   const exclusions = normalizeVisualExclusions(requestedExclusions)
   const baselineJob = store.getJob(baselineJobId)
@@ -39,6 +40,13 @@ export async function buildComparison(
       evidenceLimitations.push(
         `${viewport}: scanner restrictions limit comparison evidence; no accessibility clearance is inferred.`,
       )
+    const beforeReady = baseline.viewports?.[viewport]?.captureReadiness
+    const afterReady = current?.captureReadiness
+    if ((requiresReadiness || beforeReady || afterReady) &&
+        (beforeReady !== 'ready' || afterReady !== 'ready')) {
+      evidenceLimitations.push(`${viewport}: required content readiness was not established on both captures.`)
+      continue
+    }
     if (!baselineShot || !currentShot || !current) {
       evidenceLimitations.push(`${viewport}: screenshot evidence is missing.`)
       continue

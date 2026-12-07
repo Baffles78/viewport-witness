@@ -6,6 +6,7 @@ import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { VIEWPORT_NAMES } from '../types.js'
 import { runViewportCheck } from './browser.js'
+import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
 import { buildVerdict, computeReportStatus } from './verdict.js'
 import { summarizeAccessibility } from './accessibility-summary.js'
 import { buildComparison } from './comparison.js'
@@ -279,6 +280,8 @@ export class WorkerRunner {
       'Keyboard observations measure potential focusability only; Tab traversal and keyboard activation were not tested.',
     ]
 
+    const readiness = captureReadinessFor(this.store, job)
+    const checks = readiness && job.kind === 'compare' ? [readiness] : job.request.assertions ?? []
     for (const viewport of VIEWPORT_NAMES) {
       if (signal.aborted) throw new Error('job_aborted')
       try {
@@ -289,7 +292,7 @@ export class WorkerRunner {
           this.screenshotsDir,
           item.jobId,
           signal,
-          job.request.assertions ?? [],
+          checks,
         )
         viewportResults[viewport] = result
         if (
@@ -321,7 +324,8 @@ export class WorkerRunner {
       }
     }
 
-    const status = computeReportStatus(viewportResults)
+    const notReady = readiness ? unreadyViewports(viewportResults, limitations) : false
+    const status = notReady ? 'INCONCLUSIVE' : computeReportStatus(viewportResults)
 
     const totalViolations = Object.values(viewportResults).reduce(
       (sum, vr) => sum + (vr?.accessibility.violations.length ?? 0),
@@ -403,7 +407,7 @@ export class WorkerRunner {
       const summary = summarizeAssertions(publicViewportResults)
       reportObj.assertions = summary
       const { failed } = summary
-      if (failed > 0) {
+      if (failed > 0 && !notReady) {
         reportObj.status = 'FAIL'
         reportObj.verdict = buildVerdict('FAIL', publicViewportResults)
         reportObj.verdict.blockingIssues += failed
@@ -424,6 +428,7 @@ export class WorkerRunner {
         job.baselineJobId,
         publicViewportResults,
         job.request.visualExclusions,
+        Boolean(readiness),
       )
       if (
         Object.values(reportObj.comparison.visual).some((entry) => (entry?.excludedPixels ?? 0) > 0)
