@@ -27,6 +27,8 @@ const html = `<!doctype html><html lang="en"><head><title>Tasks</title></head>
     <div style="height:1100px"></div>
     <p class="card">Visible below fold</p>
   </main>
+  <p id="late-article" hidden>Rendered article ready</p>
+  <script>setTimeout(() => document.querySelector('#late-article').hidden = false, 800)</script>
   <script>history.replaceState(null, '', '/results?state=OPEN&private=omit&extra=server#fragment')</script>
   </body></html>`
 
@@ -176,6 +178,47 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
     expect(report.verdict).toEqual(baseline.verdict)
     expectCount(report, 0, submittedAt)
     await expectMcpParity(report)
+  })
+
+  it('waits for delayed content, keeps measured zero, and inherits readiness for Compare', async () => {
+    const response = await submit([{ type: 'captureReady', selector: '#late-article' }, countOf('.absent')])
+    expect(response.status).toBe(202)
+    const report = await finished((await response.json()).id)
+    expectCount(report, 0, 0)
+    const compareResponse = await fetch(baseUrl + '/v1/compare', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: targetUrl, baselineJobId: report.id }),
+    })
+    expect(compareResponse.status).toBe(202)
+    const compared = await finished((await compareResponse.json()).id)
+    expect(compared.comparison?.evidenceComplete).toBe(true)
+    for (const viewport of VIEWPORT_NAMES) {
+      expect(baseline.viewports[viewport]?.captureReadiness).toBeUndefined()
+      expect(report.viewports[viewport]?.captureReadiness).toBe('ready')
+      expect(compared.viewports[viewport]?.captureReadiness).toBe('ready')
+      expect(report.viewports[viewport]?.screenshotBytes).toBeGreaterThan(0)
+    }
+  })
+
+  it('is inconclusive without required content and does not report an unmeasured count as zero', async () => {
+    const response = await submit([
+      { type: 'captureReady', selector: '#never' }, countOf('.absent'),
+      { type: 'selectorVisible', selector: 'h1' },
+    ])
+    expect(response.status).toBe(202)
+    const report = await finished((await response.json()).id)
+    expect(report.status).toBe('INCONCLUSIVE')
+    expect(report.assertions).toMatchObject({ unavailable: 3, failed: 0, passed: 0 })
+    for (const viewport of VIEWPORT_NAMES) {
+      expect(report.viewports[viewport]?.captureReadiness).toBe('not_ready')
+      expect(report.viewports[viewport]?.screenshotBytes).toBe(0)
+      expect(report.visibleSelectorCount?.viewports[viewport]).toMatchObject({ count: null, measured: false })
+    }
+    expect((await submit([
+      { type: 'captureReady', selector: 'h1' },
+      { type: 'captureReady', selector: 'main' },
+    ])).status).toBe(422)
   })
 
   it('returns unavailable for invalid CSS and rejects duplicate count requests', async () => {

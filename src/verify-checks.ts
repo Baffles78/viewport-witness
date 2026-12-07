@@ -9,6 +9,11 @@ const verifyCheckSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('selectorExists'), selector: selector.describe('CSS selector that must exist in the DOM.') }).strict(),
   z.object({ type: z.literal('selectorVisible'), selector: selector.describe('CSS selector that must be visibly rendered.') }).strict(),
   z.object({
+    type: z.literal('captureReady'),
+    selector: selector.refine((value) => value.trim().length > 0, 'Supply a CSS selector.')
+      .describe('CSS selector whose first match must become visible before screenshot capture.'),
+  }).strict(),
+  z.object({
     type: z.literal('visibleSelectorCount'),
     selector: selector.refine((value) => value.trim().length > 0, 'Supply a CSS selector.'),
     publicFinalPath: z.string().max(1024).regex(/^\/(?!\/)[^?#\s]*$/u)
@@ -22,11 +27,16 @@ const verifyCheckSchema = z.discriminatedUnion('type', [
 
 export type VerifyCheck = z.infer<typeof verifyCheckSchema>
 export type VisibleSelectorCountRequest = Extract<VerifyCheck, { type: 'visibleSelectorCount' }>
-export type PageAssertion = Exclude<VerifyCheck, VisibleSelectorCountRequest>
+export type CaptureReadyRequest = Extract<VerifyCheck, { type: 'captureReady' }>
+export type PageAssertion = Exclude<VerifyCheck, VisibleSelectorCountRequest | CaptureReadyRequest>
 
 export const verifyChecksSchema = z.array(verifyCheckSchema).min(1).max(20)
   .refine(
     (checks) => checks.filter((check) => check.type === 'visibleSelectorCount').length <= 1,
     'Supply at most one visibleSelectorCount observation.',
   )
-  .describe('Up to twenty Verify checks. At most one can be a numeric visibleSelectorCount observation.')
+  .refine(
+    (checks) => checks.filter((check) => check.type === 'captureReady').length <= 1,
+    'Supply at most one captureReady condition.',
+  )
+  .describe('Up to twenty Verify checks, with at most one visibleSelectorCount and one captureReady.')

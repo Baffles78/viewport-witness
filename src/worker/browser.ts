@@ -14,6 +14,7 @@ import { createScreenshotAnnotations, type ScreenshotAnnotations } from './annot
 import type { Viewport, ViewportResult, VerifyCheck, VisibleSelectorCount } from '../types.js'
 import { observeVisibleSelectorCount, unavailableSelectorCount } from './visible-selector-count.js'
 import { VIEWPORTS as VP } from '../types.js'
+import { observeCaptureReadiness } from './capture-readiness.js'
 
 import { BrowserObservation, redactOrigin as redactUrl } from './browser-observation.js'
 import {
@@ -157,6 +158,12 @@ export async function runViewportCheck(
       }
     }
 
+    const readinessCheck = checks.find((check) => check.type === 'captureReady')
+    const readinessUrl = page.url()
+    let captureReadiness = readinessCheck
+      ? await observeCaptureReadiness(page, readinessCheck.selector, successfulNavigation && observation.coverage().complete)
+      : undefined
+
     // Accessibility check
     const accessibilityResult = await runAccessibilityCheck(page)
 
@@ -174,9 +181,10 @@ export async function runViewportCheck(
     })
 
     // Declarative, read-only assertions (src/worker/page-assertions.ts).
-    const assertions = checks.filter((check) => check.type !== 'visibleSelectorCount')
+    const assertions = checks.filter((check) => check.type !== 'visibleSelectorCount' && check.type !== 'captureReady')
     const countCheck = checks.find((check) => check.type === 'visibleSelectorCount')
-    const assertionResults = await evaluatePageAssertions(page, assertions, layoutData, [
+    const assertionResults = captureReadiness && captureReadiness !== 'ready'
+      ? undefined : await evaluatePageAssertions(page, assertions, layoutData, [
       ...consoleErrors,
       ...Array.from(
         { length: Math.min(50, observation.javascriptErrorCount) },
@@ -222,13 +230,25 @@ export async function runViewportCheck(
     let screenshotSha256 = ''
     let screenshotDimensions = { w: dimensions.width, h: dimensions.height }
 
+    if (captureReadiness === 'ready' && readinessCheck) {
+      captureReadiness = await observeCaptureReadiness(
+        page, readinessCheck.selector, page.url() === readinessUrl && observation.coverage().complete, false,
+      )
+    }
+
     try {
+      if (captureReadiness && captureReadiness !== 'ready') throw new Error('capture_not_ready')
       await page.screenshot({
         path: screenshotPath,
         fullPage: false,
         type: 'png',
       })
 
+      if (readinessCheck && (page.url() !== readinessUrl || observation.pageCrash || !observation.coverage().complete)) {
+        captureReadiness = 'page_unavailable'
+        await fs.unlink(screenshotPath).catch(() => undefined)
+        throw new Error('capture_page_unavailable')
+      }
       const fileData = await fs.readFile(screenshotPath)
       screenshotBytes = fileData.length
       screenshotSha256 = crypto.createHash('sha256').update(fileData).digest('hex')
@@ -275,7 +295,8 @@ export async function runViewportCheck(
     // The count runs last so the context closes after a timeout instead of
     // sending more browser work to a potentially busy renderer.
     let visibleSelectorCount: VisibleSelectorCount | undefined
-    if (countCheck && successfulNavigation && !observation.pageCrash && observation.coverage().complete) {
+    if (countCheck && (!captureReadiness || captureReadiness === 'ready')
+      && successfulNavigation && !observation.pageCrash && observation.coverage().complete) {
       visibleSelectorCount = await observeVisibleSelectorCount(page, targetUrl, countCheck)
     }
     const scanCoverage = observation.coverage()
@@ -298,6 +319,7 @@ export async function runViewportCheck(
       screenshotBytes,
       screenshotSha256,
       ...(annotations ? { annotations } : {}),
+      ...(captureReadiness ? { captureReadiness } : {}),
       consoleErrors,
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
@@ -311,9 +333,14 @@ export async function runViewportCheck(
       performance: performanceEvidence,
       accessibility: accessibilityResult,
       interactionObservations,
-      ...(assertionResults
-        ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
-        : {}),
+      ...(captureReadiness && captureReadiness !== 'ready' && assertions.length
+        ? { assertions: assertions.map((assertion) => ({
+          assertion, passed: false, measured: false,
+          detail: 'Assertion not measured because required capture readiness was not established.',
+        })) }
+        : assertionResults
+          ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }
+          : {}),
     }
   } finally {
     signal?.removeEventListener('abort', abortHandler)

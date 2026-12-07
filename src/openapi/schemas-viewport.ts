@@ -3,6 +3,11 @@ export const viewportSchemas = {
   ViewportResult: {
     type: 'object',
     properties: {
+      captureReadiness: {
+        type: 'string',
+        enum: ['ready', 'not_ready', 'invalid_selector', 'page_unavailable'],
+        description: 'Present only for an opted-in capture. Failed readiness produces no screenshot for this viewport.',
+      },
       viewport: { type: 'string', enum: ['phonePortrait', 'phoneLandscape', 'desktop'] },
       dimensions: {
         type: 'object',

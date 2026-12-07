@@ -141,7 +141,10 @@ export interface PerformanceEvidence {
   }
 }
 
+export type CaptureReadiness = 'ready' | 'not_ready' | 'invalid_selector' | 'page_unavailable'
+
 export interface ViewportResult {
+  captureReadiness?: CaptureReadiness
   scanCoverage?: import('./report-coverage.js').ScanCoverage
   javascriptErrorCount?: number
   annotations?: import('./worker/annotations.js').ScreenshotAnnotations

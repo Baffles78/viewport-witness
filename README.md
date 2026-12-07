@@ -212,6 +212,13 @@ Local defaults to `PAYMENT_MODE=test`. No CDP keys needed for test mode. Results
 | GET    | `/v1/checks/:id/screenshots/:viewport` | Download screenshot PNG                   |
 | GET    | `/v1/checks/:id/diffs/:viewport`       | Download comparison diff PNG              |
 
+Verify supports one optional `{ "type": "captureReady", "selector": "main article" }` in
+`assertions`. It waits up to two seconds per viewport after navigation for the first CSS match
+to be visible. If readiness cannot be established, the report is inconclusive and omits the
+affected screenshot. A Compare job inherits the marker from its Verify baseline and only
+computes each visual diff when both captures confirmed readiness. Ordinary jobs are unchanged.
+This does not follow links or submit forms; use visible selector counts to verify already-filtered URLs.
+
 ### Page history archive (off by default)
 
 With `ARCHIVE_ENABLED=true`, every completed check, verify and compare report is also copied into a
