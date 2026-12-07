@@ -69,7 +69,7 @@ def read_feedback(database, now):
 
 
 def message(rows, remaining):
-    lines = [f'ViewportWitness: {len(rows)} new feedback submission(s)',
+    lines = [f'ℹ️ FYI | Viewport Witness · Feedback\nNew feedback submissions: {len(rows)}.',
              'Unverified suggestions from agents, not confirmed sales.']
     for row in rows:
         if len(row['body_json']) > 2048:

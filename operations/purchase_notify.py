@@ -51,7 +51,7 @@ def read_candidates(database, directory, now):
 
 
 def message(count):
-    return (f'ViewportWitness: {count} first-observed real purchase(s)\n'
+    return (f'ℹ️ FYI | Viewport Witness · Payments\nNewly observed payers: {count}.\n'
             'Production USDC payment accepted from a newly observed payer. '
             'Report processing is tracked separately.\n'
             'Monitors, test clients and known controlled payments are excluded.\n'
