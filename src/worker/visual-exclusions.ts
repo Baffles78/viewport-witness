@@ -26,14 +26,21 @@ export function decodeBoundedPng(data: Buffer): PNG {
   return PNG.sync.read(data)
 }
 
-/** Raw screenshots stay untouched; exclusions affect pixel evidence alone. */
-export function compareWithExclusions(baseline: Buffer, current: Buffer, input: unknown = []) {
-  const before = decodeBoundedPng(baseline)
-  const after = decodeBoundedPng(current)
+/** Compare already-decoded PNGs against visual exclusions without re-decoding. */
+export function compareDecodedWithExclusions(
+  before: PNG,
+  after: PNG,
+  input: unknown = [],
+  baselineSha256 = '',
+  currentSha256 = '',
+) {
   if (before.width !== after.width || before.height !== after.height) {
     throw new Error('Baseline and current screenshot dimensions must match.')
   }
   const { width, height } = after
+  if (!width || !height || width > 1440 || height > 900 || width * height > MAX_PIXELS) {
+    throw new Error('PNG dimensions exceed the supported viewport bounds.')
+  }
   const exclusions = validateExclusions(input, width, height)
   const totalPixels = width * height
   const { mask: excluded, excludedPixels } = exclusionMask(exclusions, width, height)
@@ -55,8 +62,8 @@ export function compareWithExclusions(baseline: Buffer, current: Buffer, input: 
     summary: {
       schema: 'viewport-witness-local-visual-comparison/v1',
       dimensions: { width, height },
-      baselineSha256: createHash('sha256').update(baseline).digest('hex'),
-      currentSha256: createHash('sha256').update(current).digest('hex'),
+      baselineSha256,
+      currentSha256,
       exclusions,
       excludedPixels,
       includedPixels,
@@ -72,4 +79,17 @@ export function compareWithExclusions(baseline: Buffer, current: Buffer, input: 
     },
     diff: PNG.sync.write(diff),
   }
+}
+
+/** Raw screenshots stay untouched; exclusions affect pixel evidence alone. */
+export function compareWithExclusions(baseline: Buffer, current: Buffer, input: unknown = []) {
+  const before = decodeBoundedPng(baseline)
+  const after = decodeBoundedPng(current)
+  return compareDecodedWithExclusions(
+    before,
+    after,
+    input,
+    createHash('sha256').update(baseline).digest('hex'),
+    createHash('sha256').update(current).digest('hex'),
+  )
 }
