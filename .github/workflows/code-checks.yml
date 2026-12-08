@@ -31,6 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run check:size
+      - run: npm run generate:release-demo -- --check
       - run: npm test
       - run: node --test scripts/registry-publish-guard.test.mjs scripts/check-file-sizes.test.mjs
       - run: node --test scripts/bazaar-coverage.test.mjs

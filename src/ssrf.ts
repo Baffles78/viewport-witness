@@ -347,7 +347,10 @@ async function performDnsLookup(hostname: string): Promise<PublicAddressResult> 
   return { safe: true, addresses }
 }
 
-export async function resolvePublicAddresses(hostname: string): Promise<PublicAddressResult> {
+export async function resolvePublicAddresses(
+  hostname: string,
+  { fresh = false }: { fresh?: boolean } = {},
+): Promise<PublicAddressResult> {
   // If hostname is already an IP, check directly
   if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
     const result = checkIpv4(hostname)
@@ -358,6 +361,8 @@ export async function resolvePublicAddresses(hostname: string): Promise<PublicAd
     const result = checkIpv6(address)
     return { ...result, addresses: result.safe ? [{ address, family: 6 }] : [] }
   }
+
+  if (fresh) return performDnsLookup(hostname)
 
   const cacheKey = hostname.toLowerCase()
   const cached = getCachedDnsResult(cacheKey)
@@ -396,7 +401,8 @@ export async function validatePublicHttpsUrl(rawUrl: string): Promise<Validation
     return { valid: false, reason: 'invalid_url' }
   }
 
-  const dnsResult = await resolveAndCheck(hostname)
+  // The browser resolves these URLs independently; never reuse a prior approval.
+  const dnsResult = await resolvePublicAddresses(hostname, { fresh: true })
   return dnsResult.safe
     ? { valid: true }
     : { valid: false, reason: dnsResult.reason ?? 'blocked_destination' }

@@ -27,6 +27,7 @@
     "check:size": "node scripts/check-file-sizes.mjs",
     "check:discovery": "node scripts/check-agent-discovery.mjs",
     "check:page": "node scripts/first-check.mjs",
+    "generate:release-demo": "node scripts/generate-release-demo-page.mjs",
     "demo:buyer": "node scripts/demo-buyer-workflow.mjs"
   },
   "dependencies": {

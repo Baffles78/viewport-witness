@@ -63,7 +63,7 @@ These rules apply to every agent and person working here. `AGENTS.md` points her
 ### No copies, no hand-edited output
 
 - No `-old`, `-v2`, `-backup` or `copy` files. Git history keeps old versions.
-- Never hand-edit generated or build files: `dist/`, `package-lock.json` (use npm), and `samples/` (regenerate with `scripts/generate-example-sample.mjs` or the release demo scripts).
+- Never hand-edit generated or build files: `dist/`, `package-lock.json` (use npm), and `samples/` (regenerate with `scripts/generate-example-sample.mjs` or the release demo scripts). For release-demo HTML, edit examples/release-demo/index.template.html and run npm run generate:release-demo.
 
 ### Cleaning up
 
