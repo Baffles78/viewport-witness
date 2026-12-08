@@ -8,7 +8,7 @@ import type { QAReport, Viewport, ViewportResult, VisualComparisonResult } from 
 import { VIEWPORT_NAMES } from '../types.js'
 import { buildRepairVerification } from './repair-verification.js'
 import { normalizeVisualExclusions, type VisualExclusions } from '../visual-exclusions.js'
-import { compareWithExclusions } from './visual-exclusions.js'
+import { compareDecodedWithExclusions } from './visual-exclusions.js'
 
 // Compares a finished job with its baseline: pixel diffs per viewport (diff PNGs are
 // written next to the job's screenshots), accessibility ids added/resolved, error counts.
@@ -68,20 +68,18 @@ export async function buildComparison(
       evidenceLimitations.push(`${viewport}: screenshot dimensions are incompatible.`)
       continue
     }
-    const diff = new PNG({ width: currentPng.width, height: currentPng.height })
-    let changedPixels = pixelmatch(
-      baselinePng.data,
-      currentPng.data,
-      diff.data,
-      currentPng.width,
-      currentPng.height,
-      { threshold: 0.1 },
-    )
-    let diffBytes = PNG.sync.write(diff)
+    let changedPixels: number
+    let diffBytes: Buffer
     let exclusionEvidence: Partial<VisualComparisonResult> = {}
     if (exclusions[viewport]?.length) {
       try {
-        const filtered = compareWithExclusions(before, after, exclusions[viewport])
+        const filtered = compareDecodedWithExclusions(
+          baselinePng,
+          currentPng,
+          exclusions[viewport],
+          baselineShot.sha256,
+          currentShot.sha256,
+        )
         changedPixels = filtered.summary.changedPixels
         diffBytes = filtered.diff
         const {
@@ -104,6 +102,17 @@ export async function buildComparison(
         )
         continue
       }
+    } else {
+      const diff = new PNG({ width: currentPng.width, height: currentPng.height })
+      changedPixels = pixelmatch(
+        baselinePng.data,
+        currentPng.data,
+        diff.data,
+        currentPng.width,
+        currentPng.height,
+        { threshold: 0.1 },
+      )
+      diffBytes = PNG.sync.write(diff)
     }
     const diffPath = path.join(screenshotsDir, jobId, `diff-${viewport}.png`)
     await fs.writeFile(diffPath, diffBytes)

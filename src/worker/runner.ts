@@ -4,9 +4,8 @@ import path from 'path'
 import { chromium, type Browser } from 'playwright'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
-import { VIEWPORT_NAMES } from '../types.js'
-import { runViewportCheck } from './browser.js'
 import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
+import { runViewportBatch, type InternalViewportResult } from './viewport-batch.js'
 import { buildVerdict, computeReportStatus } from './verdict.js'
 import { summarizeAccessibility } from './accessibility-summary.js'
 import { buildComparison } from './comparison.js'
@@ -21,8 +20,6 @@ interface QueueItem {
   jobId: string
   paymentMode: string
 }
-
-type InternalViewportResult = Awaited<ReturnType<typeof runViewportCheck>>
 
 export class WorkerRunner {
   private queue: QueueItem[] = []
@@ -275,54 +272,22 @@ export class WorkerRunner {
 
     if (!this.browser) throw new Error('Browser not initialized')
 
-    const viewportResults: Partial<Record<Viewport, InternalViewportResult>> = {}
-    const limitations: string[] = [
-      'Keyboard observations measure potential focusability only; Tab traversal and keyboard activation were not tested.',
-    ]
-
     const readiness = captureReadinessFor(this.store, job)
     const checks = readiness && job.kind === 'compare' ? [readiness] : job.request.assertions ?? []
-    for (const viewport of VIEWPORT_NAMES) {
-      if (signal.aborted) throw new Error('job_aborted')
-      try {
-        const result = await runViewportCheck(
-          this.browser,
-          viewport,
-          job.url,
-          this.screenshotsDir,
-          item.jobId,
-          signal,
-          checks,
-        )
-        viewportResults[viewport] = result
-        if (
-          !result.annotations &&
-          (result.layoutLocatorHints.length > 0 ||
-            result.accessibility.violations.some((v) => v.nodes.some((n) => n.locator)))
-        ) {
-          limitations.push(
-            `viewport:${viewport} annotated screenshot unavailable; inspect original evidence.`,
-          )
-        }
-        if (result.layoutObservation !== 'measured') {
-          limitations.push(`viewport:${viewport} layout observation unavailable.`)
-        }
-        if (result.screenshotBytes > 0) {
-          this.store.recordScreenshot(
-            item.jobId,
-            viewport,
-            result.screenshotPath,
-            result.screenshotSha256,
-            result.screenshotBytes,
-          )
-        }
-      } catch (err: unknown) {
-        if (signal.aborted) throw new Error('job_aborted')
-        limitations.push(
-          `viewport:${viewport} check failed: ${(err as Error).message?.slice(0, 200) ?? 'unknown'}`,
-        )
-      }
-    }
+    const { viewportResults, limitations: viewportLimitations } = await runViewportBatch(
+      this.browser,
+      this.store,
+      this.screenshotsDir,
+      item.jobId,
+      job.url,
+      signal,
+      checks,
+      2,
+    )
+    const limitations: string[] = [
+      'Keyboard observations measure potential focusability only; Tab traversal and keyboard activation were not tested.',
+      ...viewportLimitations,
+    ]
 
     const notReady = readiness ? unreadyViewports(viewportResults, limitations) : false
     const status = notReady ? 'INCONCLUSIVE' : computeReportStatus(viewportResults)

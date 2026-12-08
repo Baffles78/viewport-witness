@@ -181,4 +181,56 @@ describe('hosted worker exclusions and evidence', () => {
       setup.store.close()
     }
   })
+
+  it('decodes and encodes each viewport PNG only once when visualExclusions are present', async () => {
+    const setup = await fixture([0, 9])
+    const readSpy = vi.spyOn(PNG.sync, 'read')
+    const writeSpy = vi.spyOn(PNG.sync, 'write')
+    try {
+      await buildComparison(setup.store, setup.dir, 'current', 'base', setup.current.viewports, {
+        desktop: [{ x: 0, y: 0, width: 1, height: 1 }],
+      })
+      // 3 viewports * (baseline + current) = 6 reads, 3 diff writes (no redundant 2nd pass)
+      expect(readSpy).toHaveBeenCalledTimes(6)
+      expect(writeSpy).toHaveBeenCalledTimes(3)
+    } finally {
+      readSpy.mockRestore()
+      writeSpy.mockRestore()
+      setup.store.close()
+    }
+  })
+
+  it('runs viewports with bounded concurrency=2', async () => {
+    const setup = await fixture()
+    try {
+      let active = 0
+      let maxActive = 0
+      vi.mocked(runViewportCheck).mockImplementation(async (_browser, viewport) => {
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        active--
+        const screenshot = setup.store.getScreenshot('current', viewport)!
+        return {
+          ...makeViewport(viewport),
+          ...setup.current.viewports[viewport]!,
+          screenshotPath: screenshot.path,
+        }
+      })
+      const worker = new WorkerRunner(setup.store, setup.dir, 10000, 'test')
+      const internal = worker as unknown as {
+        browser: object
+        runJob(item: { jobId: string; paymentMode: string }, signal: AbortSignal): Promise<QAReport>
+      }
+      internal.browser = {}
+      const report = await internal.runJob(
+        { jobId: 'current', paymentMode: 'test' },
+        new AbortController().signal,
+      )
+      expect(maxActive).toBe(2)
+      expect(Object.keys(report.viewports)).toEqual([...VIEWPORT_NAMES])
+    } finally {
+      setup.store.close()
+    }
+  })
 })

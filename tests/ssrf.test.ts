@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { validateUrl } from '../src/ssrf.js'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { promises as dns } from 'dns'
+import { clearDnsCache, resolvePublicAddresses, validatePublicHttpsUrl, validateUrl } from '../src/ssrf.js'
 
 describe('validateUrl - blocked URLs', () => {
   const blocked: Array<[string, string]> = [
@@ -126,5 +127,71 @@ describe('validateUrl - invalid input', () => {
 
   it('rejects non-URL string', () => {
     expect(validateUrl('not a url').valid).toBe(false)
+  })
+})
+
+describe('resolvePublicAddresses - bounded DNS cache', () => {
+  afterEach(() => {
+    clearDnsCache()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('caches successful public DNS resolutions within the 20s TTL and deduplicates in-flight lookups', async () => {
+    const v4 = vi.spyOn(dns, 'resolve4').mockResolvedValue(['93.184.216.34'])
+    const v6 = vi.spyOn(dns, 'resolve6').mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' }))
+
+    const concurrent = await Promise.all(
+      Array.from({ length: 10 }, () => validatePublicHttpsUrl('https://cdn.example.com/asset.js')),
+    )
+    expect(concurrent.every((r) => r.valid)).toBe(true)
+    expect(v4).toHaveBeenCalledTimes(1)
+    expect(v6).toHaveBeenCalledTimes(1)
+
+    const repeated = await resolvePublicAddresses('CDN.EXAMPLE.COM')
+    expect(repeated.safe).toBe(true)
+    expect(v4).toHaveBeenCalledTimes(1)
+    expect(v6).toHaveBeenCalledTimes(1)
+  })
+
+  it('never caches DNS failures or blocked resolutions', async () => {
+    const v4 = vi
+      .spyOn(dns, 'resolve4')
+      .mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 'ENOTFOUND' }))
+      .mockResolvedValueOnce(['93.184.216.34'])
+    const v6 = vi.spyOn(dns, 'resolve6').mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' }))
+
+    const first = await resolvePublicAddresses('flaky.example.com')
+    expect(first.safe).toBe(false)
+
+    const second = await resolvePublicAddresses('flaky.example.com')
+    expect(second.safe).toBe(true)
+    expect(v4).toHaveBeenCalledTimes(2)
+    expect(v6).toHaveBeenCalledTimes(2)
+  })
+
+  it('expires cached entries after 20s and bounds cache size to 500 entries', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const v4 = vi.spyOn(dns, 'resolve4').mockResolvedValue(['93.184.216.34'])
+    vi.spyOn(dns, 'resolve6').mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' }))
+
+    await resolvePublicAddresses('host-0.example.com')
+    for (let i = 1; i <= 500; i++) {
+      await resolvePublicAddresses(`host-${i}.example.com`)
+    }
+    expect(v4).toHaveBeenCalledTimes(501)
+
+    // host-0 was evicted when host-500 was inserted
+    await resolvePublicAddresses('host-0.example.com')
+    expect(v4).toHaveBeenCalledTimes(502)
+
+    // host-500 is still cached until 20s elapses
+    await resolvePublicAddresses('host-500.example.com')
+    expect(v4).toHaveBeenCalledTimes(502)
+
+    vi.advanceTimersByTime(20_000)
+    await resolvePublicAddresses('host-500.example.com')
+    expect(v4).toHaveBeenCalledTimes(503)
   })
 })

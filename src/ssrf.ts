@@ -234,24 +234,71 @@ function checkIpv6(addr: string): SafetyResult {
   return { safe: true }
 }
 
-export async function resolvePublicAddresses(hostname: string): Promise<PublicAddressResult> {
-  // If hostname is already an IP, check directly
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
-    const result = checkIpv4(hostname)
-    return { ...result, addresses: result.safe ? [{ address: hostname, family: 4 }] : [] }
-  }
-  if (hostname.startsWith('[') && hostname.endsWith(']')) {
-    const address = hostname.slice(1, -1)
-    const result = checkIpv6(address)
-    return { ...result, addresses: result.safe ? [{ address, family: 6 }] : [] }
-  }
+const DNS_CACHE_TTL_MS = 20_000
+const DNS_CACHE_MAX_ENTRIES = 500
 
+interface DnsCacheEntry {
+  result: PublicAddressResult
+  expiresAt: number
+}
+
+const dnsCache = new Map<string, DnsCacheEntry>()
+const inFlightDns = new Map<string, Promise<PublicAddressResult>>()
+
+export function clearDnsCache(): void {
+  dnsCache.clear()
+  inFlightDns.clear()
+}
+
+function clonePublicAddressResult(result: PublicAddressResult): PublicAddressResult {
+  return {
+    ...result,
+    addresses: result.addresses.map((entry) => ({ ...entry })),
+  }
+}
+
+function getCachedDnsResult(key: string): PublicAddressResult | null {
+  const entry = dnsCache.get(key)
+  if (!entry) return null
+  if (Date.now() >= entry.expiresAt) {
+    dnsCache.delete(key)
+    return null
+  }
+  dnsCache.delete(key)
+  dnsCache.set(key, entry)
+  return clonePublicAddressResult(entry.result)
+}
+
+function setCachedDnsResult(key: string, result: PublicAddressResult): void {
+  if (!result.safe || result.addresses.length === 0) return
+  const now = Date.now()
+  if (dnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of dnsCache) {
+      if (now >= v.expiresAt) dnsCache.delete(k)
+    }
+  }
+  while (dnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+    const oldest = dnsCache.keys().next().value
+    if (oldest === undefined) break
+    dnsCache.delete(oldest)
+  }
+  dnsCache.set(key, {
+    result: clonePublicAddressResult(result),
+    expiresAt: now + DNS_CACHE_TTL_MS,
+  })
+}
+
+async function performDnsLookup(hostname: string): Promise<PublicAddressResult> {
   const errors: string[] = []
   const addresses: Array<{ address: string; family: 4 | 6 }> = []
 
-  try {
-    const v4Addrs = await dns.resolve4(hostname)
-    for (const addr of v4Addrs) {
+  const [v4Outcome, v6Outcome] = await Promise.allSettled([
+    dns.resolve4(hostname),
+    dns.resolve6(hostname),
+  ])
+
+  if (v4Outcome.status === 'fulfilled') {
+    for (const addr of v4Outcome.value) {
       const result = checkIpv4(addr)
       if (!result.safe) {
         return {
@@ -262,17 +309,15 @@ export async function resolvePublicAddresses(hostname: string): Promise<PublicAd
       }
       addresses.push({ address: addr, family: 4 })
     }
-  } catch (err: unknown) {
-    // ENOTFOUND is expected for non-existent hostnames; collect for later
-    const code = (err as NodeJS.ErrnoException).code
+  } else {
+    const code = (v4Outcome.reason as NodeJS.ErrnoException).code
     if (code !== 'ENOTFOUND' && code !== 'ENODATA') {
       errors.push(`ipv4_resolve_error:${code}`)
     }
   }
 
-  try {
-    const v6Addrs = await dns.resolve6(hostname)
-    for (const addr of v6Addrs) {
+  if (v6Outcome.status === 'fulfilled') {
+    for (const addr of v6Outcome.value) {
       const result = checkIpv6(addr)
       if (!result.safe) {
         return {
@@ -283,8 +328,8 @@ export async function resolvePublicAddresses(hostname: string): Promise<PublicAd
       }
       addresses.push({ address: addr, family: 6 })
     }
-  } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException).code
+  } else {
+    const code = (v6Outcome.reason as NodeJS.ErrnoException).code
     if (code !== 'ENOTFOUND' && code !== 'ENODATA') {
       errors.push(`ipv6_resolve_error:${code}`)
     }
@@ -300,6 +345,36 @@ export async function resolvePublicAddresses(hostname: string): Promise<PublicAd
   }
 
   return { safe: true, addresses }
+}
+
+export async function resolvePublicAddresses(hostname: string): Promise<PublicAddressResult> {
+  // If hostname is already an IP, check directly
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+    const result = checkIpv4(hostname)
+    return { ...result, addresses: result.safe ? [{ address: hostname, family: 4 }] : [] }
+  }
+  if (hostname.startsWith('[') && hostname.endsWith(']')) {
+    const address = hostname.slice(1, -1)
+    const result = checkIpv6(address)
+    return { ...result, addresses: result.safe ? [{ address, family: 6 }] : [] }
+  }
+
+  const cacheKey = hostname.toLowerCase()
+  const cached = getCachedDnsResult(cacheKey)
+  if (cached) return cached
+
+  const pending = inFlightDns.get(cacheKey)
+  if (pending) return clonePublicAddressResult(await pending)
+
+  const lookupPromise = performDnsLookup(hostname)
+  inFlightDns.set(cacheKey, lookupPromise)
+  try {
+    const result = await lookupPromise
+    setCachedDnsResult(cacheKey, result)
+    return clonePublicAddressResult(result)
+  } finally {
+    inFlightDns.delete(cacheKey)
+  }
 }
 
 export async function resolveAndCheck(hostname: string): Promise<SafetyResult> {
