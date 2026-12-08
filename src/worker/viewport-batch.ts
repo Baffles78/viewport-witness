@@ -53,8 +53,12 @@ export async function runViewportBatch(
     }
   }
 
-  await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+  // Keep the runner's work promise pending until all browser work actually settles.
+  const outcomes = await Promise.allSettled(Array.from({ length: workerCount }, () => runWorker()))
   if (signal.aborted) throw new Error('job_aborted')
+  for (const outcome of outcomes) {
+    if (outcome.status === 'rejected') throw outcome.reason
+  }
 
   const viewportResults: Partial<Record<Viewport, InternalViewportResult>> = {}
   const limitations: string[] = []

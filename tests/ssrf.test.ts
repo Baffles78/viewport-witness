@@ -142,9 +142,9 @@ describe('resolvePublicAddresses - bounded DNS cache', () => {
     const v6 = vi.spyOn(dns, 'resolve6').mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' }))
 
     const concurrent = await Promise.all(
-      Array.from({ length: 10 }, () => validatePublicHttpsUrl('https://cdn.example.com/asset.js')),
+      Array.from({ length: 10 }, () => resolvePublicAddresses('cdn.example.com')),
     )
-    expect(concurrent.every((r) => r.valid)).toBe(true)
+    expect(concurrent.every((r) => r.safe)).toBe(true)
     expect(v4).toHaveBeenCalledTimes(1)
     expect(v6).toHaveBeenCalledTimes(1)
 
@@ -152,6 +152,16 @@ describe('resolvePublicAddresses - bounded DNS cache', () => {
     expect(repeated.safe).toBe(true)
     expect(v4).toHaveBeenCalledTimes(1)
     expect(v6).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks DNS freshly for HTTPS validation even when address lookup has a cached answer', async () => {
+    const v4 = vi.spyOn(dns, 'resolve4').mockResolvedValue(['93.184.216.34'])
+    vi.spyOn(dns, 'resolve6').mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' }))
+
+    await expect(resolvePublicAddresses('cdn.example.com')).resolves.toMatchObject({ safe: true })
+    await expect(validatePublicHttpsUrl('https://cdn.example.com/style.css')).resolves.toEqual({ valid: true })
+    await expect(validatePublicHttpsUrl('https://cdn.example.com/image.png')).resolves.toEqual({ valid: true })
+    expect(v4).toHaveBeenCalledTimes(3)
   })
 
   it('never caches DNS failures or blocked resolutions', async () => {

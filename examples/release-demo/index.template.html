@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
+    <title>Before and after a deployment check | ViewportWitness</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --ink: #0f172a;
+        --muted: #475569;
+        --border: #cbd5e1;
+        --accent: #0f766e;
+        --accent-soft: #ccfbf1;
+        --accent-ink: #115e59;
+        --fail-bg: #fee2e2;
+        --fail-ink: #991b1b;
+        --pass-bg: #dcfce7;
+        --pass-ink: #166534;
+        --warn-bg: #fef3c7;
+        --warn-ink: #92400e;
+        --code-bg: #f1f5f9;
+        --focus: #0d9488;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1120;
+          --surface: #111827;
+          --ink: #f1f5f9;
+          --muted: #94a3b8;
+          --border: #334155;
+          --accent: #2dd4bf;
+          --accent-soft: #134e4a;
+          --accent-ink: #99f6e4;
+          --fail-bg: #7f1d1d;
+          --fail-ink: #fecaca;
+          --pass-bg: #14532d;
+          --pass-ink: #bbf7d0;
+          --warn-bg: #451a03;
+          --warn-ink: #fde68a;
+          --code-bg: #0f172a;
+          --focus: #2dd4bf;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 400 1rem/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        text-rendering: optimizeLegibility;
+      }
+      ::selection {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+      .skip-link {
+        position: absolute;
+        left: -9999px;
+        top: auto;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      .skip-link:focus {
+        position: fixed;
+        left: 1rem;
+        top: 1rem;
+        width: auto;
+        height: auto;
+        padding: 0.55rem 0.9rem;
+        background: var(--surface);
+        color: var(--ink);
+        border: 2px solid var(--focus);
+        border-radius: 8px;
+        z-index: 100;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 3px;
+      }
+      a:hover {
+        opacity: 0.85;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      .wrap {
+        max-width: 58rem;
+        margin: 0 auto;
+        padding: 1.25rem 1.25rem 3.5rem;
+      }
+      .site-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+        padding-bottom: 1.25rem;
+        margin-bottom: 2rem;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 1.05rem;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        font-size: 0.92rem;
+      }
+      .nav a {
+        color: var(--muted);
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .nav a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+      }
+      h1,
+      h2 {
+        line-height: 1.22;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+        scroll-margin-top: 1.5rem;
+      }
+      h1 {
+        font-size: clamp(1.7rem, 3.4vw, 2.35rem);
+        margin: 0 0 0.85rem;
+      }
+      h2 {
+        font-size: 1.25rem;
+        margin: 0 0 0.65rem;
+      }
+      p {
+        margin: 0 0 1rem;
+        max-width: 68ch;
+      }
+      .notice {
+        padding: 0.95rem 1.1rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--warn-bg);
+        color: var(--warn-ink);
+        margin: 1rem 0 1.75rem;
+        max-width: 68ch;
+      }
+      .compare-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+        gap: 1rem;
+        margin: 1.5rem 0;
+      }
+      .panel {
+        padding: 1.2rem;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      .panel ul,
+      .panel ol {
+        margin: 0.75rem 0 0;
+        padding-left: 1.25rem;
+      }
+      .panel li {
+        margin-bottom: 0.45rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.18rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        vertical-align: middle;
+        margin-left: 0.35rem;
+      }
+      .badge-fail {
+        background: var(--fail-bg);
+        color: var(--fail-ink);
+      }
+      .badge-pass {
+        background: var(--pass-bg);
+        color: var(--pass-ink);
+      }
+      .section-block {
+        margin: 2rem 0;
+        padding: 1.2rem;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+        background: var(--code-bg);
+        padding: 0.15rem 0.35rem;
+        border-radius: 5px;
+      }
+      .site-footer {
+        margin-top: 2.5rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/agents">ViewportWitness</a>
+        <nav class="nav" aria-label="Primary">
+          <a href="/agents">Overview</a>
+          <a href="/quickstart">Quickstart</a>
+          <a href="/samples/example/">Example Report</a>
+          <a href="proof.json">Proof JSON</a>
+        </nav>
+      </header>
+      <main id="main">
+        <h1>Catch a broken release, then verify the fix</h1>
+        <p class="notice">
+          <strong>Synthetic demonstration, not customer evidence.</strong> These are real Chromium
+          captures and reports from a fictional product page. The test supplies local HTML through
+          an isolated transport; it does not scan the real Example Domain website. No on-chain
+          payment, funded wallet, or production API call was used.
+        </p>
+
+        <div class="compare-grid">
+          <section class="panel" aria-labelledby="before-heading">
+            <h2 id="before-heading">Before: <span class="badge badge-fail">FAIL</span></h2>
+            <p>
+              The first release has a fixed-width hero that overflows both phone views, a button
+              without an accessible name, and a JavaScript initialization error. The report found
+              eight blocking observations across the three views, representing three problem types.
+            </p>
+            <ul>
+              <li><a href="broken/phonePortrait.png">Broken phone portrait (375 × 812)</a></li>
+              <li><a href="broken/phoneLandscape.png">Broken phone landscape (812 × 375)</a></li>
+              <li><a href="broken/desktop.png">Broken desktop (1440 × 900)</a></li>
+              <li>
+                <a href="broken/report.md">Findings and suggested fixes</a> ·
+                <a href="broken/report.json">Full JSON report</a>
+              </li>
+            </ul>
+          </section>
+
+          <section class="panel" aria-labelledby="after-heading">
+            <h2 id="after-heading">After: <span class="badge badge-pass">PASS</span></h2>
+            <p>
+              The repeat check found zero blocking issues, zero warnings, and no overflow in any
+              view. This is evidence for this fixture at one point in time; it is not a guarantee
+              about other pages or interactions.
+            </p>
+            <ul>
+              <li><a href="fixed/phonePortrait.png">Fixed phone portrait (375 × 812)</a></li>
+              <li><a href="fixed/phoneLandscape.png">Fixed phone landscape (812 × 375)</a></li>
+              <li><a href="fixed/desktop.png">Fixed desktop (1440 × 900)</a></li>
+              <li>
+                <a href="fixed/report.md">Repeat-check result</a> ·
+                <a href="fixed/report.json">Full JSON report</a>
+              </li>
+            </ul>
+          </section>
+        </div>
+
+        <section class="panel" aria-labelledby="changes-heading">
+          <h2 id="changes-heading">What changed between checks</h2>
+          <ol>
+            <li>Removed the fixed minimum width and let plan cards wrap cleanly.</li>
+            <li>Added an accessible button label and an explicit email label.</li>
+            <li>Removed the demonstrated JavaScript initialization failure.</li>
+          </ol>
+        </section>
+
+        <section class="section-block" aria-labelledby="workflow-heading">
+          <h2 id="workflow-heading">The buyer workflow tested</h2>
+          <p>
+            Discovery, an unpaid quote, explicit bounded authorization through the real Base x402
+            SDK, accepted jobs, asynchronous polling, browser reports, and resuming without another
+            authorization. Two cryptographic signatures were verified locally; payment acceptance
+            was simulated and no funds moved.
+          </p>
+          <p>
+            <a href="proof.json">Read the proof and limitations</a>. Run the same isolated
+            demonstration from a development checkout with <code>npm run demo:buyer</code>.
+          </p>
+        </section>
+
+        <section class="section-block" aria-labelledby="try-heading">
+          <h2 id="try-heading">Try your deployment</h2>
+          <p>
+            One standard public-page check costs $0.08 USDC.
+            <a href="https://github.com/Baffles78/viewport-witness/blob/main/docs/QUICKSTART.md"
+              >Start with an unpaid one-command preview</a
+            >
+            or open the <a href="/quickstart">interactive quickstart</a>. An existing signing-capable
+            wallet and explicit spending approval are needed for execution. Public HTTPS pages only.
+          </p>
+        </section>
+      </main>
+      <footer class="site-footer">
+        <a href="/agents">Overview</a>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms</a>
+      </footer>
+    </div>
+  </body>
+</html>
