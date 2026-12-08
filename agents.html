@@ -3,12 +3,288 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
     <title>Check a deployed website before sign-off | ViewportWitness</title>
     <meta
       name="description"
       content="Check a deployed public website before sign-off: screenshots, accessibility and layout evidence across three screen sizes, without setting up a browser. MCP and x402 access."
     />
     <link rel="canonical" href="https://qa.honeygate.app/agents" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --ink: #0f172a;
+        --muted: #475569;
+        --border: #cbd5e1;
+        --accent: #0f766e;
+        --accent-soft: #ccfbf1;
+        --accent-ink: #115e59;
+        --code-bg: #f1f5f9;
+        --focus: #0d9488;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1120;
+          --surface: #111827;
+          --ink: #f1f5f9;
+          --muted: #94a3b8;
+          --border: #334155;
+          --accent: #2dd4bf;
+          --accent-soft: #134e4a;
+          --accent-ink: #99f6e4;
+          --code-bg: #0f172a;
+          --focus: #2dd4bf;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 400 1rem/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        text-rendering: optimizeLegibility;
+      }
+      ::selection {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+      .skip-link {
+        position: absolute;
+        left: -9999px;
+        top: auto;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      .skip-link:focus {
+        position: fixed;
+        left: 1rem;
+        top: 1rem;
+        width: auto;
+        height: auto;
+        padding: 0.55rem 0.9rem;
+        background: var(--surface);
+        color: var(--ink);
+        border: 2px solid var(--focus);
+        border-radius: 8px;
+        z-index: 100;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 3px;
+      }
+      a:hover {
+        opacity: 0.85;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      .wrap {
+        max-width: 56rem;
+        margin: 0 auto;
+        padding: 1.25rem 1.25rem 3.5rem;
+      }
+      .site-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+        padding-bottom: 1.25rem;
+        margin-bottom: 2.25rem;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 1.05rem;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        font-size: 0.92rem;
+      }
+      .nav a {
+        color: var(--muted);
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .nav a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+      }
+      h1,
+      h2 {
+        line-height: 1.22;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+        scroll-margin-top: 1.5rem;
+      }
+      h1 {
+        font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+        margin: 0 0 0.85rem;
+      }
+      h2 {
+        font-size: 1.35rem;
+        margin: 2.5rem 0 0.85rem;
+      }
+      p {
+        margin: 0 0 1rem;
+        max-width: 68ch;
+      }
+      .lead {
+        font-size: 1.1rem;
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+        margin: 1.5rem 0;
+      }
+      .btn-primary {
+        display: inline-block;
+        padding: 0.65rem 1.1rem;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      @media (prefers-color-scheme: dark) {
+        .btn-primary {
+          color: #042f2e;
+        }
+      }
+      .btn-secondary {
+        display: inline-block;
+        padding: 0.6rem 1rem;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .pricing-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+        gap: 0.85rem;
+        margin: 1.5rem 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .price-card {
+        padding: 1rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+      }
+      .price-card strong {
+        display: block;
+        font-size: 1.1rem;
+        margin-bottom: 0.2rem;
+      }
+      .price-card span {
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+        background: var(--code-bg);
+        padding: 0.15rem 0.35rem;
+        border-radius: 5px;
+      }
+      .callout {
+        margin: 1.5rem 0;
+        padding: 1rem 1.15rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        max-width: 68ch;
+      }
+      .callout p:last-child {
+        margin-bottom: 0;
+      }
+      .steps {
+        padding-left: 1.35rem;
+        margin: 1rem 0 1.25rem;
+        max-width: 68ch;
+      }
+      .steps li {
+        margin-bottom: 0.75rem;
+        padding-left: 0.25rem;
+      }
+      .steps li::marker {
+        font-weight: 700;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+      .tools {
+        display: grid;
+        gap: 0.75rem;
+        margin: 1rem 0 0;
+        padding: 0;
+      }
+      .tool-item {
+        padding: 1rem 1.1rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+      }
+      .tool-item dt {
+        font-weight: 600;
+        margin-bottom: 0.35rem;
+      }
+      .tool-item dd {
+        margin: 0;
+        color: var(--muted);
+        max-width: 68ch;
+      }
+      .discovery-list {
+        list-style: none;
+        padding: 0;
+        margin: 1rem 0 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+        gap: 0.65rem;
+      }
+      .discovery-list a {
+        display: block;
+        padding: 0.75rem 0.95rem;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .discovery-list a:hover {
+        border-color: var(--accent);
+      }
+      .site-footer {
+        margin-top: 3rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+    </style>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -29,97 +305,148 @@
     </script>
   </head>
   <body>
-    <main>
-      <h1>Check a deployed website before sign-off</h1>
-      <p>
-        Get screenshots, accessibility findings, and layout evidence across three screen sizes,
-        without setting up a browser. For coding agents and release checks on public HTTPS pages.
-      </p>
-      <p>
-        <a href="/samples/example/">See a complete sample report and three screenshots</a> — a
-        static local-test demonstration, free to view.
-      </p>
-      <p>
-        Standard browser QA costs $0.08 USDC per page. Assertions cost $0.10 and include browser QA;
-        a comparison costs $0.12 and needs an unexpired baseline. Reports are retained for seven
-        days.
-      </p>
-      <p>
-        Connect an MCP client to <code>https://qa.honeygate.app/mcp</code>, or use the x402 HTTP
-        endpoints directly. Paid calls settle in USDC. Report retrieval is free.
-      </p>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/agents">ViewportWitness</a>
+        <nav class="nav" aria-label="Primary">
+          <a href="https://qa.honeygate.app/quickstart">Quickstart</a>
+          <a href="/samples/example/">Example Report</a>
+          <a href="/samples/release-demo/">Before/After Demo</a>
+          <a href="/openapi.json">OpenAPI</a>
+        </nav>
+      </header>
 
-      <h2>Start with a deployment check</h2>
-      <p>
-        <a href="/samples/release-demo/"
-          >See a broken release, the findings, and the verified fix</a
-        >
-        — a clearly labeled synthetic demonstration of the complete workflow.
-      </p>
-      <ol>
-        <li>Review the free sample to understand the evidence and its limits.</li>
-        <li>
-          Use the
-          <a href="https://qa.honeygate.app/quickstart"
-            >first-purchase quickstart</a
-          >
-          to preview price, network, token and recipient without loading a wallet.
-        </li>
-        <li>
-          Follow the guide to configure your existing wallet (including the CDP shortcut),
-          explicitly approve spending, then inspect the saved report. Retrieve an accepted job
-          again with wallet-free recovery.
-          Connecting MCP alone does not enable payments.
-        </li>
-      </ol>
-      <p>
-        Public HTTPS pages only: authenticated sites and private staging networks are outside this
-        offer. A report supplies evidence for your decision; it does not authorize deployment.
-      </p>
-      <h2>Choose a tool by intent</h2>
-      <dl>
-        <dt><code>check_page</code> — browser QA and screenshots</dt>
-        <dd>
-          Use for broad responsive-layout, accessibility, console, network, and performance evidence
-          across phone portrait, phone landscape, and desktop.
-        </dd>
+      <main id="main">
+        <h1>Check a deployed website before sign-off</h1>
+        <p class="lead">
+          Get screenshots, accessibility findings, and layout evidence across phone portrait, phone
+          landscape, and desktop without running or maintaining a browser. Built for coding agents
+          and release checks on public HTTPS pages.
+        </p>
 
-        <dt><code>verify_page</code> — website assertions</dt>
-        <dd>
-          Use when an agent has explicit pass/fail assertions such as visible text, a title, a
-          selector, horizontal overflow, or console errors. Includes the full browser QA pass.
-        </dd>
+        <div class="actions">
+          <a class="btn-primary" href="/samples/example/">Inspect a free sample report</a>
+          <a class="btn-secondary" href="/samples/release-demo/">See a broken-to-fixed release demo</a>
+        </div>
 
-        <dt><code>compare_page</code> — visual regression testing</dt>
-        <dd>
-          Use after a baseline check to compare screenshots, accessibility issues, errors, and
-          performance evidence.
-        </dd>
+        <div class="pricing-grid" aria-label="Pricing overview">
+          <div class="price-card">
+            <strong>$0.08 USDC</strong>
+            <span>Standard browser QA per page</span>
+          </div>
+          <div class="price-card">
+            <strong>$0.10 USDC</strong>
+            <span>Assertions + full browser QA</span>
+          </div>
+          <div class="price-card">
+            <strong>$0.12 USDC</strong>
+            <span>Visual comparison against a baseline</span>
+          </div>
+          <div class="price-card">
+            <strong>Free</strong>
+            <span>Report retrieval · retained 7 days</span>
+          </div>
+        </div>
 
-        <dt><code>extract_page</code> — webpage to Markdown</dt>
-        <dd>
-          Use to turn one public HTML page into deterministic clean Markdown without browser
-          execution.
-        </dd>
+        <p>
+          Connect an MCP client to <code>https://qa.honeygate.app/mcp</code>, or call the x402 HTTP
+          endpoints directly. Paid calls settle in USDC; polling and retrieving completed reports is
+          free.
+        </p>
 
-        <dt><code>web_release_gate</code> — passive website security review</dt>
-        <dd>
-          Use to review security headers, cookie flags, mixed content, cross-origin script
-          integrity, and server disclosure without probing.
-        </dd>
+        <h2>Start with a deployment check</h2>
+        <p>
+          Want to see the full loop first?
+          <a href="/samples/release-demo/">Walk through a broken release, the findings, and the verified fix</a>
+          in our labeled synthetic demonstration.
+        </p>
+        <ol class="steps">
+          <li>Review the free sample report to see the exact evidence and limits.</li>
+          <li>
+            Open the
+            <a href="https://qa.honeygate.app/quickstart">first-purchase quickstart</a>
+            to preview price, network, token, and recipient without loading a wallet.
+          </li>
+          <li>
+            Follow the guide to connect your existing wallet (including the CDP shortcut),
+            explicitly approve spending, and inspect the saved report. You can retrieve an
+            accepted job again later without a wallet. Connecting MCP alone does not enable
+            payments.
+          </li>
+        </ol>
 
-        <dt><code>get_report</code> — free report retrieval</dt>
-        <dd>Use to poll a submitted job and retrieve its completed structured evidence.</dd>
-      </dl>
+        <div class="callout">
+          <p>
+            <strong>Scope and limits:</strong> Public HTTPS pages only. Authenticated sites and
+            private staging networks are outside this offer. A report gives you evidence for your
+            release decision; it does not authorize deployment.
+          </p>
+        </div>
 
-      <h2>Machine-readable discovery</h2>
-      <ul>
-        <li><a href="/.well-known/mcp.json">MCP server manifest</a></li>
-        <li><a href="/.well-known/x402">x402 products and payment rails</a></li>
-        <li><a href="/openapi.json">OpenAPI 3.1 contract</a></li>
-        <li><a href="/llms.txt">Agent usage guide</a></li>
-        <li><a href="/skill.md">Agent skill instructions</a></li>
-      </ul>
-    </main>
+        <h2>Choose a tool by intent</h2>
+        <dl class="tools">
+          <div class="tool-item">
+            <dt><code>check_page</code> — browser QA and screenshots</dt>
+            <dd>
+              Broad responsive-layout, accessibility, console, network, and performance evidence
+              across phone portrait, phone landscape, and desktop.
+            </dd>
+          </div>
+
+          <div class="tool-item">
+            <dt><code>verify_page</code> — website assertions</dt>
+            <dd>
+              Explicit pass/fail assertions for visible text, page title, selectors, horizontal
+              overflow, or console errors. Includes the full browser QA pass.
+            </dd>
+          </div>
+
+          <div class="tool-item">
+            <dt><code>compare_page</code> — visual regression testing</dt>
+            <dd>
+              Run after a baseline check to compare screenshots, accessibility issues, errors, and
+              performance evidence between builds.
+            </dd>
+          </div>
+
+          <div class="tool-item">
+            <dt><code>extract_page</code> — webpage to Markdown</dt>
+            <dd>
+              Turn a public HTML page into deterministic, clean Markdown without browser execution
+              ($0.005 USDC).
+            </dd>
+          </div>
+
+          <div class="tool-item">
+            <dt><code>web_release_gate</code> — passive website security review</dt>
+            <dd>
+              Review security headers, cookie flags, mixed content, cross-origin script integrity,
+              and server disclosure without active probing ($0.05 USDC).
+            </dd>
+          </div>
+
+          <div class="tool-item">
+            <dt><code>get_report</code> — free report retrieval</dt>
+            <dd>Poll a submitted job and retrieve its completed structured evidence.</dd>
+          </div>
+        </dl>
+
+        <h2>Machine-readable discovery</h2>
+        <ul class="discovery-list">
+          <li><a href="/.well-known/mcp.json">MCP server manifest</a></li>
+          <li><a href="/.well-known/x402">x402 products and payment rails</a></li>
+          <li><a href="/openapi.json">OpenAPI 3.1 contract</a></li>
+          <li><a href="/llms.txt">Agent usage guide (llms.txt)</a></li>
+          <li><a href="/skill.md">Agent skill instructions</a></li>
+        </ul>
+      </main>
+
+      <footer class="site-footer">
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms</a>
+        <a href="https://qa.honeygate.app/quickstart">Quickstart</a>
+      </footer>
+    </div>
   </body>
 </html>
