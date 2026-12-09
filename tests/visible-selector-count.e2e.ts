@@ -26,8 +26,8 @@ const html = `<!doctype html><html lang="en"><head><title>Tasks</title></head>
     <p class="card" style="width:0;height:0;overflow:hidden">Zero area</p>
     <div style="height:1100px"></div>
     <p class="card">Visible below fold</p>
+    <p id="late-article" hidden>Rendered article ready</p>
   </main>
-  <p id="late-article" hidden>Rendered article ready</p>
   <script>setTimeout(() => document.querySelector('#late-article').hidden = false, 800)</script>
   <script>history.replaceState(null, '', '/results?state=OPEN&private=omit&extra=server#fragment')</script>
   </body></html>`
@@ -184,6 +184,7 @@ describe('Verify visible selector count through HTTP and MCP in test mode', () =
     const response = await submit([{ type: 'captureReady', selector: '#late-article' }, countOf('.absent')])
     expect(response.status).toBe(202)
     const report = await finished((await response.json()).id)
+    expect(report.verdict).toEqual(baseline.verdict)
     expectCount(report, 0, 0)
     const compareResponse = await fetch(baseUrl + '/v1/compare', {
       method: 'POST',
