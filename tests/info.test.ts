@@ -134,6 +134,15 @@ describe('GET /llms.txt', () => {
     expect(text).toContain('https://qa.honeygate.app')
   })
 
+  it('includes live demo URLs, MCP endpoint, and RegistryHound cross-link', async () => {
+    const { port } = await startServer(makeConfig())
+    const res = await fetch(`http://127.0.0.1:${port}/llms.txt`)
+    const text = await res.text()
+    expect(text).toContain('https://qa.honeygate.app/samples/release-demo/')
+    expect(text).toContain('https://qa.honeygate.app/mcp')
+    expect(text).toContain('https://registryhound.com/')
+  })
+
   it('does not claim the service is test/default or mainnet-disabled', async () => {
     const { port } = await startServer(makeConfig())
     const res = await fetch(`http://127.0.0.1:${port}/llms.txt`)
@@ -214,6 +223,12 @@ describe('agent discovery pages', () => {
       expect(text).toContain(tool)
     }
     expect(text).toContain('https://qa.honeygate.app/mcp')
+    expect(text).toContain('"@type": "SoftwareApplication"')
+    expect(text).toContain('Catch broken UIs shipped by AI coding agents before merge')
+    expect(text).toContain('Claude Code')
+    expect(text).toContain('Codex')
+    expect(text).toContain('Cursor')
+    expect(text).toContain('https://registryhound.com/')
   })
 
   it('serves robots.txt with the public sitemap URL', async () => {
@@ -232,6 +247,8 @@ describe('agent discovery pages', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toMatch(/xml/)
     expect(text).toContain('https://qa.honeygate.app/agents')
+    expect(text).toContain('https://qa.honeygate.app/quickstart')
+    expect(text).toContain('https://qa.honeygate.app/samples/release-demo/')
     expect(text).toContain('https://qa.honeygate.app/openapi.json')
   })
 })
