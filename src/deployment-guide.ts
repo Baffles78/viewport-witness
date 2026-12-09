@@ -44,7 +44,9 @@ export function deploymentGuideHtml(guide: ReturnType<typeof deploymentGuide>): 
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
-<title>Check, fix, and compare | ViewportWitness</title>
+<title>30-second quickstart: Check, fix, and compare | ViewportWitness</title>
+<meta name="description" content="Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Free dry-run preview for Claude Code, Codex, and Cursor.">
+<link rel="canonical" href="https://qa.honeygate.app/quickstart">
 <style>
 :root{color-scheme:light dark;--bg:#f8fafc;--surface:#ffffff;--surface-alt:#f1f5f9;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#0f766e;--accent-soft:#ccfbf1;--accent-ink:#115e59;--code-bg:#f1f5f9;--focus:#0d9488}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1120;--surface:#111827;--surface-alt:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#2dd4bf;--accent-soft:#134e4a;--accent-ink:#99f6e4;--code-bg:#0f172a;--focus:#2dd4bf}}
@@ -97,7 +99,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 </header>
 <main id="main">
   <h1>Check your deployment, fix what matters, and compare the next build.</h1>
-  <p class="lead">Three-viewport browser evidence and a prioritized fix list, without installing or maintaining a headless browser.</p>
+  <p class="lead">Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Built for Claude Code, Codex, and Cursor with zero local browser setup.</p>
   <div class="meta-row">
     <span class="pill">Standard check: $${escape(guide.priceUsdc)} USDC</span>
     <span class="pill">Comparison: $${escape(guide.comparisonPriceUsdc)} USDC (separate purchase)</span>
@@ -121,6 +123,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
   <a href="/openapi.json">HTTP API</a>
   <a href="/privacy">Privacy policy</a>
   <a href="/terms">Terms</a>
+  <a href="https://registryhound.com/" rel="noopener noreferrer">RegistryHound (U.S. Registry MCP)</a>
 </footer>
 </div>
 </body>

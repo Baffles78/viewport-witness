@@ -204,7 +204,15 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   })
 
   router.get('/sitemap.xml', (_req: Request, res: Response) => {
-    const paths = ['/agents', '/samples/example/', '/llms.txt', '/skill.md', '/openapi.json']
+    const paths = [
+      '/agents',
+      '/quickstart',
+      '/samples/example/',
+      '/samples/release-demo/',
+      '/llms.txt',
+      '/skill.md',
+      '/openapi.json',
+    ]
     const urls = paths.map((path) => `  <url><loc>${PUBLIC_BASE_URL}${path}</loc></url>`).join('\n')
     res
       .type('application/xml')

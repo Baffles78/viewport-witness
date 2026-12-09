@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
-    <title>Check a deployed website before sign-off | ViewportWitness</title>
+    <title>Catch broken UIs before merge | ViewportWitness for Claude Code, Codex &amp; Cursor</title>
     <meta
       name="description"
-      content="Check a deployed public website before sign-off: screenshots, accessibility and layout evidence across three screen sizes, without setting up a browser. MCP and x402 access."
+      content="Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Automated 3-viewport screenshots, accessibility, and layout verification via HTTP and MCP for Claude Code, Codex, and Cursor."
     />
     <link rel="canonical" href="https://qa.honeygate.app/agents" />
     <style>
@@ -293,7 +293,21 @@
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Web",
         "url": "https://qa.honeygate.app/agents",
-        "description": "Check a deployed public website before sign-off: three-screen-size screenshots, accessibility and layout evidence without setting up a browser.",
+        "installUrl": "https://qa.honeygate.app/quickstart",
+        "description": "Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Automated three-viewport screenshots, accessibility, and layout verification via HTTP and MCP for Claude Code, Codex, and Cursor.",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Apex Labs"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0.08",
+          "priceCurrency": "USD",
+          "description": "Pay-per-check in USDC via x402; free report retrieval and dry-run preview"
+        },
+        "sameAs": [
+          "https://github.com/Baffles78/viewport-witness"
+        ],
         "featureList": [
           "Three-viewport browser QA",
           "Website assertion testing",
@@ -318,16 +332,17 @@
       </header>
 
       <main id="main">
-        <h1>Check a deployed website before sign-off</h1>
+        <h1>Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run</h1>
         <p class="lead">
-          Get screenshots, accessibility findings, and layout evidence across phone portrait, phone
-          landscape, and desktop without running or maintaining a browser. Built for coding agents
-          and release checks on public HTTPS pages.
+          Built for Claude Code, Codex, and Cursor builders: get three-viewport screenshots,
+          axe-core accessibility findings, and layout overflow evidence over HTTP or MCP without
+          running a local browser or dumping raw DOM into context.
         </p>
 
         <div class="actions">
-          <a class="btn-primary" href="/samples/example/">Inspect a free sample report</a>
-          <a class="btn-secondary" href="/samples/release-demo/">See a broken-to-fixed release demo</a>
+          <a class="btn-primary" href="https://qa.honeygate.app/quickstart">Run 30-second quickstart</a>
+          <a class="btn-secondary" href="/samples/release-demo/">See broken-to-fixed live demo</a>
+          <a class="btn-secondary" href="/samples/example/">Inspect free sample report</a>
         </div>
 
         <div class="pricing-grid" aria-label="Pricing overview">
@@ -355,7 +370,12 @@
           free.
         </p>
 
-        <h2>Start with a deployment check</h2>
+        <h2>30-second quickstart</h2>
+        <p>
+          Connect Claude Code, Codex, or Cursor to <code>https://qa.honeygate.app/mcp</code>, or
+          run an unpaid HTTP probe to inspect live x402 pricing and requirements:
+        </p>
+        <pre><code>curl -X POST https://qa.honeygate.app/v1/checks -H "Content-Type: application/json" -d '{"url":"https://example.com"}'</code></pre>
         <p>
           Want to see the full loop first?
           <a href="/samples/release-demo/">Walk through a broken release, the findings, and the verified fix</a>
@@ -432,13 +452,14 @@
           </div>
         </dl>
 
-        <h2>Machine-readable discovery</h2>
+        <h2>Machine-readable discovery &amp; companion MCP tools</h2>
         <ul class="discovery-list">
           <li><a href="/.well-known/mcp.json">MCP server manifest</a></li>
           <li><a href="/.well-known/x402">x402 products and payment rails</a></li>
           <li><a href="/openapi.json">OpenAPI 3.1 contract</a></li>
           <li><a href="/llms.txt">Agent usage guide (llms.txt)</a></li>
           <li><a href="/skill.md">Agent skill instructions</a></li>
+          <li><a href="https://registryhound.com/" rel="noopener noreferrer">Pair with RegistryHound for verified U.S. public registry data via MCP</a></li>
         </ul>
       </main>
 
@@ -446,6 +467,7 @@
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms</a>
         <a href="https://qa.honeygate.app/quickstart">Quickstart</a>
+        <a href="https://registryhound.com/" rel="noopener noreferrer">RegistryHound (U.S. Registry MCP)</a>
       </footer>
     </div>
   </body>
