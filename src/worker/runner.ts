@@ -1,6 +1,4 @@
 import crypto from 'crypto'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { chromium, type Browser } from 'playwright'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
@@ -15,6 +13,8 @@ import type { ArchiveManager } from '../archive.js'
 import { buildDiagnosis } from '../report-guidance.js'
 import { fetchBoundedHtml, WEB_JOB_BUDGET_MS } from '../web-products.js'
 import { runBoundedWebAnalysis } from '../web-analysis-runner.js'
+import { persistReport } from './report-file.js'
+import { SecondaryArchive } from './secondary-archive.js'
 
 interface QueueItem {
   jobId: string
@@ -25,6 +25,8 @@ export class WorkerRunner {
   private queue: QueueItem[] = []
   private processing = false
   private browser: Browser | null = null
+  private browserLaunch: Promise<Browser> | null = null
+  private readonly secondaryArchive: SecondaryArchive
   private shuttingDown = false
   private currentJobId: string | null = null
   private currentAbortController: AbortController | null = null
@@ -34,20 +36,13 @@ export class WorkerRunner {
     private readonly screenshotsDir: string,
     private readonly timeoutMs: number,
     private readonly paymentMode: string,
-    private readonly archive: ArchiveManager | null = null,
-  ) {}
+    archive: ArchiveManager | null = null,
+  ) {
+    this.secondaryArchive = new SecondaryArchive(archive)
+  }
 
   async start(): Promise<void> {
-    this.browser = await chromium.launch({
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-first-run',
-      ],
-    })
+    await this.ensureBrowser()
 
     const recoverable = this.store.listJobsByStatuses(['queued', 'running', 'retryable'])
     for (const job of recoverable) {
@@ -57,10 +52,50 @@ export class WorkerRunner {
     if (this.queue.length > 0) void this.processNext()
   }
 
+  private async ensureBrowser(): Promise<void> {
+    if (this.browser?.isConnected() || this.shuttingDown) return
+    this.browserLaunch ??= chromium.launch({
+      headless: true,
+      timeout: 15_000,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--no-first-run',
+      ],
+    })
+    const launch = this.browserLaunch
+    try {
+      const browser = await launch
+      if (this.shuttingDown) {
+        await browser.close()
+        return
+      }
+      this.browser = browser
+    } finally {
+      if (this.browserLaunch === launch) this.browserLaunch = null
+    }
+  }
+
+  // The existing queue sweep attempts recovery even when the browser is not
+  // ready. Do not consume durable queued jobs before the replacement connects.
+  private async recoverBrowser(): Promise<void> {
+    if (this.browserLaunch || this.shuttingDown) return
+    try {
+      await this.ensureBrowser()
+      if (!this.isHealthy()) return
+      this.recoverQueuedJobs()
+      void this.processNext()
+    } catch {
+      console.warn('[worker] browser reconnect failed; will retry on queue sweep')
+    }
+  }
+
   async stop(): Promise<void> {
     this.shuttingDown = true
 
-    this.currentAbortController?.abort()
+    this.currentAbortController?.abort(new Error('job_aborted'))
     if (this.currentJobId) {
       const current = this.store.getJob(this.currentJobId)
       if (current?.status === 'running') {
@@ -90,7 +125,7 @@ export class WorkerRunner {
   }
 
   isHealthy(): boolean {
-    return !this.shuttingDown && this.browser !== null
+    return !this.shuttingDown && this.browser?.isConnected() === true
   }
 
   async enqueue(jobId: string): Promise<void> {
@@ -106,7 +141,7 @@ export class WorkerRunner {
   }
 
   private async processNext(): Promise<void> {
-    if (this.processing || this.queue.length === 0 || this.shuttingDown) {
+    if (this.processing || this.queue.length === 0 || !this.isHealthy()) {
       return
     }
 
@@ -145,7 +180,10 @@ export class WorkerRunner {
    * operator reconciled as settled while the service was running.
    */
   recoverQueuedJobs(): number {
-    if (!this.isHealthy()) return 0
+    if (!this.isHealthy()) {
+      void this.recoverBrowser()
+      return 0
+    }
     let added = 0
     for (const job of this.store.listJobsByStatuses(['queued'])) {
       if (this.currentJobId === job.id || this.queue.some((item) => item.jobId === job.id)) continue
@@ -172,29 +210,25 @@ export class WorkerRunner {
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutHandle = setTimeout(() => {
         timedOut = true
-        controller.abort()
+        controller.abort(new Error('job_timeout'))
         reject(new Error('job_timeout'))
       }, this.timeoutMs)
     })
-    const workPromise = this.runJob(item, controller.signal)
+    const workPromise = this.runJob(item, controller.signal).then(async (report) => {
+      const reportPath = await persistReport(this.screenshotsDir, item.jobId, report, controller.signal)
+      return { report, reportPath }
+    })
 
     try {
-      const report = await Promise.race([workPromise, timeoutPromise])
-
-      const reportDir = path.join(this.screenshotsDir, item.jobId)
-      await fs.mkdir(reportDir, { recursive: true })
-      const reportPath = path.join(reportDir, 'report.json')
-      await fs.writeFile(reportPath, JSON.stringify(report, null, 2), 'utf8')
-
+      const { report, reportPath } = await Promise.race([workPromise, timeoutPromise])
+      controller.signal.throwIfAborted()
+      clearTimeout(timeoutHandle)
       this.store.updateJobStatus(item.jobId, 'complete', {
         completedAt: Date.now(),
         reportPath,
       })
-      if (this.archive && report.kind !== 'extract' && report.kind !== 'security') {
-        // The archive is a secondary copy: a failure here never changes the job result.
-        await this.archive.capture(job, report as QAReport).catch((err: unknown) => {
-          console.warn('[archive] capture skipped:', (err as Error).message?.slice(0, 200))
-        })
+      if (report.kind !== 'extract' && report.kind !== 'security') {
+        await this.secondaryArchive.capture(job, report as QAReport)
       }
     } catch (err: unknown) {
       const msg = timedOut ? 'job_timeout' : ((err as Error).message ?? 'unknown')
