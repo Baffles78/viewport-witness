@@ -11,19 +11,23 @@ export async function persistReport(
 ): Promise<string> {
   signal.throwIfAborted()
   const dir = path.join(root, jobId)
-  const finalPath = path.join(dir, 'report.json')
-  const temporary = path.join(dir, `report-${randomUUID()}.tmp`)
+  // The DB pointer, not a shared filename, selects the published attempt.
+  const name = `report-${randomUUID()}`
+  const finalPath = path.join(dir, `${name}.json`)
+  const temporary = path.join(dir, `${name}.tmp`)
   await fs.mkdir(dir, { recursive: true })
   signal.throwIfAborted()
+  let renamed = false
   try {
     await fs.writeFile(temporary, JSON.stringify(report, null, 2), { encoding: 'utf8', signal })
     signal.throwIfAborted()
     await fs.rename(temporary, finalPath)
+    renamed = true
     signal.throwIfAborted()
     return finalPath
   } catch (error) {
-    // Only an unpublished temporary file belongs to this attempt.
-    await fs.unlink(temporary).catch(() => undefined)
+    // Both names belong only to this attempt; no DB pointer was returned.
+    await fs.unlink(renamed ? finalPath : temporary).catch(() => undefined)
     throw error
   }
 }
