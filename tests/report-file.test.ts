@@ -25,4 +25,3 @@ it('publishes one complete report and does not replace it after cancellation', a
     await fs.rmdir(root)
   }
 })
-

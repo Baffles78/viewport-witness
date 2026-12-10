@@ -125,4 +125,3 @@ describe('queue boundaries', () => {
     expect(worker.isHealthy()).toBe(false)
   })
 })
-

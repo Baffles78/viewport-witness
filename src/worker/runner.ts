@@ -84,6 +84,7 @@ export class WorkerRunner {
     if (this.browserLaunch || this.shuttingDown) return
     try {
       await this.ensureBrowser()
+      if (!this.isHealthy()) return
       this.recoverQueuedJobs()
       void this.processNext()
     } catch {
