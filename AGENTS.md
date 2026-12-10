@@ -52,3 +52,10 @@ This repository is a standalone, machine-facing browser QA service.
 ## Keeping the code organized
 
 Follow the "Keeping the code organized" section in `CLAUDE.md`: one job per file, where each kind of code goes, the 300/500 line size limits (`npm run check:size`), reuse before writing, no backup copies, and no hand-edited generated files.
+
+## Engineering review and release evidence
+
+- For pull requests, the Code checks workflow compares size ceilings and existing oversized files with the exact PR base. Shrink the file and tighten its ceiling; do not add or raise a ceiling to make a check pass.
+- Review new-code duplication in `src/` and unused-code reports. These automated reports are advisory: inspect findings for deliberate protocol adapters or false positives. Prefer shared existing helpers for runtime behavior. Keep dependencies minimal, record why a new runtime dependency is needed, update the lockfile with npm and verify with `npm ci`.
+- Attach the exact candidate revision and its typecheck, lint, tests, browser checks and package evidence to the review. Preserve fixture coverage for failed paths; distinguish a test skipped or blocked by the environment from a pass. A source approval or green CI is not a deployment receipt.
+- An independent reviewer checks the exact revision and relevant behavior before consequential changes. For a public release, preserve the existing coordinator gate and release controller: capture the restore point and rollback conditions, verify the deployed revision from the serving system, and record the terminal release verdict. Use the existing runbook; do not skip environment or payment-mode checks.

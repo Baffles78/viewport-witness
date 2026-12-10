@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -30,7 +31,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm run check:size
+      - name: Check file sizes on the default branch
+        if: github.event_name != 'pull_request'
+        run: npm run check:size
+      - name: Check file sizes and ceilings against the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          TRUSTED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          test -n "$TRUSTED_BASE_SHA"
+          test "$(git rev-parse 'HEAD^1')" = "$TRUSTED_BASE_SHA"
+          npm run check:size -- --base "$TRUSTED_BASE_SHA"
       - run: npm run generate:release-demo -- --check
       - run: npm test
       - run: node --test scripts/registry-publish-guard.test.mjs scripts/check-file-sizes.test.mjs
