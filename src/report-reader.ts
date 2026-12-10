@@ -1,6 +1,8 @@
 import { open } from 'node:fs/promises'
 import path from 'node:path'
 import type { JobRecord, QAReport } from './types.js'
+const REPORT_BASENAME = /^report(?:-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?\.json$/
+
 /** Read only an existing bounded browser report in its canonical job directory. */
 export async function readBrowserReport(job: JobRecord, screenshotsDir: string): Promise<QAReport> {
   const root = path.resolve(screenshotsDir),
@@ -8,7 +10,8 @@ export async function readBrowserReport(job: JobRecord, screenshotsDir: string):
   if (
     path.dirname(jobRoot) !== root ||
     !job.reportPath ||
-    path.resolve(job.reportPath) !== path.join(jobRoot, 'report.json')
+    path.dirname(path.resolve(job.reportPath)) !== jobRoot ||
+    !REPORT_BASENAME.test(path.basename(job.reportPath))
   )
     throw Error('report_unavailable')
   const file = await open(job.reportPath, 'r')
