@@ -105,6 +105,40 @@ describe('interaction observations in Chromium', () => {
     }
   })
 
+  it('keeps fixed controls outside an ordinary overflow clip visible to offscreen checks', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent(
+        '<!doctype html><html><body style="margin:0"><div style="width:240px;height:80px;overflow:hidden"><button style="position:fixed;left:500px;top:0;width:100px;height:30px">Fixed control</button></div></body></html>',
+      )
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBe(0)
+      expect(result.offscreenElements).toBeGreaterThan(0)
+      expect(result.layoutLocatorHints).not.toEqual([])
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it('honors clipping when a transformed overflow ancestor contains a fixed control', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent(
+        '<!doctype html><html><body style="margin:0"><div style="width:240px;height:80px;overflow:hidden;transform:translateZ(0)"><button style="position:fixed;left:500px;top:0;width:100px;height:30px">Contained fixed control</button></div></body></html>',
+      )
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBe(0)
+      expect(result.offscreenElements).toBe(0)
+      expect(result.layoutLocatorHints).toEqual([])
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
   it.each([320, 390, 768])('keeps a real page-wide overflow finding at %i px', async (width) => {
     const originalViewport = page.viewportSize()!
     try {

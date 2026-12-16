@@ -1,27 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { buildReleaseCheck } from '../src/release-brief.js'
+import { buildDiagnosis } from '../src/report-guidance.js'
 import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
 describe('private release brief', () => {
   it('classifies clipping from each finding viewport instead of the first matching diagnosis', () => {
     const report = makeReport()
-    report.diagnosis.findings = [
-      {
-        code: 'responsive-layout',
-        severity: 'medium',
-        viewports: ['phonePortrait'],
-        diagnosis: 'Hidden clipping: content exceeds a clipped container.',
-        fix: 'Inspect clipping.',
-        locatorHints: [],
-      },
-      {
-        code: 'responsive-layout',
-        severity: 'high',
-        viewports: ['desktop'],
-        diagnosis: 'Whole-page horizontal overflow.',
-        fix: 'Constrain the page.',
-        locatorHints: [],
-      },
-    ]
     report.viewports.phonePortrait = {
       ...makeViewport('phonePortrait'),
       layoutDetails: {
@@ -34,7 +17,9 @@ describe('private release brief', () => {
       ...makeViewport('desktop'),
       dimensions: { width: 375, height: 812 },
       overflowDetected: true,
+      offscreenElements: 1,
     }
+    report.diagnosis.findings = buildDiagnosis('FAIL', report.viewports).findings
     const actions = buildReleaseCheck(report, NOW).actions.filter(
       (action) => action.code === 'responsive-layout',
     )

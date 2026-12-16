@@ -26,7 +26,11 @@ const ACCESSIBILITY_FIXES: Record<string, string> = {
 }
 
 function addFinding(findings: Finding[], next: Finding): void {
-  const existing = findings.find((finding) => finding.code === next.code)
+  const existing = findings.find(
+    (finding) =>
+      finding.code === next.code &&
+      (next.code !== 'responsive-layout' || finding.diagnosis === next.diagnosis),
+  )
   if (!existing) {
     findings.push(next)
     return

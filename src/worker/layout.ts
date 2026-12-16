@@ -55,6 +55,35 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
           )
           return Array.from(focusables).some(isVisibleFocusable)
         }
+        const fixedContainingBlockProperties = new Set([
+          'backdrop-filter',
+          'contain',
+          'content-visibility',
+          'filter',
+          'perspective',
+          'rotate',
+          'scale',
+          'transform',
+          'translate',
+        ])
+        const establishesFixedContainingBlock = (ancestorStyle: CSSStyleDeclaration): boolean => {
+          const willChangeProperties = ancestorStyle.willChange
+            .split(',')
+            .map((property) => property.trim())
+          return (
+            ancestorStyle.transform !== 'none' ||
+            ancestorStyle.perspective !== 'none' ||
+            ancestorStyle.filter !== 'none' ||
+            ancestorStyle.backdropFilter !== 'none' ||
+            ancestorStyle.rotate !== 'none' ||
+            ancestorStyle.scale !== 'none' ||
+            ancestorStyle.translate !== 'none' ||
+            /(?:^|\s)(?:layout|paint|content|strict)(?:\s|$)/.test(ancestorStyle.contain) ||
+            ancestorStyle.contentVisibility !== 'visible' ||
+            ancestorStyle.containerType !== 'normal' ||
+            willChangeProperties.some((property) => fixedContainingBlockProperties.has(property))
+          )
+        }
 
         const skipTags = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE'])
         const legalScrollers = new Map<Element, LayoutDetails['legalNestedScrollers'][number]>()
@@ -85,6 +114,13 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
           while (ancestor && ancestor !== document.documentElement) {
             const ancestorStyle = window.getComputedStyle(ancestor)
             const overflowX = ancestorStyle.overflowX
+            if (
+              style.position === 'fixed' &&
+              !establishesFixedContainingBlock(ancestorStyle)
+            ) {
+              ancestor = ancestor.parentElement
+              continue
+            }
             if (overflowX === 'auto' || overflowX === 'scroll') {
               const ancestorRect = ancestor.getBoundingClientRect()
               const isNonRoot = ancestor !== document.body
