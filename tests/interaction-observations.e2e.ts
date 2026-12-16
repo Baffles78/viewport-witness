@@ -139,6 +139,43 @@ describe('interaction observations in Chromium', () => {
     }
   })
 
+  it('honors an overflow clip above a transformed fixed containing block', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent(
+        '<!doctype html><html><body style="margin:0"><div style="width:240px;height:80px;overflow:hidden"><div style="width:200px;height:40px;transform:translateZ(0)"><button style="position:fixed;left:180px;top:0;width:100px;height:30px">Nested fixed control</button></div></div></body></html>',
+      )
+      const visibleTagAtClippedArea = await page.evaluate(
+        () => document.elementFromPoint(250, 10)?.tagName ?? null,
+      )
+      expect(visibleTagAtClippedArea).not.toBe('BUTTON')
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBeGreaterThan(0)
+      expect(result.offscreenElements).toBe(0)
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it('does not treat will-change opacity as a fixed containing block', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent(
+        '<!doctype html><html><body style="margin:0"><div style="width:240px;height:80px;overflow:hidden;will-change:opacity"><button style="position:fixed;left:500px;top:0;width:100px;height:30px">Fixed control</button></div></body></html>',
+      )
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBe(0)
+      expect(result.offscreenElements).toBeGreaterThan(0)
+      expect(result.layoutLocatorHints).not.toEqual([])
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
   it.each([320, 390, 768])('keeps a real page-wide overflow finding at %i px', async (width) => {
     const originalViewport = page.viewportSize()!
     try {

@@ -111,15 +111,17 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
           let containedByLegalScroller = false
           let clippedByAncestor = false
           let fullyClippedByAncestor = false
+          const isFixedPositioned = style.position === 'fixed'
+          let fixedContainingBlockFound = !isFixedPositioned
           while (ancestor && ancestor !== document.documentElement) {
             const ancestorStyle = window.getComputedStyle(ancestor)
             const overflowX = ancestorStyle.overflowX
-            if (
-              style.position === 'fixed' &&
-              !establishesFixedContainingBlock(ancestorStyle)
-            ) {
-              ancestor = ancestor.parentElement
-              continue
+            if (isFixedPositioned && !fixedContainingBlockFound) {
+              if (!establishesFixedContainingBlock(ancestorStyle)) {
+                ancestor = ancestor.parentElement
+                continue
+              }
+              fixedContainingBlockFound = true
             }
             if (overflowX === 'auto' || overflowX === 'scroll') {
               const ancestorRect = ancestor.getBoundingClientRect()
@@ -153,7 +155,9 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
               if (!intersectsClipBox) fullyClippedByAncestor = true
               const overflowsClipBox =
                 rect.right > ancestorRect.right + 2 &&
-                (ancestor.scrollWidth > ancestor.clientWidth + 1 || rect.right > innerWidth + 2)
+                (isFixedPositioned && fixedContainingBlockFound ||
+                  ancestor.scrollWidth > ancestor.clientWidth + 1 ||
+                  rect.right > innerWidth + 2)
               if (
                 isMeaningful &&
                 !isIntentionallyHidden &&
