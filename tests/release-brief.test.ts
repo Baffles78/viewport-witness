@@ -2,6 +2,52 @@ import { describe, it, expect } from 'vitest'
 import { buildReleaseCheck } from '../src/release-brief.js'
 import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
 describe('private release brief', () => {
+  it('classifies clipping from each finding viewport instead of the first matching diagnosis', () => {
+    const report = makeReport()
+    report.diagnosis.findings = [
+      {
+        code: 'responsive-layout',
+        severity: 'medium',
+        viewports: ['phonePortrait'],
+        diagnosis: 'Hidden clipping: content exceeds a clipped container.',
+        fix: 'Inspect clipping.',
+        locatorHints: [],
+      },
+      {
+        code: 'responsive-layout',
+        severity: 'high',
+        viewports: ['desktop'],
+        diagnosis: 'Whole-page horizontal overflow.',
+        fix: 'Constrain the page.',
+        locatorHints: [],
+      },
+    ]
+    report.viewports.phonePortrait = {
+      ...makeViewport('phonePortrait'),
+      layoutDetails: {
+        clippedElements: 1,
+        uncontainedOffscreenElements: 0,
+        legalNestedScrollers: [],
+      },
+    }
+    report.viewports.desktop = {
+      ...makeViewport('desktop'),
+      dimensions: { width: 375, height: 812 },
+      overflowDetected: true,
+    }
+    const actions = buildReleaseCheck(report, NOW).actions.filter(
+      (action) => action.code === 'responsive-layout',
+    )
+    expect(
+      actions
+        .map((action) => [action.evidence[0]?.viewport, action.observationType])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ['desktop', 'automated_finding'],
+      ['phonePortrait', 'clipped_overflow'],
+    ])
+  })
+
   it('distinguishes offscreen candidates from measured horizontal overflow', () => {
     const report = makeReport()
     report.diagnosis.findings = [

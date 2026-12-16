@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildVerdict as build } from '../src/worker/verdict.js'
+import { buildVerdict as build, computeReportStatus } from '../src/worker/verdict.js'
+import { makeViewport } from './helpers/qa-report-fixtures.js'
 
 type Verdict = {
   decision: string
@@ -25,6 +26,29 @@ function clean(overrides: Record<string, unknown> = {}) {
 }
 
 describe('machine verdict', () => {
+  it('keeps clipping as a non-blocking review warning', () => {
+    const phonePortrait = {
+      ...makeViewport('phonePortrait'),
+      layoutDetails: {
+        clippedElements: 1,
+        uncontainedOffscreenElements: 0,
+        legalNestedScrollers: [],
+      },
+    }
+    const viewports = {
+      phonePortrait,
+      phoneLandscape: makeViewport('phoneLandscape'),
+      desktop: makeViewport('desktop'),
+    }
+    expect(computeReportStatus(viewports)).toBe('PASS')
+    const verdict = buildVerdict('PASS', viewports)
+    expect(verdict.blockingIssues).toBe(0)
+    expect(verdict.warnings).toBe(1)
+    expect(verdict.recommendedActions).toContainEqual(
+      expect.objectContaining({ code: 'layout_clipping', priority: 'medium' }),
+    )
+  })
+
   it('is safe to ship when every viewport is clean', () => {
     const verdict = buildVerdict('PASS', { phonePortrait: clean(), desktop: clean() })
     expect(verdict).toEqual({

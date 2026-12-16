@@ -169,8 +169,13 @@ export async function runViewportCheck(
 
     // Layout checks
     const layoutData = await observeLayout(page)
-    const { overflowDetected, offscreenElements, layoutLocatorHints, layoutObservation } =
-      layoutData
+    const {
+      overflowDetected,
+      offscreenElements,
+      layoutLocatorHints,
+      layoutDetails,
+      layoutObservation,
+    } = layoutData
 
     const performanceEvidence = await collectPerformanceEvidence(page, {
       requestCount: Math.min(requestCount, MAX_REQUESTS + 1),
@@ -329,6 +334,7 @@ export async function runViewportCheck(
       overflowDetected,
       offscreenElements,
       layoutLocatorHints,
+      ...(layoutDetails ? { layoutDetails } : {}),
       layoutObservation,
       performance: performanceEvidence,
       accessibility: accessibilityResult,

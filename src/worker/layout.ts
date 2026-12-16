@@ -1,11 +1,12 @@
 import type { Page } from 'playwright'
-import type { AssertionResult } from '../types.js'
+import type { AssertionResult, LayoutDetails } from '../types.js'
 import { withTimeout } from './timeout.js'
 
 export interface LayoutObservation {
   overflowDetected: boolean
   offscreenElements: number
   layoutLocatorHints: string[]
+  layoutDetails?: LayoutDetails
   layoutObservation: 'measured' | 'unavailable'
 }
 
@@ -13,37 +14,153 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
   try {
     const result = await withTimeout(
       page.evaluate(() => {
-          const overflow = Math.max(
-            document.body.scrollWidth,
-            document.documentElement.scrollWidth,
-          ) > window.innerWidth
-          const allElements = Array.from(document.querySelectorAll('*'))
-          const offscreen = allElements.filter((el) => {
-            const rect = el.getBoundingClientRect()
-            return rect.right > window.innerWidth * 1.2 && rect.width > 10
-          })
-          const locatorFor = (element: Element): string => {
-            const parts: string[] = []
-            let current: Element | null = element
-            while (current && parts.length < 5 && current !== document.documentElement) {
-              const tag = current.tagName.toLowerCase()
-              const siblings = current.parentElement
-                ? Array.from(current.parentElement.children).filter(
-                    (sibling) => sibling.tagName === current?.tagName,
-                  )
-                : []
-              const position = Math.max(1, siblings.indexOf(current) + 1)
-              parts.unshift(`${tag}:nth-of-type(${position})`)
-              current = current.parentElement
+        const innerWidth = window.innerWidth
+        const documentOverflow =
+          Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) > innerWidth
+        const locatorFor = (element: Element): string => {
+          const parts: string[] = []
+          let current: Element | null = element
+          while (current && parts.length < 5 && current !== document.documentElement) {
+            const tag = current.tagName.toLowerCase()
+            const siblings = current.parentElement
+              ? Array.from(current.parentElement.children).filter(
+                  (sibling) => sibling.tagName === current?.tagName,
+                )
+              : []
+            const position = Math.max(1, siblings.indexOf(current) + 1)
+            parts.unshift(`${tag}:nth-of-type(${position})`)
+            current = current.parentElement
+          }
+          return parts.join(' > ').slice(0, 200)
+        }
+        const isVisibleFocusable = (element: Element): boolean => {
+          const rect = element.getBoundingClientRect()
+          const style = window.getComputedStyle(element)
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.opacity !== '0' &&
+            (element as HTMLElement).tabIndex >= 0 &&
+            !element.matches(':disabled') &&
+            !element.closest('[inert]') &&
+            element.getAttribute('aria-disabled') !== 'true'
+          )
+        }
+        const hasKeyboardAccess = (container: Element): boolean => {
+          if (isVisibleFocusable(container)) return true
+          const focusables = container.querySelectorAll(
+            'button, a[href], input, select, textarea, [role="button"], [tabindex]',
+          )
+          return Array.from(focusables).some(isVisibleFocusable)
+        }
+
+        const skipTags = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE'])
+        const legalScrollers = new Map<Element, LayoutDetails['legalNestedScrollers'][number]>()
+        const clippedLocators: string[] = []
+        const offscreenLocators: string[] = []
+        const smallOverflowLocators: string[] = []
+        let clippedElements = 0
+        let uncontainedOffscreenElements = 0
+
+        for (const element of Array.from(document.querySelectorAll('*'))) {
+          if (skipTags.has(element.tagName)) continue
+          const style = window.getComputedStyle(element)
+          if (style.display === 'none' || style.visibility === 'hidden') continue
+          const rect = element.getBoundingClientRect()
+          if (rect.width <= 10 || rect.height <= 1) continue
+          const isMeaningful =
+            Boolean(element.textContent?.trim()) ||
+            Boolean(element.getAttribute('aria-label')?.trim()) ||
+            isVisibleFocusable(element)
+          const isIntentionallyHidden = Boolean(
+            element.closest('[aria-hidden="true"], [inert]'),
+          )
+
+          let ancestor = element.parentElement
+          let containedByLegalScroller = false
+          let clippedByAncestor = false
+          let fullyClippedByAncestor = false
+          while (ancestor && ancestor !== document.documentElement) {
+            const ancestorStyle = window.getComputedStyle(ancestor)
+            const overflowX = ancestorStyle.overflowX
+            if (overflowX === 'auto' || overflowX === 'scroll') {
+              const ancestorRect = ancestor.getBoundingClientRect()
+              const isNonRoot = ancestor !== document.body
+              const bounded =
+                isNonRoot &&
+                ancestorRect.left >= -0.5 &&
+                ancestorRect.right <= innerWidth + 0.5 &&
+                ancestorRect.width > 0 &&
+                ancestor.scrollWidth > ancestor.clientWidth &&
+                hasKeyboardAccess(ancestor)
+              if (bounded) {
+                containedByLegalScroller = true
+                if (!legalScrollers.has(ancestor) && legalScrollers.size < 100) {
+                  legalScrollers.set(ancestor, {
+                    locator: locatorFor(ancestor),
+                    overflowX,
+                    scrollWidth: ancestor.scrollWidth,
+                    clientWidth: ancestor.clientWidth,
+                    keyboardAccessible: hasKeyboardAccess(ancestor),
+                  })
+                }
+              }
+              break
             }
-            return parts.join(' > ').slice(0, 200)
+            if (overflowX === 'hidden' || overflowX === 'clip') {
+              const ancestorRect = ancestor.getBoundingClientRect()
+              const nonTrivialBox = ancestorRect.width > 10 && ancestor.clientWidth > 1
+              const intersectsClipBox =
+                rect.left < ancestorRect.right - 2 && rect.right > ancestorRect.left + 2
+              if (!intersectsClipBox) fullyClippedByAncestor = true
+              const overflowsClipBox =
+                rect.right > ancestorRect.right + 2 &&
+                (ancestor.scrollWidth > ancestor.clientWidth + 1 || rect.right > innerWidth + 2)
+              if (
+                isMeaningful &&
+                !isIntentionallyHidden &&
+                nonTrivialBox &&
+                intersectsClipBox &&
+                overflowsClipBox
+              ) {
+                clippedByAncestor = true
+              }
+              break
+            }
+            ancestor = ancestor.parentElement
           }
-          return {
-            overflow,
-            offscreen: offscreen.length,
-            locators: offscreen.slice(0, 5).map(locatorFor),
+
+          if (containedByLegalScroller) continue
+          if (clippedByAncestor) {
+            clippedElements++
+            if (clippedLocators.length < 5) clippedLocators.push(locatorFor(element))
+            continue
           }
-        }),
+          if (fullyClippedByAncestor || isIntentionallyHidden) continue
+          if (rect.right > innerWidth * 1.2) {
+            uncontainedOffscreenElements++
+            if (offscreenLocators.length < 5) offscreenLocators.push(locatorFor(element))
+          } else if (documentOverflow && rect.right > innerWidth + 2) {
+            if (smallOverflowLocators.length < 5) smallOverflowLocators.push(locatorFor(element))
+          }
+        }
+
+        const locators = Array.from(
+          new Set([...offscreenLocators, ...clippedLocators, ...smallOverflowLocators]),
+        ).slice(0, 5)
+        return {
+          innerWidth,
+          overflow: documentOverflow,
+          offscreen: uncontainedOffscreenElements,
+          clippedElements,
+          uncontainedOffscreenElements,
+          legalNestedScrollers: Array.from(legalScrollers.values()),
+          smallOverflowCount: smallOverflowLocators.length,
+          locators,
+        }
+      }),
       timeoutMs,
       'layout_timeout',
     )
@@ -51,6 +168,11 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
       overflowDetected: result.overflow,
       offscreenElements: result.offscreen,
       layoutLocatorHints: result.locators,
+      layoutDetails: {
+        clippedElements: result.clippedElements,
+        uncontainedOffscreenElements: result.uncontainedOffscreenElements,
+        legalNestedScrollers: result.legalNestedScrollers,
+      },
       layoutObservation: 'measured',
     }
   } catch {

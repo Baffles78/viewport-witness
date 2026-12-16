@@ -36,6 +36,33 @@ function result(overrides: Partial<ViewportResult> = {}): ViewportResult {
 }
 
 describe('buildDiagnosis', () => {
+  it('uses layout details attached to each viewport and keeps clipping non-blocking', () => {
+    const diagnosis = buildDiagnosis('PASS', {
+      phonePortrait: result({
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+      desktop: result({
+        viewport: 'desktop',
+        dimensions: { width: 375, height: 812 },
+        layoutDetails: {
+          clippedElements: 0,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+    })
+    expect(diagnosis.findings).toHaveLength(1)
+    expect(diagnosis.findings[0]).toMatchObject({
+      severity: 'medium',
+      viewports: ['phonePortrait'],
+      diagnosis: expect.stringContaining('Hidden clipping:'),
+    })
+  })
+
   it('returns concise all-clear guidance when collected evidence passes', () => {
     expect(buildDiagnosis('PASS', { phonePortrait: result() })).toEqual({
       overview: 'No actionable problems were found in the collected evidence.',

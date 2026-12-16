@@ -104,12 +104,60 @@ export function buildVerdict(
     }
     if (result.overflowDetected || result.offscreenElements > 0) {
       blockingIssues++
-      reasons.push(`${viewport}: content overflow or off-screen elements detected.`)
+      const clippedElements = result.layoutDetails?.clippedElements ?? 0
+      const hasLocators = (result.layoutLocatorHints ?? []).length > 0
+      if (result.overflowDetected && !hasLocators) {
+        reasons.push(
+          `${viewport}: whole-page horizontal overflow detected with no child element locator.`,
+        )
+        actions.push({
+          code: 'layout',
+          priority: 'high',
+          viewport,
+          detail:
+            'Inspect root/body widths, 100vw wrappers, or negative horizontal margins across this viewport.',
+        })
+      } else if (result.overflowDetected) {
+        reasons.push(
+          `${viewport}: whole-page horizontal overflow detected (offending element locators recorded).`,
+        )
+        actions.push({
+          code: 'layout',
+          priority: 'high',
+          viewport,
+          detail: 'Constrain the overflowing elements recorded in layoutLocatorHints.',
+        })
+      } else if (clippedElements > 0) {
+        reasons.push(
+          `${viewport}: hidden clipping detected inside an overflow:hidden/clip container without scrolling.`,
+        )
+        actions.push({
+          code: 'layout',
+          priority: 'high',
+          viewport,
+          detail: 'Inspect the clipped element locators and allow wrapping or bounded scrolling.',
+        })
+      } else {
+        reasons.push(
+          `${viewport}: uncontained off-screen content detected outside legal scrollers.`,
+        )
+        actions.push({
+          code: 'layout',
+          priority: 'high',
+          viewport,
+          detail: 'Correct the off-screen element layout.',
+        })
+      }
+    } else if ((result.layoutDetails?.clippedElements ?? 0) > 0) {
+      warnings++
+      reasons.push(
+        `${viewport}: potential meaningful content clipping was observed; automated evidence cannot determine whether it is intentional.`,
+      )
       actions.push({
-        code: 'layout',
-        priority: 'high',
+        code: 'layout_clipping',
+        priority: 'medium',
         viewport,
-        detail: 'Correct the responsive layout.',
+        detail: 'Review clipped content and confirm whether the crop is intentional.',
       })
     }
     const moderate = result.accessibility.violations.filter(
@@ -143,7 +191,7 @@ export function buildVerdict(
   }
   if (warnings > 0 && status === 'PASS')
     reasons.unshift(
-      'Blocking checks passed, but accessibility warnings remain. Review the recommended actions; PASS does not mean warning-free.',
+      'Blocking checks passed, but non-blocking warnings remain. Review the recommended actions; PASS does not mean warning-free.',
     )
   if (coverage.incompleteRuleOccurrences > 0) {
     reasons.push(

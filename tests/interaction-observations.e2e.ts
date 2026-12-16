@@ -60,6 +60,65 @@ describe('interaction observations in Chromium', () => {
     expect(result.overflowDetected).toBe(true)
   })
 
+  it.each([320, 390, 768])('does not flag an intentional nested scroller at %i px', async (width) => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width, height: 812 })
+      await page.setContent('<!doctype html><html><body style="margin:0"><main><h1>Terms</h1><pre tabindex="0" style="max-width:100%;overflow-x:auto"><code>' + 'wide content '.repeat(80) + '</code></pre></main></body></html>')
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.overflowDetected).toBe(false)
+      expect(result.offscreenElements).toBe(0)
+      expect(result.layoutLocatorHints).toEqual([])
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it.each([320, 390, 768])('reports hidden clipping at %i px', async (width) => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width, height: 812 })
+      await page.setContent('<!doctype html><html><body style="margin:0"><main><h1>Example</h1><div style="width:240px;overflow:hidden"><button style="width:320px">Clipped action</button></div></main></body></html>')
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.overflowDetected).toBe(false)
+      expect(result.offscreenElements).toBe(0)
+      expect(result.layoutDetails?.clippedElements).toBeGreaterThan(0)
+      expect(result.layoutLocatorHints.length).toBeGreaterThan(0)
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it('does not report aria-hidden or wholly off-canvas clipped content', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent('<!doctype html><html><body style="margin:0"><div style="width:120px;height:30px;overflow:hidden"><span aria-hidden="true" style="display:block;width:300px">Decorative clipped text</span><span style="position:relative;left:1000px;display:block;width:80px">Closed drawer content</span></div></body></html>')
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBe(0)
+      expect(result.offscreenElements).toBe(0)
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it.each([320, 390, 768])('keeps a real page-wide overflow finding at %i px', async (width) => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width, height: 812 })
+      await page.setContent('<!doctype html><html><body style="margin:0"><main style="width:calc(100vw + 24px);height:20px">Small page overflow</main></body></html>')
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.overflowDetected).toBe(true)
+      expect(evaluateNoHorizontalOverflow(result).passed).toBe(false)
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
   it.each([
     [375, 812],
     [812, 375],
@@ -93,6 +152,11 @@ describe('interaction observations in Chromium', () => {
       overflowDetected: false,
       offscreenElements: 0,
       layoutLocatorHints: [],
+      layoutDetails: {
+        clippedElements: 0,
+        uncontainedOffscreenElements: 0,
+        legalNestedScrollers: [],
+      },
       layoutObservation: 'measured',
     })
   })

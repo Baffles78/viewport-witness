@@ -30,8 +30,20 @@ export function buildReleaseCheck(
   }
   const findings = agent.findings
     .map((finding) => {
+      const isHiddenClipping =
+        finding.code === 'responsive-layout' &&
+        finding.viewports.length > 0 &&
+        finding.viewports.every((viewport) => {
+          const result = report.viewports?.[viewport]
+          return (
+            (result?.layoutDetails?.clippedElements ?? 0) > 0 &&
+            result?.overflowDetected === false &&
+            result.offscreenElements === 0
+          )
+        })
       const potentialOnly =
         finding.code === 'responsive-layout' &&
+        !isHiddenClipping &&
         finding.viewports.every(
           (v) =>
             report.viewports?.[v]?.layoutObservation === 'measured' &&
@@ -40,6 +52,7 @@ export function buildReleaseCheck(
       return {
         ...finding,
         severity: potentialOnly ? ('medium' as const) : finding.severity,
+        isHiddenClipping,
         potentialOnly,
       }
     })
@@ -77,7 +90,11 @@ export function buildReleaseCheck(
       suggestedFix: finding.potentialOnly
         ? 'Inspect the screenshot and locator hints to determine whether this is meaningful content outside the viewport or intentional clipped decoration. Change layout only after confirming the issue.'
         : finding.fix,
-      observationType: finding.potentialOnly ? 'potential_offscreen_content' : 'automated_finding',
+      observationType: finding.isHiddenClipping
+        ? 'clipped_overflow'
+        : finding.potentialOnly
+          ? 'potential_offscreen_content'
+          : 'automated_finding',
       verificationScope:
         'Automated observation, not proof of user impact or a blocking release defect.',
       untrustedLocatorHints: finding.locators,

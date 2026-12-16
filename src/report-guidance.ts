@@ -87,15 +87,38 @@ export function buildDiagnosis(
         locatorHints: [],
       })
     }
-    if (result.overflowDetected || result.offscreenElements > 0) {
+    const clippedElements = result.layoutDetails?.clippedElements ?? 0
+    if (result.overflowDetected || result.offscreenElements > 0 || clippedElements > 0) {
+      const locators = result.layoutLocatorHints.slice(0, MAX_LOCATORS)
+      let diagnosis: string
+      let fix: string
+      if (result.overflowDetected && locators.length === 0) {
+        diagnosis =
+          'Whole-page overflow (no child locator): the document widens past the viewport and scrolls sideways without an isolated child element trigger.'
+        fix =
+          'Inspect html/body widths, 100vw rules, negative horizontal margins, or grid tracks at the failed viewport rather than looking for an element box.'
+      } else if (result.overflowDetected) {
+        diagnosis =
+          'Whole-page horizontal overflow: content widens the page past the tested viewport width and requires sideways scrolling.'
+        fix =
+          'Constrain the hinted elements and their containers with max-width: 100%, min-width: 0, or a bounded keyboard-focusable horizontal scroller.'
+      } else if (clippedElements > 0) {
+        diagnosis =
+          'Hidden clipping: content extends past a fixed-width container (overflow: hidden or overflow: clip) and is cut off without scrolling.'
+        fix =
+          'Inspect the clipped elements at the locator hints and their clipping parent; allow wrapping, constrain widths, or use bounded overflow-x: auto scrolling.'
+      } else {
+        diagnosis =
+          'Uncontained off-screen content extends past 1.2x the tested viewport outside any bounded scroller.'
+        fix = 'Correct the off-screen element layout.'
+      }
       addFinding(findings, {
         code: 'responsive-layout',
-        severity: 'high',
+        severity: result.overflowDetected || result.offscreenElements > 0 ? 'high' : 'medium',
         viewports: [viewport],
-        diagnosis:
-          'Content extends beyond the tested viewport and may be clipped or require sideways scrolling.',
-        fix: 'Inspect the hinted elements and their parents for fixed widths, large margins, nowrap, or absolute positioning; prefer max-width: 100% and wrapping layouts.',
-        locatorHints: result.layoutLocatorHints.slice(0, MAX_LOCATORS),
+        diagnosis,
+        fix,
+        locatorHints: locators,
       })
     }
 
