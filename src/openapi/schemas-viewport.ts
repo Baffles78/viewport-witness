@@ -75,6 +75,29 @@ export const viewportSchemas = {
       },
       overflowDetected: { type: 'boolean' },
       offscreenElements: { type: 'integer' },
+      layoutDetails: {
+        type: 'object',
+        description:
+          'Measured layout classifications. Clipping is reported separately from uncontained off-screen content and page-wide overflow.',
+        properties: {
+          clippedElements: { type: 'integer', minimum: 0 },
+          uncontainedOffscreenElements: { type: 'integer', minimum: 0 },
+          legalNestedScrollers: {
+            type: 'array',
+            maxItems: 100,
+            items: {
+              type: 'object',
+              properties: {
+                locator: { type: 'string', maxLength: 200 },
+                overflowX: { type: 'string', enum: ['auto', 'scroll'] },
+                scrollWidth: { type: 'integer', minimum: 0 },
+                clientWidth: { type: 'integer', minimum: 0 },
+                keyboardAccessible: { type: 'boolean' },
+              },
+            },
+          },
+        },
+      },
       layoutObservation: {
         type: 'string',
         enum: ['measured', 'unavailable'],

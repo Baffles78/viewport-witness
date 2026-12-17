@@ -1,7 +1,58 @@
 import { describe, it, expect } from 'vitest'
 import { buildReleaseCheck } from '../src/release-brief.js'
+import { buildDiagnosis } from '../src/report-guidance.js'
 import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
 describe('private release brief', () => {
+  it.each([
+    [1, 0, 'resolved'],
+    [0, 1, 'newFindings'],
+    [1, 1, 'stillPresent'],
+    [undefined, 1, 'needsReview'],
+    [1, undefined, 'needsReview'],
+  ] as const)('compares clipping %s to %s as %s', (beforeCount, afterCount, outcome) => {
+    const report = (count?: number) => {
+      const value = makeReport()
+      if (count !== undefined) {
+        value.viewports.desktop!.layoutDetails = {
+          clippedElements: count, uncontainedOffscreenElements: 0, legalNestedScrollers: [],
+        }
+      }
+      return value
+    }
+    const review = buildReleaseCheck(report(afterCount), NOW, report(beforeCount)).repairReview!
+    expect(review[outcome]).toContainEqual(expect.objectContaining({ key: 'desktop:layout-clipping' }))
+  })
+
+  it('classifies clipping from each finding viewport instead of the first matching diagnosis', () => {
+    const report = makeReport()
+    report.viewports.phonePortrait = {
+      ...makeViewport('phonePortrait'),
+      layoutDetails: {
+        clippedElements: 1,
+        uncontainedOffscreenElements: 0,
+        legalNestedScrollers: [],
+      },
+    }
+    report.viewports.desktop = {
+      ...makeViewport('desktop'),
+      dimensions: { width: 375, height: 812 },
+      overflowDetected: true,
+      offscreenElements: 1,
+    }
+    report.diagnosis.findings = buildDiagnosis('FAIL', report.viewports).findings
+    const actions = buildReleaseCheck(report, NOW).actions.filter(
+      (action) => action.code === 'responsive-layout',
+    )
+    expect(
+      actions
+        .map((action) => [action.evidence[0]?.viewport, action.observationType])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ['desktop', 'automated_finding'],
+      ['phonePortrait', 'clipped_overflow'],
+    ])
+  })
+
   it('distinguishes offscreen candidates from measured horizontal overflow', () => {
     const report = makeReport()
     report.diagnosis.findings = [

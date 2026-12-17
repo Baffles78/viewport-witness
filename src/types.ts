@@ -143,6 +143,18 @@ export interface PerformanceEvidence {
 
 export type CaptureReadiness = 'ready' | 'not_ready' | 'invalid_selector' | 'page_unavailable'
 
+export interface LayoutDetails {
+  clippedElements: number
+  uncontainedOffscreenElements: number
+  legalNestedScrollers: Array<{
+    locator: string
+    overflowX: 'auto' | 'scroll'
+    scrollWidth: number
+    clientWidth: number
+    keyboardAccessible: boolean
+  }>
+}
+
 export interface ViewportResult {
   captureReadiness?: CaptureReadiness
   scanCoverage?: import('./report-coverage.js').ScanCoverage
@@ -164,6 +176,7 @@ export interface ViewportResult {
   overflowDetected: boolean
   offscreenElements: number
   layoutLocatorHints: string[]
+  layoutDetails?: LayoutDetails
   layoutObservation?: 'measured' | 'unavailable'
   performance: PerformanceEvidence
   accessibility: {

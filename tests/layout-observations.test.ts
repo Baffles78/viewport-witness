@@ -25,6 +25,32 @@ describe('layout document extent', () => {
 })
 
 describe('layout observation failures', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('isolates concurrent layout deadlines and clears the winning timeout', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { innerWidth: 375 })
+    vi.stubGlobal('document', {
+      body: { scrollWidth: 375 },
+      documentElement: { scrollWidth: 375 },
+      querySelectorAll: () => [],
+    })
+    const fastPage = {
+      evaluate: async (callback: () => unknown) => callback(),
+    } as unknown as Page
+    const slowPage = { evaluate: () => new Promise<never>(() => {}) } as unknown as Page
+    const fast = observeLayout(fastPage, 50)
+    const slow = observeLayout(slowPage, 10)
+    await vi.advanceTimersByTimeAsync(11)
+    const [fastResult, slowResult] = await Promise.all([fast, slow])
+    expect(fastResult.layoutObservation).toBe('measured')
+    expect(slowResult.layoutObservation).toBe('unavailable')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('labels evaluation exceptions unavailable', async () => {
     const page = { evaluate: async () => { throw new Error('page closed') } } as unknown as Page
     expect(await observeLayout(page, 20)).toEqual({

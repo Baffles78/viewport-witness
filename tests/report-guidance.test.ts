@@ -36,6 +36,106 @@ function result(overrides: Partial<ViewportResult> = {}): ViewportResult {
 }
 
 describe('buildDiagnosis', () => {
+  it('uses layout details attached to each viewport and keeps clipping non-blocking', () => {
+    const diagnosis = buildDiagnosis('PASS', {
+      phonePortrait: result({
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+      desktop: result({
+        viewport: 'desktop',
+        dimensions: { width: 375, height: 812 },
+        layoutDetails: {
+          clippedElements: 0,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+    })
+    expect(diagnosis.findings).toHaveLength(1)
+    expect(diagnosis.findings[0]).toMatchObject({
+      severity: 'medium',
+      viewports: ['phonePortrait'],
+      diagnosis: expect.stringContaining('Hidden clipping:'),
+    })
+  })
+
+  it('keeps clipping and page-wide overflow as separate findings across viewports', () => {
+    const diagnosis = buildDiagnosis('FAIL', {
+      phonePortrait: result({
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+      desktop: result({
+        viewport: 'desktop',
+        overflowDetected: true,
+        offscreenElements: 1,
+        layoutLocatorHints: ['body:nth-of-type(1) > button:nth-of-type(1)'],
+      }),
+    })
+
+    expect(diagnosis.findings).toHaveLength(2)
+    expect(diagnosis.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'responsive-layout',
+          severity: 'medium',
+          viewports: ['phonePortrait'],
+          diagnosis: expect.stringContaining('Hidden clipping:'),
+        }),
+        expect.objectContaining({
+          code: 'responsive-layout',
+          severity: 'high',
+          viewports: ['desktop'],
+          diagnosis: expect.stringContaining('Whole-page horizontal overflow:'),
+        }),
+      ]),
+    )
+  })
+
+  it('keeps mixed off-screen evidence separate from clipping-only evidence', () => {
+    const diagnosis = buildDiagnosis('FAIL', {
+      phonePortrait: result({
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+      desktop: result({
+        viewport: 'desktop',
+        offscreenElements: 1,
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 1,
+          legalNestedScrollers: [],
+        },
+      }),
+    })
+
+    expect(diagnosis.findings).toHaveLength(2)
+    expect(diagnosis.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'medium',
+          viewports: ['phonePortrait'],
+          diagnosis: expect.stringContaining('Hidden clipping:'),
+        }),
+        expect.objectContaining({
+          severity: 'high',
+          viewports: ['desktop'],
+          diagnosis: expect.stringContaining('Uncontained off-screen content'),
+        }),
+      ]),
+    )
+  })
+
   it('returns concise all-clear guidance when collected evidence passes', () => {
     expect(buildDiagnosis('PASS', { phonePortrait: result() })).toEqual({
       overview: 'No actionable problems were found in the collected evidence.',
