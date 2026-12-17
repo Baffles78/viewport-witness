@@ -1,19 +1,17 @@
+import { readStoredReport } from '../report-reader.js'
+import { reportResponse } from '../api/browser-report-response.js'
 import { growthContext } from '../growth.js'
-import { usefulnessInvitation } from '../demand.js'
-import { promises as fs } from 'node:fs'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { buildAgentResult } from '../agent-result.js'
-import { comparisonOffer } from '../comparison-offer.js'
 import type { JobStore } from '../db.js'
 import { reconcileJobStatus } from '../job-reconciliation.js'
-import type { QAReport, StoredReport } from '../types.js'
 import { jsonResult } from './tool-schemas.js'
 
 // Free, read-only get_report tool: poll or fetch a job without paying again.
 export function registerGetReportTool(
   mcp: McpServer,
   store: JobStore,
+  screenshotsDir: string,
   comparePriceUsdc = '0.12',
 ): void {
   mcp.tool(
@@ -37,25 +35,12 @@ export function registerGetReportTool(
         return jsonResult({ error: 'report_unavailable', nextAction: 'stop' }, true)
       }
       try {
-        const report = JSON.parse(await fs.readFile(job.reportPath, 'utf8')) as StoredReport
+        const report = await readStoredReport(job, screenshotsDir)
+        const payload = reportResponse(report, comparePriceUsdc)
         store.demand?.retrieved(jobId, false, growthContext.getStore()?.source)
-        const nextComparison = ['check', 'verify', 'compare'].includes(report.kind)
-          ? comparisonOffer(report as QAReport, comparePriceUsdc)
-          : undefined
-        if (nextComparison)
+        if ('nextComparison' in payload && payload.nextComparison)
           store.demand?.retrieved(jobId, 'comparison-offer', growthContext.getStore()?.source)
-        return jsonResult({
-          usefulnessFeedback: usefulnessInvitation,
-          ...report,
-          ...(nextComparison ? { nextComparison } : {}),
-          ...reconcileJobStatus('complete'),
-          ...(['check', 'verify', 'compare'].includes(report.kind)
-            ? {
-                agent: buildAgentResult(report as QAReport),
-                releaseBriefUrl: `/v1/checks/${job.id}/release-brief`,
-              }
-            : {}),
-        })
+        return jsonResult(payload)
       } catch {
         return jsonResult({ error: 'report_unavailable', nextAction: 'stop' }, true)
       }

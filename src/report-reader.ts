@@ -1,19 +1,32 @@
-import { open } from 'node:fs/promises'
+import { open, realpath, lstat } from 'node:fs/promises'
 import path from 'node:path'
-import type { JobRecord, QAReport } from './types.js'
+import type { JobRecord, QAReport, StoredReport } from './types.js'
 const REPORT_BASENAME = /^report(?:-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?\.json$/
 
 /** Read only an existing bounded browser report in its canonical job directory. */
 export async function readBrowserReport(job: JobRecord, screenshotsDir: string): Promise<QAReport> {
+  const report = await readStoredReport(job, screenshotsDir)
+  if (report.kind !== job.kind || report.kind === 'extract' || report.kind === 'security') throw Error('report_unavailable')
+  return report
+}
+
+export async function readStoredReport(job: JobRecord, screenshotsDir: string): Promise<StoredReport> {
   const root = path.resolve(screenshotsDir),
     jobRoot = path.resolve(root, job.id)
   if (
+    path.basename(jobRoot) !== job.id ||
     path.dirname(jobRoot) !== root ||
     !job.reportPath ||
     path.dirname(path.resolve(job.reportPath)) !== jobRoot ||
     !REPORT_BASENAME.test(path.basename(job.reportPath))
   )
     throw Error('report_unavailable')
+  const canonicalRoot = await realpath(root)
+  if (
+    (await lstat(jobRoot)).isSymbolicLink() ||
+    !(await lstat(job.reportPath)).isFile() ||
+    (await realpath(job.reportPath)) !== path.join(canonicalRoot, job.id, path.basename(job.reportPath))
+  ) throw Error('report_unavailable')
   const file = await open(job.reportPath, 'r')
   try {
     const stat = await file.stat()
@@ -26,11 +39,11 @@ export async function readBrowserReport(job: JobRecord, screenshotsDir: string):
       bytesRead += chunk.bytesRead
     }
     if (bytesRead > 2 * 1024 * 1024) throw Error('report_unavailable')
-    const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as QAReport
+    const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as StoredReport
     if (
       report.id !== job.id ||
-      report.kind !== job.kind ||
-      !['check', 'verify', 'compare'].includes(report.kind)
+      (report.kind ?? 'check') !== (job.kind ?? 'check') ||
+      !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind ?? 'check')
     )
       throw Error('report_unavailable')
     return report
