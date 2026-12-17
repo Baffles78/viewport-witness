@@ -104,7 +104,6 @@ export function buildVerdict(
     }
     if (result.overflowDetected || result.offscreenElements > 0) {
       blockingIssues++
-      const clippedElements = result.layoutDetails?.clippedElements ?? 0
       const hasLocators = (result.layoutLocatorHints ?? []).length > 0
       if (result.overflowDetected && !hasLocators) {
         reasons.push(
@@ -126,16 +125,6 @@ export function buildVerdict(
           priority: 'high',
           viewport,
           detail: 'Constrain the overflowing elements recorded in layoutLocatorHints.',
-        })
-      } else if (clippedElements > 0) {
-        reasons.push(
-          `${viewport}: hidden clipping detected inside an overflow:hidden/clip container without scrolling.`,
-        )
-        actions.push({
-          code: 'layout',
-          priority: 'high',
-          viewport,
-          detail: 'Inspect the clipped element locators and allow wrapping or bounded scrolling.',
         })
       } else {
         reasons.push(

@@ -106,15 +106,15 @@ export function buildDiagnosis(
           'Whole-page horizontal overflow: content widens the page past the tested viewport width and requires sideways scrolling.'
         fix =
           'Constrain the hinted elements and their containers with max-width: 100%, min-width: 0, or a bounded keyboard-focusable horizontal scroller.'
-      } else if (clippedElements > 0) {
+      } else if (result.offscreenElements > 0) {
+        diagnosis =
+          'Uncontained off-screen content extends past 1.2x the tested viewport outside any bounded scroller.'
+        fix = 'Correct the off-screen element layout.'
+      } else {
         diagnosis =
           'Hidden clipping: content extends past a fixed-width container (overflow: hidden or overflow: clip) and is cut off without scrolling.'
         fix =
           'Inspect the clipped elements at the locator hints and their clipping parent; allow wrapping, constrain widths, or use bounded overflow-x: auto scrolling.'
-      } else {
-        diagnosis =
-          'Uncontained off-screen content extends past 1.2x the tested viewport outside any bounded scroller.'
-        fix = 'Correct the off-screen element layout.'
       }
       addFinding(findings, {
         code: 'responsive-layout',

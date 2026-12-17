@@ -139,6 +139,43 @@ describe('interaction observations in Chromium', () => {
     }
   })
 
+  it('does not let an intervening overflow box clip an absolute child of a fixed containing block', async () => {
+    const originalViewport = page.viewportSize()!
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.setContent(
+        '<!doctype html><html><body style="margin:0"><div style="position:fixed;left:0;top:0;width:240px;height:80px"><div style="width:240px;height:80px;overflow:hidden"><button style="position:absolute;left:500px;top:0;width:100px;height:30px">Absolute control</button></div></div></body></html>',
+      )
+      const result = await observeLayout(page)
+      expect(result.layoutObservation).toBe('measured')
+      expect(result.layoutDetails?.clippedElements).toBe(0)
+      expect(result.offscreenElements).toBeGreaterThan(0)
+      expect(result.layoutLocatorHints).not.toEqual([])
+    } finally {
+      await page.setViewportSize(originalViewport)
+    }
+  })
+
+  it('checks keyboard access once per nested scroller during layout scanning', async () => {
+    await page.setContent(
+      '<!doctype html><html><body style="margin:0"><div id="scroller" style="width:240px;height:80px;overflow-x:auto"><div style="width:1000px">' +
+        '<button tabindex="-1">item</button>'.repeat(100) +
+        '<button>last</button></div></div>',
+    )
+    const scroller = page.locator('#scroller')
+    await scroller.evaluate((node) => {
+      const element = node as HTMLElement
+      const query = element.querySelectorAll.bind(element)
+      element.querySelectorAll = (selector: string) => {
+        element.dataset.queries = String(Number(element.dataset.queries ?? 0) + 1)
+        return query(selector)
+      }
+    })
+    const result = await observeLayout(page)
+    expect(result.layoutDetails?.legalNestedScrollers).toHaveLength(1)
+    expect(await scroller.getAttribute('data-queries')).toBe('1')
+  })
+
   it('honors an overflow clip above a transformed fixed containing block', async () => {
     const originalViewport = page.viewportSize()!
     try {

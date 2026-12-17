@@ -73,6 +73,15 @@ function observation(result: ViewportResult | undefined, check: string): Observa
         measured: loaded && Array.isArray(result.failedRequests),
         broken: result.failedRequests?.length > 0,
       }
+    case 'layout-clipping': {
+      const count = result.layoutDetails?.clippedElements
+      return {
+        measured: loaded && result.layoutObservation === 'measured' &&
+          typeof count === 'number' && Number.isSafeInteger(count) && count >= 0,
+        broken: (count ?? 0) > 0,
+        locators: result.layoutLocatorHints,
+      }
+    }
     default:
       return {
         measured: loaded && result.layoutObservation === 'measured',
@@ -162,6 +171,12 @@ export function buildRepairVerification(
     const before = baseline.viewports?.[viewport]
     const after = current.viewports[viewport]
     for (const check of ['page-load', 'console-errors', 'failed-requests', 'responsive-layout']) {
+      add(viewport, check, 'check', observation(before, check), observation(after, check))
+    }
+    // Older reports did not measure clipping. Never infer zero from missing evidence.
+    if ((before?.layoutDetails?.clippedElements ?? 0) > 0 ||
+        (after?.layoutDetails?.clippedElements ?? 0) > 0) {
+      const check = 'layout-clipping'
       add(viewport, check, 'check', observation(before, check), observation(after, check))
     }
     const rules = [

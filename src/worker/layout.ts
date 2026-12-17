@@ -55,6 +55,14 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
           )
           return Array.from(focusables).some(isVisibleFocusable)
         }
+        const keyboardAccessByScroller = new Map<Element, boolean>()
+        const hasCachedKeyboardAccess = (container: Element): boolean => {
+          const cached = keyboardAccessByScroller.get(container)
+          if (cached !== undefined) return cached
+          const result = hasKeyboardAccess(container)
+          keyboardAccessByScroller.set(container, result)
+          return result
+        }
         const fixedContainingBlockProperties = new Set([
           'backdrop-filter',
           'contain',
@@ -84,6 +92,10 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
             willChangeProperties.some((property) => fixedContainingBlockProperties.has(property))
           )
         }
+        const establishesAbsoluteContainingBlock = (
+          ancestorStyle: CSSStyleDeclaration,
+        ): boolean =>
+          ancestorStyle.position !== 'static' || establishesFixedContainingBlock(ancestorStyle)
 
         const skipTags = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE'])
         const legalScrollers = new Map<Element, LayoutDetails['legalNestedScrollers'][number]>()
@@ -112,16 +124,20 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
           let clippedByAncestor = false
           let fullyClippedByAncestor = false
           const isFixedPositioned = style.position === 'fixed'
-          let fixedContainingBlockFound = !isFixedPositioned
+          const isAbsolutelyPositioned = style.position === 'absolute'
+          let containingBlockFound = !(isFixedPositioned || isAbsolutelyPositioned)
           while (ancestor && ancestor !== document.documentElement) {
             const ancestorStyle = window.getComputedStyle(ancestor)
             const overflowX = ancestorStyle.overflowX
-            if (isFixedPositioned && !fixedContainingBlockFound) {
-              if (!establishesFixedContainingBlock(ancestorStyle)) {
+            if (!containingBlockFound) {
+              const establishesContainingBlock = isFixedPositioned
+                ? establishesFixedContainingBlock(ancestorStyle)
+                : establishesAbsoluteContainingBlock(ancestorStyle)
+              if (!establishesContainingBlock) {
                 ancestor = ancestor.parentElement
                 continue
               }
-              fixedContainingBlockFound = true
+              containingBlockFound = true
             }
             if (overflowX === 'auto' || overflowX === 'scroll') {
               const ancestorRect = ancestor.getBoundingClientRect()
@@ -132,7 +148,7 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
                 ancestorRect.right <= innerWidth + 0.5 &&
                 ancestorRect.width > 0 &&
                 ancestor.scrollWidth > ancestor.clientWidth &&
-                hasKeyboardAccess(ancestor)
+                hasCachedKeyboardAccess(ancestor)
               if (bounded) {
                 containedByLegalScroller = true
                 if (!legalScrollers.has(ancestor) && legalScrollers.size < 100) {
@@ -141,7 +157,7 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
                     overflowX,
                     scrollWidth: ancestor.scrollWidth,
                     clientWidth: ancestor.clientWidth,
-                    keyboardAccessible: hasKeyboardAccess(ancestor),
+                    keyboardAccessible: hasCachedKeyboardAccess(ancestor),
                   })
                 }
               }
@@ -155,7 +171,7 @@ export async function observeLayout(page: Page, timeoutMs = 5_000): Promise<Layo
               if (!intersectsClipBox) fullyClippedByAncestor = true
               const overflowsClipBox =
                 rect.right > ancestorRect.right + 2 &&
-                (isFixedPositioned && fixedContainingBlockFound ||
+                ((isFixedPositioned || isAbsolutelyPositioned) && containingBlockFound ||
                   ancestor.scrollWidth > ancestor.clientWidth + 1 ||
                   rect.right > innerWidth + 2)
               if (

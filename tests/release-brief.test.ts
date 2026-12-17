@@ -3,6 +3,26 @@ import { buildReleaseCheck } from '../src/release-brief.js'
 import { buildDiagnosis } from '../src/report-guidance.js'
 import { makeReport, makeViewport, NOW, PAST } from './helpers/qa-report-fixtures.js'
 describe('private release brief', () => {
+  it.each([
+    [1, 0, 'resolved'],
+    [0, 1, 'newFindings'],
+    [1, 1, 'stillPresent'],
+    [undefined, 1, 'needsReview'],
+    [1, undefined, 'needsReview'],
+  ] as const)('compares clipping %s to %s as %s', (beforeCount, afterCount, outcome) => {
+    const report = (count?: number) => {
+      const value = makeReport()
+      if (count !== undefined) {
+        value.viewports.desktop!.layoutDetails = {
+          clippedElements: count, uncontainedOffscreenElements: 0, legalNestedScrollers: [],
+        }
+      }
+      return value
+    }
+    const review = buildReleaseCheck(report(afterCount), NOW, report(beforeCount)).repairReview!
+    expect(review[outcome]).toContainEqual(expect.objectContaining({ key: 'desktop:layout-clipping' }))
+  })
+
   it('classifies clipping from each finding viewport instead of the first matching diagnosis', () => {
     const report = makeReport()
     report.viewports.phonePortrait = {

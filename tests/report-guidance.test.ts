@@ -99,6 +99,43 @@ describe('buildDiagnosis', () => {
     )
   })
 
+  it('keeps mixed off-screen evidence separate from clipping-only evidence', () => {
+    const diagnosis = buildDiagnosis('FAIL', {
+      phonePortrait: result({
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 0,
+          legalNestedScrollers: [],
+        },
+      }),
+      desktop: result({
+        viewport: 'desktop',
+        offscreenElements: 1,
+        layoutDetails: {
+          clippedElements: 1,
+          uncontainedOffscreenElements: 1,
+          legalNestedScrollers: [],
+        },
+      }),
+    })
+
+    expect(diagnosis.findings).toHaveLength(2)
+    expect(diagnosis.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'medium',
+          viewports: ['phonePortrait'],
+          diagnosis: expect.stringContaining('Hidden clipping:'),
+        }),
+        expect.objectContaining({
+          severity: 'high',
+          viewports: ['desktop'],
+          diagnosis: expect.stringContaining('Uncontained off-screen content'),
+        }),
+      ]),
+    )
+  })
+
   it('returns concise all-clear guidance when collected evidence passes', () => {
     expect(buildDiagnosis('PASS', { phonePortrait: result() })).toEqual({
       overview: 'No actionable problems were found in the collected evidence.',

@@ -26,6 +26,11 @@ function clean(overrides: Record<string, unknown> = {}) {
 }
 
 describe('machine verdict', () => {
+  it('explains the blocking off-screen issue when clipping also occurs', () => {
+    const desktop = clean({ offscreenElements: 1, layoutDetails: { clippedElements: 1 } })
+    expect(buildVerdict('FAIL', { desktop }).reasons.join(' ')).toContain('uncontained off-screen')
+  })
+
   it('keeps clipping as a non-blocking review warning', () => {
     const phonePortrait = {
       ...makeViewport('phonePortrait'),
