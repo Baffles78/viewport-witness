@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import http from 'node:http'
@@ -30,12 +31,20 @@ async function getJobStatus(status: JobStatus | null, missingReport = false, art
     reportPath = path.join(reportDir, 'report.json')
     await fs.writeFile(reportPath, JSON.stringify({ id, kind: 'extract', status: 'PASS', customerId: 'hidden', markdown: 'OK' }))
   }
+  const screenshot = path.join(dir, id, 'desktop.png')
+  const png = PNG.sync.write(new PNG({ width: 1, height: 1 }))
+  if (artifact) {
+    await fs.writeFile(screenshot, png)
+    await fs.writeFile(path.join(dir, id, 'diff-desktop.png'), png)
+  }
+  let expiresAt = Date.now() + 60000
   const store = {
+    getScreenshot: () => ({ path: screenshot }),
     getJob: () => status ? {
       id,
       status,
       kind: artifact ? 'compare' : 'extract',
-      expiresAt: artifact ? Date.now() - 1 : Date.now() + 60000,
+      expiresAt,
       createdAt: Date.now(),
       reportPath,
     } : null,
@@ -48,7 +57,14 @@ async function getJobStatus(status: JobStatus | null, missingReport = false, art
   servers.push(server)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as { port: number }).port
-  const response = await fetch(`http://127.0.0.1:${port}/v1/checks/${id}${artifact}`)
+  const url = `http://127.0.0.1:${port}/v1/checks/${id}${artifact}`
+  if (artifact) {
+    const active = await fetch(url)
+    expect(active.status).toBe(200)
+    expect(Buffer.from(await active.arrayBuffer())).toEqual(png)
+    expiresAt = Date.now() - 1
+  }
+  const response = await fetch(url)
   return { code: response.status, body: await response.json() as Record<string, unknown> }
 }
 
@@ -75,7 +91,7 @@ describe('HTTP same-job reconciliation', () => {
     })
   }
 
-  it.each(['/screenshots/desktop', '/diffs/desktop'])('rejects expired %s before lookup', async (artifact) => {
+  it.each(['/screenshots/desktop', '/diffs/desktop'])('serves %s only until expiry', async (artifact) => {
     const response = await getJobStatus('complete', false, artifact)
     expect(response.code).toBe(404)
     expect(response.body.error).toBe('not_found')

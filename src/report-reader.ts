@@ -6,7 +6,7 @@ const REPORT_BASENAME = /^report(?:-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})
 /** Read only an existing bounded browser report in its canonical job directory. */
 export async function readBrowserReport(job: JobRecord, screenshotsDir: string): Promise<QAReport> {
   const report = await readStoredReport(job, screenshotsDir)
-  if (report.kind !== job.kind || report.kind === 'extract' || report.kind === 'security') throw Error('report_unavailable')
+  if (report.kind === 'extract' || report.kind === 'security') throw Error('report_unavailable')
   return report
 }
 
@@ -39,14 +39,16 @@ export async function readStoredReport(job: JobRecord, screenshotsDir: string): 
       bytesRead += chunk.bytesRead
     }
     if (bytesRead > 2 * 1024 * 1024) throw Error('report_unavailable')
-    const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as StoredReport
+    const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as Partial<StoredReport>
+    // Legacy browser checks predate the kind field.
+    if (report.kind === undefined) report.kind = 'check'
     if (
       report.id !== job.id ||
-      (report.kind ?? 'check') !== (job.kind ?? 'check') ||
-      !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind ?? 'check')
+      report.kind !== (job.kind ?? 'check') ||
+      !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind)
     )
       throw Error('report_unavailable')
-    return report
+    return report as StoredReport
   } finally {
     await file.close()
   }

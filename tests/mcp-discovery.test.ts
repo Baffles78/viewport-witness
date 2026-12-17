@@ -1,3 +1,4 @@
+import { makeReport } from './helpers/qa-report-fixtures.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,10 +21,10 @@ afterEach(async () => {
 describe('MCP get_report same-job reconciliation', () => {
   const id = '11111111-1111-4111-8111-111111111111'
 
-  async function poll(status: string | null, reportPath: string | null = null, root?: string) {
+  async function poll(status: string | null, reportPath: string | null = null, root?: string, kind = 'extract') {
     const store = {
       ...makeMockStore(),
-      getJob: () => status ? { id, status, reportPath, kind: 'extract' } : null,
+      getJob: () => status ? { id, status, reportPath, kind } : null,
     } as unknown as JobStore
     const { port } = await startMcpServer(makeConfig(root ? { SCREENSHOTS_DIR: root } : {}), store)
     const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
@@ -77,6 +78,23 @@ describe('MCP get_report same-job reconciliation', () => {
     const result = await poll('complete')
     expect(result.isError).toBe(true)
     expect(result.body).toMatchObject({ error: 'report_unavailable', nextAction: 'stop' })
+  })
+
+  it('keeps agent guidance and the release brief link for browser reports', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vw-mcp-browser-'))
+    try {
+      await fs.mkdir(path.join(root, id))
+      const file = path.join(root, id, 'report.json')
+      await fs.writeFile(file, JSON.stringify(makeReport({ id, kind: 'check' })))
+      const result = await poll('complete', file, root, 'check')
+      expect(result.body).toMatchObject({
+        agent: { reportID: id },
+        releaseBriefUrl: `/v1/checks/${id}/release-brief`,
+        nextAction: 'inspect_report',
+      })
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
   })
 
   it('completed report asks for inspection', async () => {

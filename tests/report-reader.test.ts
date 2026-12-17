@@ -12,6 +12,12 @@ it('reads both the current report and a future attempt-specific report', async (
   const filenames = ['report.json', 'report-e70e2507-00b3-4ef5-9803-65185c2618f3.json']
   try {
     await fs.mkdir(dir)
+    const legacy = { ...job, reportPath: path.join(dir, 'report.json') }
+    await fs.writeFile(legacy.reportPath, JSON.stringify({ id: job.id }))
+    for (const read of [readStoredReport, readBrowserReport]) {
+      await expect(read(legacy, root)).resolves.toMatchObject({ kind: 'check' })
+      await expect(read({ ...legacy, kind: 'verify' }, root)).rejects.toThrow()
+    }
     for (const [index, name] of filenames.entries()) {
       const input = { id: job.id, kind: job.kind, contentHash: String(index) }
       const reportPath = path.join(dir, name)
