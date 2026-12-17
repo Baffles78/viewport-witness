@@ -1,4 +1,4 @@
-import { usefulnessInvitation } from '../../demand.js'
+import { readStoredReport } from '../../report-reader.js'
 import { promises as fs } from 'fs'
 import { UNRESOLVED_PAYMENT_DETAIL, unresolvedReplayBody } from '../../payment/admission.js'
 import path from 'path'
@@ -10,10 +10,9 @@ import { validatePublicHttpsUrl } from '../../ssrf.js'
 import type { JobStore } from '../../db.js'
 import type { WorkerRunner } from '../../worker/runner.js'
 import type { Config } from '../../config.js'
-import { VIEWPORT_NAMES, type StoredReport, type Viewport } from '../../types.js'
-import { FEEDBACK_URL } from '../../public.js'
+import { VIEWPORT_NAMES, type Viewport } from '../../types.js'
 import { isPathInside } from '../report-path.js'
-import { browserReportResponse } from '../browser-report-response.js'
+import { reportResponse } from '../browser-report-response.js'
 import { growthSource } from '../../growth.js'
 import { reconcileJobStatus } from '../../job-reconciliation.js'
 import { canReplayJob } from '../../idempotency-replay.js'
@@ -318,22 +317,10 @@ export function createChecksRouter(
 
       if (job.status === 'complete' && job.reportPath) {
         try {
-          const jobRoot = path.join(cfg.SCREENSHOTS_DIR, job.id)
-          if (!isPathInside(jobRoot, job.reportPath)) throw new Error('unsafe_report_path')
-          const reportJson = await fs.readFile(job.reportPath, 'utf8')
-          const report = JSON.parse(reportJson) as StoredReport
+          const report = await readStoredReport(job, cfg.SCREENSHOTS_DIR)
+          const payload = reportResponse(report, cfg.COMPARE_PRICE_USDC)
           res.locals['demandReportDelivered'] = true
-          if (report.kind === 'extract' || report.kind === 'security') {
-            res.json({
-              ...report,
-              usefulnessFeedback: usefulnessInvitation,
-              feedbackUrl: FEEDBACK_URL,
-              ...reconcileJobStatus('complete'),
-            })
-            return
-          }
-          const payload = browserReportResponse(report, cfg.COMPARE_PRICE_USDC)
-          if (payload.nextComparison)
+          if ('nextComparison' in payload && payload.nextComparison)
             res.once('finish', () => {
               if (res.statusCode === 200)
                 store.demand.retrieved(
@@ -407,7 +394,7 @@ export function createChecksRouter(
       }
 
       const job = store.getJob(id)
-      if (!job) {
+      if (!job || job.expiresAt <= Date.now()) {
         res.status(404).json({ error: 'not_found', code: 'not_found' })
         return
       }
@@ -436,7 +423,7 @@ export function createChecksRouter(
             'Content-Type': 'image/png',
             'Content-Security-Policy': "default-src 'none'",
             'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': 'private, no-store',
             'Content-Disposition': `inline; filename="${viewport}-screenshot.png"`,
             'Content-Length': String(data.length),
           })
@@ -460,7 +447,7 @@ export function createChecksRouter(
         return
       }
       const job = store.getJob(id)
-      if (!job || job.kind !== 'compare') {
+      if (!job || job.expiresAt <= Date.now() || job.kind !== 'compare') {
         res.status(404).json({ error: 'not_found', code: 'not_found' })
         return
       }
@@ -478,7 +465,7 @@ export function createChecksRouter(
             'Content-Type': 'image/png',
             'Content-Security-Policy': "default-src 'none'",
             'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': 'private, no-store',
             'Content-Disposition': `inline; filename="${viewport}-diff.png"`,
             'Content-Length': String(data.length),
           })
