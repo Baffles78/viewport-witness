@@ -28,7 +28,9 @@ test('report is advisory, names official jobs and never grants status', t => {
   assert.ok(report.official.length > 0 && report.official.every(j => j.evidence === 'fresh official' && j.runner));
   assert.ok(report.input.files.includes(relName(temp)) && report.input.dirty);
   assert.match(stderr, /ADVISORY ONLY/);
-  assert.equal(status, report.outcome === 'focused-passed' ? 0 : 1);
+  assert.equal(report.officialRequired, true);
+  // Any reason means the full official policy applies, so exit is non-zero.
+  assert.equal(status, report.outcome === 'focused-passed' && !report.reasons.length ? 0 : 1);
   for (const c of report.checks) {
     assert.equal(c.command, process.execPath, 'checks run only repo scripts under Node');
     assert.doesNotMatch(c.name, /deploy|rollback|promot|publish|approv/i);

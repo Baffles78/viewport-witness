@@ -4,9 +4,9 @@
  *  Only the ADAPTER block below is repo-specific. Usage: node scripts/check-inline.mjs [--run] [--base origin/main] */
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { arch, hostname, platform, release } from 'node:os';
-import { relative } from 'node:path';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { arch, hostname, platform, release, tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -22,13 +22,13 @@ const ADAPTER = {
     const eslint = 'node_modules/eslint/bin/eslint.js';
     if (ts.length) {
       if (!lstatSync(eslint, { throwIfNoEntry: false })) reasons.push('Missing runtime: run npm ci for ' + eslint);
-      else add('ESLint', process.execPath, [eslint, ...ts], 'eslint.config.js', 'changed TypeScript');
+      else add('ESLint', process.execPath, [eslint, ...ts], 'eslint.config.js', 'changed TypeScript', { runsRepoCode: true });
       reasons.push('TypeScript changed: official typecheck, tests and build required');
     }
     if (files.some(p => /^(src|scripts)\//.test(p)))
-      add('File sizes vs base', process.execPath, ['scripts/check-file-sizes.mjs', '--base', base], 'scripts/check-file-sizes.mjs', 'size ceilings');
+      add('File sizes vs base', process.execPath, ['scripts/check-file-sizes.mjs', '--base', base], 'scripts/check-file-sizes.mjs', 'size ceilings', { committedOnly: true });
     for (const p of live.filter(p => !/check-inline/.test(p) && /^scripts\/(?:.+\/)?[^/]+\.test\.mjs$/.test(p)))
-      add('Node test', process.execPath, ['--test', './' + p], p, 'changed script test');
+      add('Node test', process.execPath, ['--test', './' + p], p, 'changed script test', { runsRepoCode: true });
     for (const p of files.filter(p => /\.py$/.test(p))) reasons.push('Python changed: official python tests required');
   },
 };
@@ -46,7 +46,7 @@ const HARNESS = relative(root, fileURLToPath(import.meta.url)).replaceAll('\\', 
 const lock = p => /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(p);
 const report = {
   version: 1, repo: ADAPTER.repo, started: now(), diagnosticOnly: true, mergeApproval: false,
-  trustedStatus: false, releaseEvidence: false, // never a protected check, deploy target or rollback choice
+  trustedStatus: false, releaseEvidence: false, officialRequired: true, // never a protected check, deploy target or rollback choice
   policy: 'Full current policy. Require fresh official checks on the actual PR and base.',
   invalidation: 'Never reuse. Recompute after any base, HEAD, index, working bytes, test, harness, dependency or runner change.',
   reasons: [], checks: [], outcome: 'blocked',
@@ -110,10 +110,10 @@ function select({ files, ancestor, base, head }, bytes, env) {
   if (files.length >= 300) reasons.push('Large diff, confirm path filters on GitHub');
   if (env.os !== ADAPTER.os) reasons.push('Local OS ' + env.os + ' differs from official runner OS ' + ADAPTER.os);
   if (!env.node.startsWith(ADAPTER.node)) reasons.push('Local Node ' + env.node + ' differs from official ' + ADAPTER.node + 'x');
-  const add = (name, command, args, test, why) => {
+  const add = (name, command, args, test, why, flags = {}) => {
     const missing = !bytes.get(test);
     if (missing) reasons.push('Missing test or runtime: ' + test);
-    report.checks.push({ name, command, args, test, sha256: bytes.get(test), why, outcome: missing ? 'blocked' : 'ready' });
+    report.checks.push({ name, command, args, test, sha256: bytes.get(test), why, ...flags, outcome: missing ? 'blocked' : 'ready' });
   };
   const live = files.filter(p => bytes.get(p));
   for (const p of files) {
@@ -128,12 +128,17 @@ function select({ files, ancestor, base, head }, bytes, env) {
   for (const job of report.official) job.expected = 'fresh official run required';
 }
 
-function execute(check) {
+function execute(check, ctx) {
   if (check.outcome !== 'ready') return;
+  // A committed-only check cannot vouch for dirty bytes; repo test code only runs with explicit opt-in.
+  if (check.committedOnly && ctx.dirty) { check.outcome = 'blocked'; report.reasons.push('Committed-only check on dirty tree: ' + check.name); return; }
+  if (check.runsRepoCode && !ctx.allowTests) { check.outcome = 'blocked'; report.reasons.push('Runs repo code, needs --allow-tests: ' + check.name); return; }
   check.started = now();
-  // Checks get no credentials: drop anything that looks like a token or key.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|CREDENTIAL|_KEY|^GH_|^GITHUB_/i.test(k)));
-  const result = spawnSync(check.command, check.args, { timeout: 90000, windowsHide: true, encoding: 'utf8', env });
+  // Allowlisted env and a throwaway HOME: no tokens, agent sockets or profile config reach repo code.
+  const home = ctx.home;
+  const env = { ...Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'PATHEXT', 'COMSPEC', 'LANG'].filter(k => process.env[k]).map(k => [k, process.env[k]])),
+    HOME: home, USERPROFILE: home, TEMP: home, TMP: home, TMPDIR: home, CI: '1' };
+  const result = spawnSync(check.command, check.args, { timeout: 90000, windowsHide: true, encoding: 'utf8', env, cwd: process.cwd() });
   check.finished = now();
   check.exit = result.status;
   check.outcome = result.status === 0 && !result.error ? 'passed' : 'failed';
@@ -145,7 +150,7 @@ function execute(check) {
 
 try {
   report.official = inventory();
-  const { values } = parseArgs({ options: { run: { type: 'boolean' }, base: { type: 'string', default: 'origin/main' } } });
+  const { values } = parseArgs({ options: { run: { type: 'boolean' }, 'allow-tests': { type: 'boolean' }, base: { type: 'string', default: 'origin/main' } } });
   const before = snapshot(values.base);
   report.input = before.input;
   report.runner = runner();
@@ -155,11 +160,15 @@ try {
   report.outcome = 'planned';
   if (values.run) {
     report.outcome = 'blocked';
-    for (const check of report.checks) execute(check);
+    const home = mkdtempSync(join(tmpdir(), 'inline-home-'));
+    try {
+      for (const check of report.checks) execute(check, { dirty: before.input.dirty, allowTests: values['allow-tests'], home });
+    } finally { rmSync(home, { recursive: true, force: true }); }
     if (identity(snapshot(values.base)) !== report.identity || key(runner()) !== key(report.runner)) {
       report.reasons.push('Inputs changed during verification');
       report.outcome = 'stale';
     } else if (report.checks.some(c => c.outcome === 'failed')) report.outcome = 'failed';
+    else if (report.checks.some(c => c.outcome === 'blocked')) report.outcome = 'blocked';
     else if (report.checks.length && report.checks.every(c => c.outcome === 'passed')) report.outcome = 'focused-passed';
   }
 } catch (error) {
@@ -169,4 +178,4 @@ try {
 report.finished = now();
 console.log(JSON.stringify(report, null, 2));
 console.error('ADVISORY ONLY: exit status is not a merge, CI or release approval. Required official checks still decide.');
-if (!['planned', 'focused-passed'].includes(report.outcome)) process.exitCode = 1;
+if (!['planned', 'focused-passed'].includes(report.outcome) || report.reasons.length) process.exitCode = 1; // reasons mean full official policy; never a pass signal
