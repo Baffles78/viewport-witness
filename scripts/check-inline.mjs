@@ -25,7 +25,7 @@ const ADAPTER = {
       reasons.push('TypeScript changed: official typecheck, tests and build required');
     }
     if (files.some(p => /^(src|scripts)\//.test(p)))
-      add('File sizes vs base', process.execPath, ['scripts/check-file-sizes.mjs', '--base', base], 'scripts/check-file-sizes.mjs', 'size ceilings', { committedOnly: true });
+      add('File sizes vs base', process.execPath, ['scripts/check-file-sizes.mjs', '--base', base], 'scripts/check-file-sizes.mjs', 'size ceilings', { committedOnly: true, runsRepoCode: true });
     for (const p of live.filter(p => !/check-inline/.test(p) && /^scripts\/(?:.+\/)?[^/]+\.test\.mjs$/.test(p)))
       add('Node test', process.execPath, ['--test', './' + p], p, 'changed script test', { runsRepoCode: true });
     for (const p of files.filter(p => /\.py$/.test(p))) reasons.push('Python changed: official python tests required');
