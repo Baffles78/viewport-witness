@@ -21,8 +21,7 @@ const ADAPTER = {
     const ts = live.filter(p => /^(src|tests)\/.+\.ts$/.test(p));
     const eslint = 'node_modules/eslint/bin/eslint.js';
     if (ts.length) {
-      if (!lstatSync(eslint, { throwIfNoEntry: false })) reasons.push('Missing runtime: run npm ci for ' + eslint);
-      else add('ESLint', process.execPath, [eslint, ...ts], 'eslint.config.js', 'changed TypeScript', { runsRepoCode: true });
+      add('ESLint', process.execPath, [eslint, ...ts], eslint, 'changed TypeScript (blocked until npm ci)', { runsRepoCode: true });
       reasons.push('TypeScript changed: official typecheck, tests and build required');
     }
     if (files.some(p => /^(src|scripts)\//.test(p)))
