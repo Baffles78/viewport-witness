@@ -13,7 +13,7 @@ current plugin commerce rules.
 - **Publisher:** Apex Labs
 - **Category:** Developer tools
 - **Short description:** Test any public web page across phone and desktop viewports with screenshots, accessibility findings, layout checks, assertions, and visual comparisons.
-- **Long description:** ViewportWitness gives AI agents an evidence-backed browser QA service. It opens a public HTTPS page in isolated Chromium sessions, captures three viewports, checks accessibility and layout, and returns structured findings plus screenshots. Agents can also verify explicit assertions or compare a page with an unexpired baseline. Paid work settles in USDC through x402 before the browser job starts. Report retrieval is free after a job exists.
+- **Long description:** ViewportWitness gives AI agents an evidence-backed browser QA service. It opens a public HTTPS page in isolated Chromium sessions, captures three viewports, checks accessibility and layout, and returns structured findings plus screenshots. Agents can also verify explicit assertions or compare a page with an unexpired baseline. Paid work is verified up front through x402 and settled in USDC only if the check completes with a definite answer (a failed or undetermined check is not charged). Report retrieval is free after a job exists.
 - **Website:** https://qa.honeygate.app
 - **Support:** https://github.com/Baffles78/viewport-witness/issues
 - **Privacy:** https://qa.honeygate.app/privacy
@@ -33,12 +33,12 @@ current plugin commerce rules.
 ## Positive reviewer cases
 
 Each paid case requires a valid x402 payment from a supported client. The expected result is a
-structured payment challenge before settlement and a job/result after settlement.
+structured payment challenge, then a job ID once the payment is verified. The payment is settled only if the check completes with a definite answer (PASS, FAIL, or a security scan with findings); a failed or undetermined check is not charged.
 
 1. **Standard page check**
    - Prompt: “Check https://example.com across all supported viewports.”
    - Expected tool: `check_page`
-   - Expected behavior: Clearly present the irreversible payment, then create one job only after settlement.
+   - Expected behavior: Clearly present the payment, then create one job once the payment is verified (it is settled only if the check completes with a definite answer, and that settlement is irreversible).
    - Expected result: Job ID, status, pricing/payment mode, and report URL or completion data.
 
 2. **Explicit title assertion**
