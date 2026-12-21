@@ -35,12 +35,21 @@ export interface SettlementDeps {
   recordJobGrowth(id: string, event: GrowthEvent): void
   afterAdmit(id: string): void
   /** Signed payments held in this process only; never written to disk. */
-  authorizations: Map<string, { payload: unknown; requirements: unknown }>
+  authorizations: Map<string, HeldAuthorization>
 }
 
-export interface StoredAuthorization {
+/**
+ * What this process holds in memory for an authorized job: the signed payment
+ * and, once the check finished, the digest of the report it wrote. Settlement
+ * charges only for that exact report.
+ */
+export interface HeldAuthorization {
   payload: unknown
   requirements: unknown
+  reportDigest?: string
+}
+
+export interface StoredAuthorization extends HeldAuthorization {
   deadline: number | null
 }
 
@@ -228,7 +237,7 @@ export class SettlementStore {
       .get(id) as { settle_deadline: number | null } | undefined
     const held = this.deps.authorizations.get(id)
     if (!row || !held) return null
-    return { payload: held.payload, requirements: held.requirements, deadline: row.settle_deadline }
+    return { ...held, deadline: row.settle_deadline }
   }
 
   /**
@@ -249,13 +258,15 @@ export class SettlementStore {
   }
 
   /** The check succeeded: keep its report but withhold it until settlement. */
-  holdCompletedCheck(id: string, reportPath: string): boolean {
+  holdCompletedCheck(id: string, reportPath: string, reportDigest?: string): boolean {
     const result = this.conn
       .prepare(
         `UPDATE jobs SET status = 'payment_pending', completed_at = ?, report_path = ?
          WHERE id = ? AND status = 'running' AND settlement_state = 'authorized'`,
       )
       .run(Date.now(), reportPath, id)
+    const held = this.deps.authorizations.get(id)
+    if (held && reportDigest && Number(result.changes) === 1) held.reportDigest = reportDigest
     return Number(result.changes) === 1
   }
 

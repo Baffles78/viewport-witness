@@ -2,8 +2,10 @@
  * x402 payment adapter.
  *
  * Test mode deliberately bypasses payment and never claims settlement. Paid
- * modes use the official x402 v2 packages and request the `upfront` flow on
- * each enabled rail, so payment settles before the job handler may enqueue work.
+ * modes use the official x402 v2 packages. Job routes use the `authorization`
+ * flow: the payment is verified before the job is queued and settled only
+ * after the check succeeds (src/payment/settlement.ts). `/v1/history` keeps
+ * the `upfront` flow.
  *
  * Testnet and production use Coinbase CDP API key authentication. The official
  * CDP SDK binds a short-lived JWT to each facilitator endpoint. Credentials are

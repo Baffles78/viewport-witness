@@ -182,8 +182,9 @@ export async function createProductJob(params: {
   return { id, status: 'queued', pollUrl: `/v1/checks/${id}`, paymentMode: params.cfg.PAYMENT_MODE }
 }
 
-// The paid middleware admitted this exact job before settlement and moved it to
-// `queued` when settlement was confirmed. Hand that same job to the worker.
+// The paid middleware verified the payment and admitted this exact job as
+// `queued` (authorized, not yet charged). Hand that same job to the worker;
+// it settles only after the check succeeds.
 export async function activateAdmittedJob(
   store: JobStore,
   runner: ProductRunner,
@@ -196,8 +197,9 @@ export async function activateAdmittedJob(
     try {
       await runner.enqueue(id)
     } catch {
-      // The verified payment and the queued row are durable. A
-      // restarted or recovered worker picks up this same job; never fail it.
+      // The queued row is durable and the worker's queue sweep picks it up.
+      // The signed payment is held in memory only: after a restart the job
+      // is released unpaid instead.
     }
   }
   return { id, status: job.status, pollUrl: `/v1/checks/${id}`, paymentMode: cfg.PAYMENT_MODE, ...paymentFields(job) }

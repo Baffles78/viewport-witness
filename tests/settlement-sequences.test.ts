@@ -4,8 +4,8 @@
  *
  * Contract checked after every event (docs/PAID-ADMISSION-RECOVERY.md):
  *  C1 A settle is dispatched at most once per paid job (no double charge).
- *  C2 A settle is dispatched only for a completed check whose report is held
- *     and readable.
+ *  C2 A settle is dispatched only for a completed check whose report is held,
+ *     readable, and byte-for-byte the report the check wrote.
  *  C3 A failed check, or an expired authorization, is never settled.
  *  C4 A report is deliverable only once its payment is settled.
  *  C5 settled, released and rejected are terminal; a settled job stays complete.
@@ -77,7 +77,7 @@ function readable(file: string | null | undefined): boolean {
   }
 }
 
-interface Dispatch { id: string; state?: string | null; status?: string; report: boolean; expired: boolean }
+interface Dispatch { id: string; state?: string | null; status?: string; report: boolean; intact: boolean; expired: boolean }
 
 async function runSequence(seed: number, steps: number): Promise<void> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'vw-seq-'))
@@ -99,6 +99,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
 
   let mode: SettleMode = 'success'
   const dispatched = new Map<string, number>()
+  const written = new Map<string, string>() // the report each check wrote
   const dispatches: Dispatch[] = []
   const maybeCharged = new Set<string>()
   const failedBeforeSettle = new Set<string>()
@@ -111,6 +112,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       // Observed here, asserted in check(): a throw here would be swallowed as a settle error.
       dispatches.push({
         id, state: job?.settlementState, status: job?.status, report: readable(job?.reportPath),
+        intact: Boolean(job?.reportPath) && written.get(id) === (existsSync(job!.reportPath!) ? readFileSync(job!.reportPath!, 'utf8') : null),
         expired: typeof job?.settleDeadline === 'number' && Date.now() >= job.settleDeadline,
       })
       dispatched.set(id, (dispatched.get(id) ?? 0) + 1)
@@ -156,6 +158,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       expect(seen.state, `${where}: C2`).toBe('settling')
       expect(seen.status, `${where}: C2`).toBe('payment_pending')
       expect(seen.report, `${where}: C2`).toBe(true)
+      expect(seen.intact, `${where}: C2 report changed after the check`).toBe(true)
       expect(seen.expired, `${where}: C8`).toBe(false)
     }
     for (const id of ids) {
@@ -203,7 +206,9 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
         if (job.status === 'running') {
           const reportPath = path.join(shots, id, 'report.json')
           // Occasionally the stored report is unreadable: it must never be charged.
-          writeFileSync(reportPath, random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id })))
+          const body = random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id }))
+          writeFileSync(reportPath, body)
+          written.set(id, body)
           await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath)
         }
         break
@@ -271,7 +276,11 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
           j && j.status === 'payment_pending' && j.settlementState === 'authorized' && j.reportPath)
         if (held.length) {
           const target = pick(held)
-          writeFileSync(target.reportPath!, random() < 0.5 ? '{not json' : JSON.stringify(damagedReport(target.id)))
+          // Invalid JSON, a response builder crash, or a report that still
+          // serializes but has lost its results (renamed key).
+          const damage = pick(['{not json', JSON.stringify(damagedReport(target.id)),
+            JSON.stringify(makeReport({ id: target.id })).replace('"viewports"', '"Viewports"')])
+          writeFileSync(target.reportPath!, damage)
           coverage.corruptedHeld++
           await settlement.settleFinishedJob(target.id) // the sweep reaches it next
         }

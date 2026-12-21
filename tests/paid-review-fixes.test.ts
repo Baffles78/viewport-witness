@@ -4,7 +4,7 @@
  * evidence, storage cleanup and Permit2 deadlines.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -41,6 +41,7 @@ const admit = (over: Partial<Parameters<typeof admitTestPayment>[1]> = {}) => {
   })
   return { jobId, result }
 }
+const digestOf = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 const completed = (jobId: string) => {
   // A real, readable report: settlement re-reads it before charging.
   mkdirSync(path.join(dir, jobId), { recursive: true })
@@ -48,7 +49,8 @@ const completed = (jobId: string) => {
     writeFileSync(path.join(dir, jobId, 'report.json'), JSON.stringify(makeReport({ id: jobId })))
   }
   store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
-  store.settlement.holdCompletedCheck(jobId, path.join(dir, jobId, 'report.json'))
+  const report = path.join(dir, jobId, 'report.json')
+  store.settlement.holdCompletedCheck(jobId, report, digestOf(report))
 }
 
 beforeEach(() => {

@@ -20,6 +20,8 @@ import { AUTHORIZATION_EXPIRED } from './delivery.js'
 import { readReportFile } from '../report-reader.js'
 import { reportResponse } from '../api/browser-report-response.js'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 
 export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
@@ -109,8 +111,11 @@ export function createJobSettlement(
 ): JobSettlement {
   // The report must read back and build the exact response the buyer will
   // get (HTTP and MCP share reportResponse), right before each claim.
-  const reportReadable = async (job: JobRecord): Promise<boolean> => {
+  const reportReadable = async (job: JobRecord, digest: string | undefined): Promise<boolean> => {
     try {
+      // Byte-for-byte the report the check wrote: any later change, even one
+      // that still parses and serializes, is not what the buyer paid for.
+      if (!digest || (await reportFileDigest(job.reportPath ?? '')) !== digest) return false
       const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')))
       JSON.stringify(reportResponse(report, '0'))
       return true
@@ -135,7 +140,7 @@ export function createJobSettlement(
       // This process no longer holds the signed payment, so it cannot be collected.
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
     }
-    if (!(await reportReadable(job))) {
+    if (!(await reportReadable(job, authorization.reportDigest))) {
       // Never charge for a report the buyer could not then read.
       return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
@@ -234,6 +239,15 @@ export function createJobSettlement(
   }
 }
 
+/** SHA-256 of a stored report's bytes, or undefined when it cannot be read. */
+export async function reportFileDigest(file: string): Promise<string | undefined> {
+  try {
+    return createHash('sha256').update(await readFile(file)).digest('hex')
+  } catch {
+    return undefined
+  }
+}
+
 /** Worker hook: refuse to start paid work whose payment can no longer settle. */
 export function refuseExpiredStart(store: JobStore, job: JobRecord): boolean {
   if (!authorizationExpired(job)) return false
@@ -254,7 +268,7 @@ export async function finishCheck(
 ): Promise<boolean> {
   if (job.settlementState !== 'authorized') {
     store.updateJobStatus(job.id, 'complete', { completedAt: Date.now(), reportPath })
-  } else if (store.settlement.holdCompletedCheck(job.id, reportPath)) {
+  } else if (store.settlement.holdCompletedCheck(job.id, reportPath, await reportFileDigest(reportPath))) {
     await settlement?.settleFinishedJob(job.id)
   }
   return store.getJob(job.id)?.status === 'complete'

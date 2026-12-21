@@ -170,6 +170,10 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   client after it prepares its auth headers, the last step before the request
   leaves. A settle stopped there was provably never sent and is released
   unpaid; any later failure stays `unknown`.
+- When the check finishes, the SHA-256 of the report it wrote is kept in
+  memory with the signed payment. Right before every settle claim the stored
+  file must still match that digest byte for byte; any change (even one that
+  still parses) releases the payment unpaid.
 - Right before every settle claim (worker and sweep) the report is read back
   with the same size and structure checks used to serve it, and the buyer's
   response is built from it (the HTTP and MCP report response). A report that
@@ -202,3 +206,12 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   restart; check failed; or confirmed not collected.
 - The settle deadline uses the earliest expiry of every authorization in the
   envelope (Permit2 `deadline` and EIP-3009 `validBefore`).
+
+## Release note: schema change
+
+This change adds the `settlement_receipts` and `payment_identities` tables and
+settlement columns. The release controller's automatic rollback compares the
+database schema hash with the approved one, so this release needs an approved
+schema-hash update and a rehearsed rollback (the old version ignores the new
+tables and columns) before deploying. Also check the start-up log for
+`legacy job(s) share a settlement transaction` (expected: none).

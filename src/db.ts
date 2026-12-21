@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { FeedbackStore, initializeFeedback } from './db/feedback.js'
 import { QuickstartStore } from './db/quickstart.js'
 import { initializeGrowth } from './db/growth-schema.js'
-import { SETTLEMENT_COLUMNS, SettlementStore, type AdmissionResult } from './db/settlement.js'
+import { SETTLEMENT_COLUMNS, SettlementStore, type AdmissionResult, type HeldAuthorization } from './db/settlement.js'
 import type { JobKind, JobRecord, JobStatus } from './types.js'
 import {
   growthContext,
@@ -19,7 +19,7 @@ export class JobStore {
   private db: DatabaseSync | null = null
   private growthWriteFailures = 0
   // Signed payments of authorized jobs, held in memory only (charge on success).
-  private readonly authorizations = new Map<string, { payload: unknown; requirements: unknown }>()
+  private readonly authorizations = new Map<string, HeldAuthorization>()
   get demand(): DemandStore { return new DemandStore(this.conn) }
   get feedback(): FeedbackStore { return new FeedbackStore(this.conn) }
   get quickstart(): QuickstartStore { return new QuickstartStore(this.conn) }

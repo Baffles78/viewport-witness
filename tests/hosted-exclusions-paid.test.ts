@@ -10,6 +10,7 @@ import type { WorkerRunner } from '../src/worker/runner.js'
 import { VIEWPORT_NAMES } from '../src/types.js'
 import { makeConfig } from './helpers/mcp-server.js'
 import { makeReport } from './helpers/qa-report-fixtures.js'
+import { reportFileDigest } from '../src/payment/settlement.js'
 
 const facilitator = vi.hoisted(() => ({ verify: 0, settle: 0, failSettlement: false }))
 vi.mock('../src/ssrf.js', () => ({ validatePublicHttpsUrl: async () => ({ valid: true }) }))
@@ -105,7 +106,8 @@ async function settleUnknown(id: string) {
   // Settlement re-reads the stored report before charging, so it must be real.
   mkdirSync(path.join(directory, id), { recursive: true })
   writeFileSync(path.join(directory, id, 'report.json'), JSON.stringify(makeReport({ id, kind: store.getJob(id)!.kind } as never)))
-  expect(store.settlement.holdCompletedCheck(id, path.join(directory, id, 'report.json'))).toBe(true)
+  const report = path.join(directory, id, 'report.json')
+  expect(store.settlement.holdCompletedCheck(id, report, await reportFileDigest(report))).toBe(true)
   const settlement = createConfiguredSettlement(store, makeConfig({ PAYMENT_MODE: 'production', ENABLE_MAINNET_PAYMENTS: true,
     CDP_API_KEY_ID: 'synthetic', CDP_API_KEY_SECRET: 'synthetic', SCREENSHOTS_DIR: directory }) as Config)
   expect(await settlement.settleFinishedJob(id)).toBe('unknown')
