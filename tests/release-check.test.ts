@@ -193,6 +193,17 @@ describe('same-job recovery conformance', () => {
     expect(result.pages[0]?.reasons.join(' ')).toContain('not charged')
   })
 
+  it('keeps the not-charged outcome when a free report is permanently unreadable', async () => {
+    const gone = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse({ id, error: 'report_unavailable', nextAction: 'stop', paymentOutcome: 'not_charged' }, 500))
+    const result = await runReleaseCheck(makeManifest(), options(gone))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(result.pages[0]?.reasons.join(' ')).toContain('payment was not charged')
+    expect(gone).toHaveBeenCalledTimes(2)
+  })
+
   it('stops at a permanent job failure without resubmitting', async () => {
     const fetchFn = vi
       .fn()

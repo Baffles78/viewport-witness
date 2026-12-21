@@ -318,6 +318,21 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(await settlement.settleFinishedJob(id)).toBe('waived')
   })
 
+  it('one budget: a stalled read plus seven closing handles blocks a new read although each count is below eight', async () => {
+    const settlement = createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir, readTimeoutMs: 10 })
+    const stalled = admit()
+    await finish(stalled, null, inconclusive(stalled))
+    const other = admit()
+    await finish(other, null, inconclusive(other))
+    vi.mocked(readReportFile).mockClear()
+    vi.mocked(readReportFile).mockImplementation(() => new Promise(() => undefined)) // one read stays outstanding
+    expect(await settlement.settleFinishedJob(stalled)).toBe('pending')
+    vi.mocked(readReportFile).mockClear()
+    vi.mocked(openReportHandles).mockReturnValue(7)
+    expect(await settlement.settleFinishedJob(other)).toBe('pending')
+    expect(vi.mocked(readReportFile)).not.toHaveBeenCalled()
+  })
+
   it('a charged report is bound to the bytes it was charged for', async () => {
     const id = admit()
     await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), makeReport({ id, status: 'PASS' }))

@@ -252,4 +252,18 @@ export const serviceSchemas = {
       detail: { type: 'string' },
     },
   },
+  ReportReadError: {
+    type: 'object',
+    description: 'A finished report that could not be read. The payment outcome is kept.',
+    properties: {
+      id: { type: 'string' },
+      error: { type: 'string', enum: ['report_temporarily_unavailable', 'report_unavailable'] },
+      code: { type: 'string' },
+      nextAction: { type: 'string', enum: ['poll_same_job', 'stop'] },
+      retryAfterSeconds: { type: 'integer' },
+      detail: { type: 'string' },
+      paymentOutcome: { type: 'string', enum: ['not_charged'], description: 'Present when the check was not charged.' },
+      paymentDetail: { type: 'string' },
+    },
+  },
 } as const

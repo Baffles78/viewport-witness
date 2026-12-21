@@ -128,9 +128,13 @@ Storing payment payloads was never approved, so the verified signed payment is
 kept in the process's memory from admission until the settle is dispatched,
 and never written to disk. Consequences:
 
-- A restart (deploy, crash) releases every paid job admitted before it:
-  the buyer is not charged and is told to retry. A deploy that drains active
-  work first avoids this.
+- A restart (deploy, crash) releases every paid job admitted before it that
+  has no held report, and every held PASS or FAIL report: the buyer is not
+  charged and is told to retry. The one exception is a held INCONCLUSIVE
+  report (it has a stored digest): the first sweep after the restart waives it,
+  so that buyer is not charged and should keep using the original job ID to
+  fetch the free report, not retry. A deploy that drains active work first
+  avoids this.
 - The settle deadline is stored: EVM `validBefore` (and the quoted
   `maxTimeoutSeconds`) minus a 15-second margin; Solana
   `PAYMENT_SOLANA_SETTLE_WINDOW_SECONDS` (default 45) after admission, because

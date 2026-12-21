@@ -374,7 +374,10 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
       try {
         const response = await request(reportUrl)
         body = await readJson(response)
-        if (!response.ok && body.nextAction !== 'poll_same_job') break
+        if (!response.ok && body.nextAction !== 'poll_same_job') {
+          if (body.id === page.jobId && body.paymentOutcome === 'not_charged') reasons = ['The report could not be read, but the payment was not charged; keep this job ID and do not repay.']
+          break
+        }
       } catch {
         break
       }
@@ -451,9 +454,8 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
         reasons = [`The job failed permanently; no further payment will be attempted for it.${notCharged}`]
         break
       }
-      if (body.error === 'report_temporarily_unavailable') {
+      if (body.error === 'report_temporarily_unavailable')
         reasons = [`The report could not be read just now; keep polling the same job.${body.paymentOutcome === 'not_charged' ? ' The payment was not charged.' : ''}`]
-      }
       if (body.status === 'retryable') {
         reasons = ['The worker is recovering the same job; retain its ID and do not repay.']
       }
