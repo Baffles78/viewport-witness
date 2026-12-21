@@ -89,10 +89,12 @@ Rules:
 
 ## Content Security Policy
 
-The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'`. It blocks web fonts and all scripts today.
+The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'`, plus the Google Analytics 4 sources: one hashed inline bootstrap and `https://www.googletagmanager.com` in `script-src`, and Google Analytics hosts in `connect-src` and `img-src`. It blocks web fonts and every other script.
+
+- Google Analytics 4 is the one owner-approved third-party script. It loads async just before `</body>` only while `GA4_MEASUREMENT_ID` (`src/public.ts`) is set, so it adds no render-blocking resource or layout shift. Its inline bootstrap text is fixed (`src/ga4.ts`); changing it changes the CSP hash.
 
 - Baseline that works under the current policy: system font fallbacks, stacked install sections, commands in selectable `<pre>` blocks with no copy script.
-- The full design needs a route-scoped change for `/agents`, `/quickstart` and `/samples/{example,release-demo}/` only: add `font-src 'self'` and `script-src 'self'` (external files, no inline script, no third-party origins). Other routes keep `default-src 'none'`.
+- The full design needs a route-scoped change for `/agents`, `/quickstart` and `/samples/{example,release-demo}/` only: add `font-src 'self'` and `script-src 'self'` (external files, no other inline script, no other third-party origins). Other routes keep `default-src 'none'`.
 - That CSP change is a security change: it ships in its own reviewed commit with a test that the machine routes' headers are unchanged.
 
 ## Motion

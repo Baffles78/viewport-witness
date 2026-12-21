@@ -33,7 +33,7 @@ python3 /opt/viewport-witness/operations/quickstart_summary.py
 ```
 
 It loads the mandatory controlled-job ledger. The separately pinned operations checkout
-remains unchanged for existing monitors; its older quickstart wrapper omits this new section. There is no public analytics endpoint and no new external analytics service.
+remains unchanged for existing monitors; its older quickstart wrapper omits this new section. There is no public analytics endpoint, and this measurement uses no external analytics service. The human web pages separately load Google Analytics 4 (see docs/PRIVACY.md).
 
 The prospective guide cohort counts issued GET sessions, matching check previews, authoritative
 settled baseline purchases, completed reports and retrieved reports. Its conversion denominator
@@ -64,7 +64,9 @@ stop sending the optional client ID. Direct API use needs no measurement token. 
 not authentication or payment tokens; opting out does not disable mandatory settlement records.
 Guide/events retain up to 30 days, configurable down to 14; hashed purchase/session linkage
 and existing pseudonymous payer labels retain up to 90 days. Existing caps and cleanup apply;
-normal job/report deletion remains seven days. No cookies, third-party assets or beacons.
+normal job/report deletion remains seven days. This guide linkage adds no cookies, third-party
+assets or beacons. The page separately loads Google Analytics 4 when its measurement ID is set;
+see "Website analytics (Google Analytics 4)" in docs/PRIVACY.md.
 
 The complete flag covers observed write/cap loss only. windowFullyObserved separately states
 whether tracking predates the entire requested event window; early cohorts are partial.

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import express, { type RequestHandler } from 'express'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import http, { type Server } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createChecksRouter } from '../src/api/routes/checks.js'
 import type { Config } from '../src/config.js'
+import { deploymentGuide } from '../src/deployment-guide.js'
 import type { JobStore } from '../src/db.js'
 import type { JobRecord } from '../src/types.js'
 import type { WorkerRunner } from '../src/worker/runner.js'
@@ -193,5 +194,36 @@ describe('customer privacy boundary', () => {
         customerId: `cust_${'c'.repeat(64)}`,
       }),
     )
+  })
+})
+
+describe('website analytics disclosure', () => {
+  const policy = readFileSync('docs/PRIVACY.md', 'utf8')
+  const section =
+    policy.split('## Website analytics (Google Analytics 4)')[1]?.split('\n## ')[0] ?? ''
+
+  it('discloses Google Analytics 4 in its own section', () => {
+    expect(section).toContain('Google LLC')
+    expect(section).toContain('`_ga`')
+    expect(section).toContain('up to 2 years')
+    expect(section).toMatch(/EEA, UK and Switzerland/)
+    expect(section).toMatch(/off by default/i)
+    expect(section).toMatch(/Google signals are off/)
+    expect(section).toMatch(/not used for ads/)
+    expect(section).toMatch(/does not log or store IP addresses/)
+    expect(section).toContain('Global Privacy Control')
+    expect(section).toContain('https://tools.google.com/dlpage/gaoptout')
+    expect(section).toContain('?tracking=off')
+    expect(policy).toMatch(/## Service providers[\s\S]*Google LLC/)
+  })
+
+  it('keeps first-party record claims scoped and makes no site-wide no-cookie claim', () => {
+    expect(policy).toContain(
+      'No cookie, fingerprint, raw referrer URL or request IP is added to these records.',
+    )
+    expect(policy).not.toMatch(/No cookie,\s*third-party analytics asset/)
+    const guide = deploymentGuide()
+    expect(guide.privacy).not.toMatch(/^No cookies, third-party assets/)
+    expect(guide.privacy).toContain('Google Analytics 4')
   })
 })

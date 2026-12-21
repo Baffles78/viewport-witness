@@ -6,6 +6,7 @@ import type { JobStore } from '../../db.js'
 import type { Config } from '../../config.js'
 import { getPaymentDiscovery } from '../../payment/index.js'
 import { FEEDBACK_URL, PUBLIC_BASE_URL, QUICKSTART_ENTRY_URL } from '../../public.js'
+import { sendPublicHtml } from '../../ga4.js'
 import { readFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -159,12 +160,12 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   })
 
   router.get('/agents', (_req: Request, res: Response) => {
-    res.sendFile(agentsPath)
+    sendPublicHtml(res, agentsPath)
   })
 
   // Fixed public demonstration files; never serve a data directory or job ID here.
   router.get('/samples/example/', (_req: Request, res: Response) => {
-    res.sendFile(join(samplesPath, 'index.html'))
+    sendPublicHtml(res, join(samplesPath, 'index.html'))
   })
   for (const file of [
     'report.json',
@@ -178,7 +179,7 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
     })
   }
   router.get('/samples/release-demo/', (_req: Request, res: Response) => {
-    res.sendFile(join(releaseDemoPath, 'index.html'))
+    sendPublicHtml(res, join(releaseDemoPath, 'index.html'))
   })
   router.get('/samples/release-demo/proof.json', (_req: Request, res: Response) => {
     res.sendFile(join(releaseDemoPath, 'proof.json'))

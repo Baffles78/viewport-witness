@@ -1,0 +1,60 @@
+// Google Analytics 4 tag for the public human HTML pages only (/agents, /quickstart and the
+// fixed samples). Never use it on API, JSON, text, Markdown, MCP, x402 or report responses.
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { Response } from 'express'
+import { GA4_MEASUREMENT_ID } from './public.js'
+
+const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
+
+// Fixed inline bootstrap. The ID comes from the data attribute, so this text and its CSP hash
+// never change. Ads storage is denied everywhere; analytics storage is denied by default in the
+// EEA, UK and Switzerland, with Global Privacy Control, and with the first-party ?tracking opt-out.
+// page_location and page_referrer drop query strings and fragments, so ?tracking=off, tokens
+// or emails in URLs are never sent.
+export const GA4_INLINE_SCRIPT =
+  'window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}' +
+  "gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});" +
+  "gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',region:['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH']});" +
+  "if(navigator.globalPrivacyControl||new URLSearchParams(location.search).has('tracking')){gtag('consent','update',{analytics_storage:'denied'});}" +
+  "gtag('set','ads_data_redaction',true);" +
+  "gtag('js',new Date());" +
+  'var _r=document.referrer.split(/[?#]/)[0];' +
+  "gtag('config',document.currentScript.dataset.ga4Id,{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:_r});"
+
+// Must match the script-src hash in deploy/nginx/qa.honeygate.app.conf.
+export const GA4_INLINE_SCRIPT_HASH = `'sha256-${createHash('sha256').update(GA4_INLINE_SCRIPT).digest('base64')}'`
+
+export function validGa4Id(id: string = GA4_MEASUREMENT_ID): string | undefined {
+  return ID_PATTERN.test(id) ? id : undefined
+}
+
+export function ga4Tag(id: string = GA4_MEASUREMENT_ID): string {
+  const valid = validGa4Id(id)
+  if (!valid) return ''
+  return (
+    `<script data-ga4-id="${valid}">${GA4_INLINE_SCRIPT}</script>\n` +
+    `<script async src="https://www.googletagmanager.com/gtag/js?id=${valid}"></script>\n`
+  )
+}
+
+export function withGa4(html: string, id: string = GA4_MEASUREMENT_ID): string {
+  const tag = ga4Tag(id)
+  const end = html.lastIndexOf('</body>')
+  return tag && end >= 0 ? html.slice(0, end) + tag + html.slice(end) : html
+}
+
+// CSP sources added to a public HTML page policy only while a valid ID is set.
+export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
+  return validGa4Id(id)
+    ? `; script-src ${GA4_INLINE_SCRIPT_HASH} https://www.googletagmanager.com` +
+        '; connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com' +
+        '; img-src https://*.google-analytics.com https://*.googletagmanager.com'
+    : ''
+}
+
+// Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set.
+export function sendPublicHtml(res: Response, file: string, id: string = GA4_MEASUREMENT_ID): void {
+  if (!validGa4Id(id)) return res.sendFile(file)
+  res.type('html').send(withGa4(readFileSync(file, 'utf8'), id))
+}

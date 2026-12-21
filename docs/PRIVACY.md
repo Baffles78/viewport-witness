@@ -2,7 +2,35 @@
 
 Markdown extraction and web release gate jobs retain the submitted public URL and generated report for the same seven-day period as browser QA. The service does not accept caller-supplied HTML, cookies, credentials, or custom headers. Extracted public page text may appear in the Markdown report; security evidence is bounded and response bodies are not stored separately.
 
-This policy describes how the ViewportWitness service handles data submitted to it.
+This policy describes how the ViewportWitness service handles data submitted to it, and how the
+website's human-readable pages use Google Analytics 4.
+
+Last updated: December 2026.
+
+## Website analytics (Google Analytics 4)
+
+This section covers only the human-readable web pages: `/agents`, `/quickstart`,
+`/samples/example/` and `/samples/release-demo/`. The service's own first-party records described
+elsewhere in this policy are unchanged: they still add no cookies, fingerprints, raw referrer URLs
+or request IPs.
+
+- **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages and
+  which pages are read. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
+- **Off by default in the EEA, UK and Switzerland.** Google Consent Mode v2 denies analytics storage
+  by default for visitors there, so these cookies are not set and no identifiers are stored.
+  Google may still receive cookieless pings without identifiers.
+- **No advertising.** Advertising features, ad personalisation and Google signals are off, ad
+  storage is denied everywhere, and the data is not used for ads.
+- **No IP storage.** Google Analytics 4 does not log or store IP addresses.
+- **No URL query strings.** The page address and referrer sent to Google have query strings and
+  fragments removed.
+- **Where it runs.** Only on the public pages listed above. It is never loaded on API, JSON,
+  Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
+  `/terms`. The service has no account, admin or checkout pages.
+- **How to opt out.** Your browser's Global Privacy Control signal is honoured and turns analytics
+  storage off. Adding `?tracking=off` to a page address (for example `/quickstart?tracking=off`)
+  does the same for that page view. You can also install the Google Analytics opt-out browser
+  add-on (https://tools.google.com/dlpage/gaoptout), or block or clear cookies in your browser.
 
 ## Data we process
 
@@ -76,7 +104,7 @@ Anonymous daily counters retain up to 30 UTC day buckets including today. Older 
 
 ## Service providers and data chains
 
-The live service at qa.honeygate.app uses Cloudflare for public network delivery and an infrastructure hosting provider for compute and storage. Payment verification uses the Coinbase CDP facilitator API and the selected public blockchain. Screenshots and reports are stored on the service's local filesystem; they are not uploaded to external object storage by the application.
+The live service at qa.honeygate.app uses Cloudflare for public network delivery and an infrastructure hosting provider for compute and storage. Payment verification uses the Coinbase CDP facilitator API and the selected public blockchain. Google LLC receives website analytics from the human-readable pages through Google Analytics 4, as described in "Website analytics (Google Analytics 4)"; it does not receive submitted URLs, reports, screenshots or payment data from the service. Screenshots and reports are stored on the service's local filesystem; they are not uploaded to external object storage by the application.
 
 ## User controls
 
@@ -105,7 +133,9 @@ source; it never stores raw referrer URLs, paths, queries or request IPs. Labels
 Guide/events retain up to thirty days; matched purchase/session hashes and existing
 pseudonymous payer labels retain up to ninety days. Baseline lineage permits aggregate
 paid comparison/repeat-payer analysis without identifying a person. Controlled traffic and
-known evaluations are excluded; opt-outs and missing labels make this incomplete. No cookie,
-third-party analytics asset or public customer-level dashboard is introduced.
+known evaluations are excluded; opt-outs and missing labels make this incomplete. This linkage
+adds no cookie, third-party analytics asset or public customer-level dashboard. The separate
+Google Analytics 4 tag on the quickstart page is described in "Website analytics (Google
+Analytics 4)"; `?tracking=off` also turns its analytics storage off for that page view.
 
 Disabling optional linkage does not disable aggregate request counters.
