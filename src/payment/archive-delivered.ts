@@ -27,9 +27,9 @@ export function createDeliveredArchiver(
     }
     for (const id of ids) {
       tried.add(id) // one attempt per process; a failure is logged, not retried in a loop
-      const job = store.getJob(id)
-      if (!job) continue
       try {
+        const job = store.getJob(id)
+        if (!job) continue
         await archive.capture(job, await readBrowserReport(job, screenshotsDir))
       } catch {
         console.warn(`[archive] capture of reconciled report ${id} failed`)

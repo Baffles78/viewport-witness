@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   void settlement.sweep()
   const queueSweep = setInterval(() => {
     try { runner.recoverQueuedJobs() } catch { /* next sweep retries */ }
-    void settlement.sweep().then(archiveDelivered)
+    void settlement.sweep().then(archiveDelivered).catch(() => { /* next sweep retries */ })
   }, 60_000)
   queueSweep.unref()
 

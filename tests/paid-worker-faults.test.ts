@@ -6,14 +6,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { JobStore } from '../src/db.js'
 import { WorkerRunner } from '../src/worker/runner.js'
 import { runViewportCheck } from '../src/worker/browser.js'
-import { createJobSettlement, type JobSettlement, type Settler } from '../src/payment/settlement.js'
+import { createJobSettlement, finishCheck, type JobSettlement, type Settler } from '../src/payment/settlement.js'
 import { paymentHoldBody } from '../src/payment/delivery.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
-import { makeViewport } from './helpers/qa-report-fixtures.js'
+import { makeReport, makeViewport } from './helpers/qa-report-fixtures.js'
 
 vi.mock('../src/worker/browser.js', () => ({ runViewportCheck: vi.fn() }))
 
@@ -87,5 +89,56 @@ describe('contradictory facilitator responses', () => {
   it('holds success-with-error as unknown instead of delivering', async () => {
     const job = await runPaidCheck(async () => ({ success: true, transaction: TX, network: NET, errorReason: 'insufficient_funds' }))
     expect(job).toMatchObject({ status: 'payment_pending', settlementState: 'unknown', settlementNote: 'settle_contradictory_response' })
+  })
+})
+
+describe('ninth review', () => {
+  const admitHeld = async (id: string) => {
+    expect(admitTestPayment(store, {
+      id, url: 'https://example.com', kind: 'check', request: {}, paymentId: `pid_${id}`, customerId: 'payer',
+      network: NET, expiresAt: Date.now() + 86_400_000, unresolvedLimit: 100,
+    })).toEqual({ admitted: true })
+  }
+
+  it('holds success with an errorMessage, parsed by the pinned x402 client, as unknown', async () => {
+    const { HTTPFacilitatorClient } = await import('@x402/core/server')
+    const server = http.createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ success: true, transaction: TX, network: NET, errorMessage: 'Transfer reverted. Payment was not collected.' }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+      const id = 'cccccccc-0000-4000-8000-000000000010'
+      await admitHeld(id)
+      const report = makeReport({ id })
+      const text = JSON.stringify(report)
+      mkdirSync(path.join(dir, id), { recursive: true })
+      writeFileSync(path.join(dir, id, 'report.json'), text)
+      store.updateJobStatus(id, 'running', { startedAt: Date.now() })
+      const settlement = createJobSettlement(store, new HTTPFacilitatorClient({ url }) as unknown as Settler, { screenshotsDir: dir })
+      await finishCheck(store, settlement, store.getJob(id)!, path.join(dir, id, 'report.json'), text)
+      expect(store.getJob(id)).toMatchObject({
+        status: 'payment_pending', settlementState: 'unknown', settlementNote: 'settle_contradictory_response',
+      })
+      expect(JSON.stringify(store.getJob(id))).not.toContain('reverted')
+    } finally {
+      server.close()
+    }
+  })
+
+  it('releases a running job whose failure write was lost, once its deadline passes', async () => {
+    const id = 'cccccccc-0000-4000-8000-000000000011'
+    await admitHeld(id)
+    store.updateJobStatus(id, 'running', { startedAt: Date.now() }) // the worker's failure write never landed
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    const deadline = store.getJob(id)!.settleDeadline!
+    expect(await createJobSettlement(store, { settle }, { now: () => deadline - 1 }).sweep()).toBe(0)
+    expect(await createJobSettlement(store, { settle }, { now: () => deadline }).sweep()).toBe(1)
+    expect(settle).not.toHaveBeenCalled()
+    expect(store.getJob(id)).toMatchObject({ status: 'failed', settlementState: 'released', error: 'payment_authorization_expired' })
+    // A worker finishing it afterwards delivers nothing and charges nothing.
+    expect(await finishCheck(store, createJobSettlement(store, { settle }), { ...store.getJob(id)!, settlementState: 'authorized' }, path.join(dir, id, 'report.json'), '{}')).toBe(false)
+    expect(settle).not.toHaveBeenCalled()
   })
 })

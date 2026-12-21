@@ -32,7 +32,9 @@ export interface Settler {
     payload: PaymentPayload,
     requirements: PaymentRequirements,
     guard?: { beforeSend(): void },
-  ): Promise<{ success: boolean; transaction?: string; network?: string; errorReason?: string; payer?: string; amount?: string }>
+  ): Promise<{
+    success: boolean; transaction?: string; network?: string; errorReason?: string; errorMessage?: string; payer?: string; amount?: string
+  }>
 }
 
 export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'unknown' | 'busy'
@@ -174,8 +176,8 @@ export function createJobSettlement(
           timer = setTimeout(() => reject(new Error('settle_timeout')), timeoutMs)
         }),
       ])
-      if (result.success && result.errorReason) {
-        // Success with an error reason is contradictory: hold it, never deliver on it.
+      if (result.success && (result.errorReason || result.errorMessage)) {
+        // Success with an error is contradictory: hold it, never deliver on it (the text is not stored).
         store.settlement.markUnknown(jobId, 'settle_contradictory_response')
         return 'unknown'
       }

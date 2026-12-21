@@ -188,7 +188,12 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   its outer error path). An error after a paid report was held or charged,
   such as a transient store failure, never overwrites it as a failed check.
 - A facilitator response that reports success together with an error reason
-  is contradictory and is held as `unknown` (`settle_contradictory_response`).
+  or error message is contradictory and is held as `unknown`
+  (`settle_contradictory_response`); the message is never stored.
+- The sweep also releases an authorized job still marked `running` once its
+  deadline passes (for example, when the worker's failure write was lost to a
+  database lock). Past the deadline the payment cannot be collected anyway; a
+  worker finishing that job later finds it released and delivers nothing.
 - Known gap: if the database is locked while a successful settle is being
   recorded, the row can stay `settling` until the next restart turns it into
   `unknown`. It is never re-sent and its report stays withheld.

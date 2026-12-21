@@ -433,7 +433,7 @@ export class SettlementStore {
              completed_at = COALESCE(completed_at, ?),
              status = 'failed'
            WHERE id = ? AND settlement_state = 'authorized'
-             AND status IN ('failed', 'payment_pending', 'queued', 'retryable')`,
+             AND status IN ('failed', 'payment_pending', 'queued', 'retryable', 'running')`,
         )
         .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, id)
       const changed = Number(result.changes) === 1
@@ -449,12 +449,19 @@ export class SettlementStore {
   }
 
   /** Authorized rows whose check has finished, or whose payment expired unstarted. */
+  /**
+   * Authorized jobs the sweep must resolve: finished ones, and any not yet
+   * finished whose deadline passed. That includes `running`: past its deadline
+   * the payment can no longer be collected whatever the worker does (a lost
+   * failure write must not hold the payment and its key forever), and a
+   * worker that finishes later finds the job released and delivers nothing.
+   */
   listPendingSettlementIds(now = Date.now()): string[] {
     const rows = this.conn
       .prepare(
         `SELECT id FROM jobs WHERE settlement_state = 'authorized' AND (
            status IN ('payment_pending', 'failed')
-           OR (status IN ('queued', 'retryable') AND settle_deadline IS NOT NULL AND settle_deadline <= ?)
+           OR (status IN ('queued', 'retryable', 'running') AND settle_deadline IS NOT NULL AND settle_deadline <= ?)
          ) ORDER BY created_at ASC`,
       )
       .all(now) as Array<{ id: string }>
