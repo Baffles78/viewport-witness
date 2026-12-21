@@ -1,6 +1,17 @@
 import { FEEDBACK_URL } from '../public.js'
 import { visualComparisonSchema } from './visual-exclusions.js'
 
+/** Present on a completed paid report only when it was delivered free (no conclusion reached). */
+export const freeReportPaymentProperties = {
+  paymentOutcome: {
+    type: 'string',
+    const: 'not_charged',
+    description:
+      'Present only when the check completed without reaching a conclusion (an INCONCLUSIVE browser check, whose overall verdict is undetermined even if one viewport showed a problem): the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports omit this field (in paid modes they are charged when their payment settles; test-mode reports are free), and so does a security-gate report with INCONCLUSIVE status that confirmed medium or low findings (a definite answer, charged when its payment settles).',
+  },
+  paymentDetail: { type: 'string' },
+} as const
+
 // OpenAPI section: QA report, agent result and assertion results.
 export const reportSchemas = {
   QAReport: {
@@ -10,6 +21,7 @@ export const reportSchemas = {
       url: { type: 'string' },
       kind: { type: 'string', enum: ['check', 'verify', 'compare'] },
       status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'] },
+      ...freeReportPaymentProperties,
       jobStatus: { type: 'string', const: 'complete' },
       nextAction: { type: 'string', const: 'inspect_report' },
       paymentMode: { type: 'string', enum: ['test', 'testnet', 'production'] },

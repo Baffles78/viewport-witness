@@ -79,7 +79,7 @@ payments active.
 - Test mode is always labeled and never claims settlement.
 - Production mode refuses to start without the mainnet flag and facilitator configuration.
 - Official x402 v2 packages are installed and compile against their current types.
-- Paid routes request the `upfront` flow on every enabled rail so settlement precedes browser work.
+- Paid routes request the `upfront` flow on every enabled rail so settlement precedes browser work. (Historical: superseded by charge on success, see docs/PAID-ADMISSION-RECOVERY.md.)
 - A payment-signature fingerprint is stored uniquely to prevent one payment from creating multiple jobs.
 - Non-HTTPS URLs, credentials, unsafe ports, local/private/reserved IPs, empty DNS results, and local hostnames are rejected.
 - The complete URL and DNS policy runs for the initial navigation, every redirect, and every subrequest.

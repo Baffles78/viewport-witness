@@ -124,8 +124,8 @@ export function growthMiddleware(store: JobStore, mode: PaymentMode): RequestHan
         if (
           product &&
           mode !== 'test' &&
-          req.paymentResult?.settled === true &&
-          req.paymentResult.mode === mode
+          (req.paymentResult?.settled === true || Boolean(req.paymentResult?.admittedJobId)) &&
+          req.paymentResult?.mode === mode
         )
           store.recordGrowth(product, source, 'payment_accepted_response', mode)
       } catch {

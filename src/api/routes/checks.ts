@@ -1,6 +1,8 @@
 import { readStoredReport } from '../../report-reader.js'
 import { promises as fs } from 'fs'
-import { UNRESOLVED_PAYMENT_DETAIL, unresolvedReplayBody } from '../../payment/admission.js'
+import { paymentFields, paymentHoldBody, reportDeliverable, reportReadFailure } from '../../payment/delivery.js'
+import { paymentAccepted } from '../../payment/index.js'
+import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import path from 'path'
 import type { Request, Response, Router, RequestHandler, NextFunction } from 'express'
 import { Router as createRouter } from 'express'
@@ -42,6 +44,8 @@ export function createChecksRouter(
       return
     }
 
+    // A retry of an admitted request gets its replay before the fresh DNS check.
+    if (answerExistingRequest(store, req, res, cfg, { kind: 'check', url: parsed.data.url })) return
     const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
     if (!urlCheck.valid) {
       res.status(400).json({
@@ -79,19 +83,7 @@ export function createChecksRouter(
           .json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
         return
       }
-      const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
-      if (unresolved) {
-        res.status(202).json(unresolved)
-        return
-      }
-      res.status(202).json({
-        id: existing.id,
-        status: existing.status,
-        ...reconcileJobStatus(existing.status),
-        pollUrl: `/v1/checks/${existing.id}`,
-        paymentMode: cfg.PAYMENT_MODE,
-        idempotent: true,
-      })
+      res.status(202).json(keyReplayBody(existing, cfg.PAYMENT_MODE))
       return
     }
 
@@ -128,18 +120,9 @@ export function createChecksRouter(
         return
       }
 
-      // Production mode: payment must have settled
-      const paymentResult = (
-        req as Request & {
-          paymentResult?: {
-            settled: boolean
-            mode: string
-            paymentId?: string
-            customerId?: string
-          }
-        }
-      ).paymentResult
-      if (cfg.PAYMENT_MODE !== 'test' && (!paymentResult || !paymentResult.settled)) {
+      // Paid modes: the payment must be verified and admitted (or settled).
+      const paymentResult = req.paymentResult
+      if (cfg.PAYMENT_MODE !== 'test' && !paymentAccepted(paymentResult)) {
         res.status(402).json({
           error: 'payment_required',
           detail: 'A valid x402 payment is required in production mode.',
@@ -148,8 +131,7 @@ export function createChecksRouter(
         return
       }
 
-      const admittedJobId =
-        (req.paymentResult?.settled && req.paymentResult.admittedJobId) || undefined
+      const admittedJobId = paymentResult?.admittedJobId
       if (admittedJobId) {
         const accepted = await activateAdmittedJob(store, runner, cfg, admittedJobId)
         res.status(202).json({
@@ -315,10 +297,18 @@ export function createChecksRouter(
         return
       }
 
-      if (job.status === 'complete' && job.reportPath) {
+      // A paid report is released only after its payment settles.
+      const held = paymentHoldBody(job, cfg.PAYMENT_MODE)
+      if (held) {
+        res.json(held)
+        return
+      }
+
+      if (job.status === 'complete' && job.reportPath && reportDeliverable(job)) {
         try {
           const report = await readStoredReport(job, cfg.SCREENSHOTS_DIR)
-          const payload = reportResponse(report, cfg.COMPARE_PRICE_USDC)
+          // A free INCONCLUSIVE report says so: paymentOutcome not_charged.
+          const payload = { ...reportResponse(report, cfg.COMPARE_PRICE_USDC), ...paymentFields(job) }
           res.locals['demandReportDelivered'] = true
           if ('nextComparison' in payload && payload.nextComparison)
             res.once('finish', () => {
@@ -331,13 +321,9 @@ export function createChecksRouter(
             })
           res.json(payload)
           return
-        } catch {
-          res.status(500).json({
-            error: 'report_unavailable',
-            detail: 'Report file could not be read.',
-            code: 'report_unavailable',
-            nextAction: 'stop',
-          })
+        } catch (error) {
+          const failure = reportReadFailure(job, error)
+          res.status(failure.status).json(failure.body)
           return
         }
       }
@@ -368,9 +354,7 @@ export function createChecksRouter(
         createdAt: new Date(job.createdAt).toISOString(),
         pollUrl: `/v1/checks/${job.id}`,
         ...reconcileJobStatus(job.status),
-        ...(job.status === 'payment_pending'
-          ? { paymentOutcome: 'unresolved', detail: UNRESOLVED_PAYMENT_DETAIL }
-          : {}),
+        ...paymentFields(job),
       })
     }),
   )
@@ -394,7 +378,7 @@ export function createChecksRouter(
       }
 
       const job = store.getJob(id)
-      if (!job || job.expiresAt <= Date.now()) {
+      if (!job || job.expiresAt <= Date.now() || !reportDeliverable(job)) {
         res.status(404).json({ error: 'not_found', code: 'not_found' })
         return
       }
@@ -447,7 +431,7 @@ export function createChecksRouter(
         return
       }
       const job = store.getJob(id)
-      if (!job || job.expiresAt <= Date.now() || job.kind !== 'compare') {
+      if (!job || job.expiresAt <= Date.now() || job.kind !== 'compare' || !reportDeliverable(job)) {
         res.status(404).json({ error: 'not_found', code: 'not_found' })
         return
       }

@@ -7,7 +7,7 @@ import { persistReport } from '../src/worker/report-file.js'
 import { WorkerRunner } from '../src/worker/runner.js'
 
 vi.mock('playwright', () => ({ chromium: { launch: vi.fn() } }))
-vi.mock('../src/worker/report-file.js', () => ({ persistReport: vi.fn() }))
+vi.mock('../src/worker/report-file.js', () => ({ persistReport: vi.fn(), serializeReport: (r: unknown) => JSON.stringify(r) }))
 
 function makeRunner(archive: ArchiveManager | null = null) {
   const jobs = new Map(['first', 'second', 'third'].map((id) => [id, {

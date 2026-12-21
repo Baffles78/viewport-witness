@@ -1,5 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express'
-import { unresolvedReplayBody } from '../../payment/admission.js'
+import { paymentFields } from '../../payment/delivery.js'
+import { paymentAccepted } from '../../payment/index.js'
+import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import { Router as createRouter } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { z } from 'zod'
@@ -75,11 +77,12 @@ function paymentIdentity(
   cfg: Config,
 ): { paymentId?: string; customerId?: string; admittedJobId?: string } | null {
   const result = req.paymentResult
-  if (cfg.PAYMENT_MODE !== 'test' && (!result?.settled || !result.paymentId)) return null
+  const accepted = paymentAccepted(result)
+  if (cfg.PAYMENT_MODE !== 'test' && (!accepted || !result?.paymentId)) return null
   return {
-    ...(result?.settled && result.paymentId ? { paymentId: result.paymentId } : {}),
-    ...(result?.settled && result.customerId ? { customerId: result.customerId } : {}),
-    ...(result?.settled && result.admittedJobId ? { admittedJobId: result.admittedJobId } : {}),
+    ...(accepted && result?.paymentId ? { paymentId: result.paymentId } : {}),
+    ...(accepted && result?.customerId ? { customerId: result.customerId } : {}),
+    ...(result?.admittedJobId ? { admittedJobId: result.admittedJobId } : {}),
   }
 }
 
@@ -114,7 +117,10 @@ export async function createProductJob(params: {
       ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
       ...(params.baselineJobId ? { baselineJobId: params.baselineJobId } : {}),
       ...(params.visualExclusions ? { visualExclusions: params.visualExclusions } : {}),
-    }) && (!params.paymentId || job.paymentId === params.paymentId)
+    }) && (params.paymentId
+      ? job.paymentId === params.paymentId
+      // Without a payment only a never-paid job may be replayed.
+      : !job.paymentId && !job.settlementState)
   const existing =
     (params.idempotencyKey ? params.store.getJobByIdempotencyKey(params.idempotencyKey) : null) ??
     (params.paymentId ? params.store.getJobByPaymentId(params.paymentId) : null)
@@ -180,8 +186,9 @@ export async function createProductJob(params: {
   return { id, status: 'queued', pollUrl: `/v1/checks/${id}`, paymentMode: params.cfg.PAYMENT_MODE }
 }
 
-// The paid middleware admitted this exact job before settlement and moved it to
-// `queued` when settlement was confirmed. Hand that same job to the worker.
+// The paid middleware verified the payment and admitted this exact job as
+// `queued` (authorized, not yet charged). Hand that same job to the worker;
+// it settles only after the check succeeds.
 export async function activateAdmittedJob(
   store: JobStore,
   runner: ProductRunner,
@@ -194,11 +201,12 @@ export async function activateAdmittedJob(
     try {
       await runner.enqueue(id)
     } catch {
-      // Settlement is already recorded and the row is durable and queued. A
-      // restarted or recovered worker picks up this same job; never fail it.
+      // The queued row is durable and the worker's queue sweep picks it up.
+      // The signed payment is held in memory only: after a restart the job
+      // is released unpaid instead.
     }
   }
-  return { id, status: job.status, pollUrl: `/v1/checks/${id}`, paymentMode: cfg.PAYMENT_MODE }
+  return { id, status: job.status, pollUrl: `/v1/checks/${id}`, paymentMode: cfg.PAYMENT_MODE, ...paymentFields(job) }
 }
 
 export async function sendProductJob(
@@ -248,18 +256,7 @@ export function createProductsRouter(
         res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
         return
       }
-      const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
-      if (unresolved) {
-        res.status(202).json(unresolved)
-        return
-      }
-      res.status(202).json({
-        id: existing.id,
-        status: existing.status,
-        pollUrl: `/v1/checks/${existing.id}`,
-        paymentMode: cfg.PAYMENT_MODE,
-        idempotent: true,
-      })
+      res.status(202).json(keyReplayBody(existing, cfg.PAYMENT_MODE))
       return
     }
     if (inFlightIdempotencyKeys.has(key)) {
@@ -290,6 +287,8 @@ export function createProductsRouter(
         })
         return
       }
+      const intent = { kind: 'verify' as const, url: parsed.data.url, assertions: parsed.data.assertions }
+      if (answerExistingRequest(store, req, res, cfg, intent)) return
       const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
@@ -298,7 +297,7 @@ export function createProductsRouter(
         return
       }
       ;(req as Request & { productInput?: unknown }).productInput = parsed.data
-      req.jobIntent = { kind: 'verify', url: parsed.data.url, assertions: parsed.data.assertions }
+      req.jobIntent = intent
       next()
     }),
     idempotencyPreflight('verify'),
@@ -338,6 +337,10 @@ export function createProductsRouter(
         })
         return
       }
+      const intent = { kind: 'compare' as const, url: parsed.data.url, baselineJobId: parsed.data.baselineJobId,
+        ...(parsed.data.visualExclusions ? { visualExclusions: parsed.data.visualExclusions } : {}) }
+      // A retry of an admitted request gets its replay before checks that can lapse (DNS, baseline expiry).
+      if (answerExistingRequest(store, req, res, cfg, intent)) return
       const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
@@ -361,8 +364,7 @@ export function createProductsRouter(
         return
       }
       ;(req as Request & { productInput?: unknown }).productInput = parsed.data
-      req.jobIntent = { kind: 'compare', url: parsed.data.url, baselineJobId: parsed.data.baselineJobId,
-        ...(parsed.data.visualExclusions ? { visualExclusions: parsed.data.visualExclusions } : {}) }
+      req.jobIntent = intent
       next()
     }),
     idempotencyPreflight('compare'),

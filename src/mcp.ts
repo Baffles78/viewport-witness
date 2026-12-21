@@ -31,20 +31,15 @@ import { mcpSetupGuidance } from './mcp/setup-guidance.js'
 import { createProductJob, hasCompleteBaselineScreenshots } from './api/routes/products.js'
 import { sameJobIntent, type JobIntent } from './idempotency-replay.js'
 import { randomUUID } from 'node:crypto'
-import { DEFAULT_PAYMENT_UNRESOLVED_LIMIT, DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER } from './config.js'
-import {
-  admissionStorage,
-  finalizeAdmission,
-  installAdmissionHooks,
-  PAYER_BUSY_DETAIL,
-  unresolvedPaymentBody,
-  type AdmissionContext,
-} from './payment/admission.js'
+import { DEFAULT_PAYMENT_UNRESOLVED_LIMIT, DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER, DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS } from './config.js'
+import { admissionPausedBody, admitVerifiedPayment, notAdmittedReply, type AdmissionContext } from './payment/admission.js'
+import { replayBody } from './payment/http-admission.js'
+import { verifyMcpPayment } from './mcp/paid-admission.js'
 
 // Kept for callers and tests that compare against pre-unification MCP ids.
 export const mcpPaymentFingerprint = legacyMcpPaymentId
 
-async function createMcpPaymentContext(cfg: Config, store: JobStore): Promise<{
+async function createMcpPaymentContext(cfg: Config): Promise<{
   server: x402ResourceServer
   requirements: Record<
     'check' | 'verify' | 'compare' | 'extract' | 'security',
@@ -65,18 +60,8 @@ async function createMcpPaymentContext(cfg: Config, store: JobStore): Promise<{
   })
   const server = new x402ResourceServer(facilitator).register(baseNetwork, new ExactEvmScheme())
   if (cfg.ENABLE_SOLANA_PAYMENTS) server.register(solanaNetwork, new ExactSvmScheme())
-  installAdmissionHooks(
-    server,
-    facilitator,
-    store,
-    cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT,
-    // MCP keeps its existing authorization flow: x402 calls facilitator
-    // /verify before the handler and settles after it.
-    {
-      preverify: false,
-      payerUnresolvedLimit: cfg.PAYMENT_UNRESOLVED_PER_PAYER ?? DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER,
-    },
-  )
+  // Paid calls are verified here (read-only) and settled by the worker only
+  // after the check completes; x402 never settles an MCP call itself.
   await server.initialize()
   const build = async (price: string): Promise<PaymentRequirements[]> => {
     const options = [
@@ -114,7 +99,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
   const inFlightPayments = new Map<string, Promise<void>>()
   let paymentContextPromise: ReturnType<typeof createMcpPaymentContext> | undefined
   const getPaymentContext = (): ReturnType<typeof createMcpPaymentContext> => {
-    paymentContextPromise ??= createMcpPaymentContext(cfg, store)
+    paymentContextPromise ??= createMcpPaymentContext(cfg)
     return paymentContextPromise
   }
 
@@ -158,11 +143,11 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
           })
         }
       }
-      const paidHandler = createPaymentWrapper(context.server, {
+      const toolName = tier === 'check' ? 'check_page' : tier === 'security' ? 'web_release_gate' : `${tier}_page`
+      // Unsigned calls only: x402 returns the payment-required result.
+      const challenge = createPaymentWrapper(context.server, {
         accepts: context.requirements[tier],
-        resource: {
-          url: `mcp://tool/${tier === 'check' ? 'check_page' : tier === 'security' ? 'web_release_gate' : `${tier}_page`}`,
-        },
+        resource: { url: `mcp://tool/${toolName}` },
       })(handler)
       const replayResult = (
         existing: import('./types.js').JobRecord,
@@ -172,17 +157,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
         if (!replayAllowed(existing, described) || !sameJobIntent(existing, intentForTool(tier, args))) {
           return jsonResult({ error: 'payment_replay_conflict', nextAction: 'stop' }, true)
         }
-        if (existing.status === 'payment_pending' && existing.settlementState !== 'rejected') {
-          return jsonResult({ ...unresolvedPaymentBody(existing.id, cfg.PAYMENT_MODE), paymentReplay: true })
-        }
-        return jsonResult({
-          id: existing.id,
-          status: existing.status,
-          ...reconcileJobStatus(existing.status),
-          pollUrl: `/v1/checks/${existing.id}`,
-          paymentMode: cfg.PAYMENT_MODE,
-          paymentReplay: true,
-        })
+        return jsonResult({ ...replayBody(existing, cfg.PAYMENT_MODE), paymentReplay: true })
       }
       return async (args: T, extra: unknown) => {
         const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta
@@ -212,10 +187,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
         if (!runner.isHealthy()) {
           return jsonResult({ error: 'worker_unavailable', code: 'worker_unavailable' }, true)
         }
-        if (paymentPayload === undefined) {
-          // No payment: x402 returns the payment-required result.
-          return paidHandler(args, extra)
-        }
+        if (paymentPayload === undefined) return challenge(args, extra)
         const customerId = described ? payerCustomerId(described.payer, cfg.CUSTOMER_HASH_SECRET) : undefined
         if (!paymentId || !customerId) {
           // Fail closed: an attempt that cannot be identified or bounded never
@@ -226,72 +198,40 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
             detail: 'The payment could not be identified. Nothing was charged.',
           }, true)
         }
-        // Validate the work before any payment step can settle.
+        // Validate the work before the payment is verified or stored.
         const invalid = await preflightTool(tier, args)
         if (invalid) return invalid
-        if (store.countUnresolvedPayments() >= (cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT)) {
-          return jsonResult({
-            error: 'payment_admission_paused',
-            code: 'payment_admission_paused',
-            detail: 'New paid work is paused while earlier payments are reconciled. Nothing was charged.',
-          }, true)
-        }
-        const ctx: AdmissionContext = {
-          jobId: randomUUID(),
-          paymentId,
-          paymentProof: described.proof,
-          ...(paymentAliases.length ? { paymentAliases } : {}),
-          ...(customerId ? { customerId } : {}),
-          intent: intentForTool(tier, args),
-          expiresAt: Date.now() + cfg.RETENTION_DAYS * 24 * 60 * 60 * 1000,
-          phase: 'start',
-        }
+        const paused = admissionPausedBody(store, cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT)
+        if (paused) return jsonResult(paused, true)
         let releasePayment: (() => void) | undefined
         inFlightPayments.set(paymentId, new Promise<void>((resolve) => { releasePayment = resolve }))
         try {
-          const result = await admissionStorage.run(ctx, () => paidHandler(args, extra))
-          if (ctx.phase === 'settled') {
-            if (finalizeAdmission(store, ctx, 'settlement_not_confirmed') !== 'settled') {
-              return jsonResult(unresolvedPaymentBody(ctx.jobId, cfg.PAYMENT_MODE))
-            }
-            const accepted = await createProductJob({
-              store, runner, cfg, kind: tier, url: ctx.intent.url, admittedJobId: ctx.jobId,
-            })
-            const rest: Record<string, unknown> = { ...(result as ToolResult & Record<string, unknown>) }
-            delete rest['isError']
-            return { ...rest, content: jsonResult({ ...accepted, ...reconcileJobStatus(accepted.status as import('./types.js').JobStatus) }).content }
+          const verified = await verifyMcpPayment(context.server, context.requirements[tier], toolName, paymentPayload)
+          if (!verified.ok) {
+            const code = verified.unavailable ? 'payment_verification_unavailable' : 'payment_invalid'
+            return jsonResult({ error: code, code, reason: verified.reason, detail: 'Nothing was charged.' }, true)
           }
-          if (ctx.phase === 'admitted') {
-            // Settle was dispatched but not confirmed: never report failure or
-            // ask for another payment.
-            finalizeAdmission(store, ctx, 'settle_response_not_success')
-            return jsonResult(unresolvedPaymentBody(ctx.jobId, cfg.PAYMENT_MODE))
+          const ctx: AdmissionContext = {
+            jobId: randomUUID(),
+            paymentId,
+            paymentProof: described.proof,
+            ...(paymentAliases.length ? { paymentAliases } : {}),
+            customerId,
+            intent: intentForTool(tier, args),
+            expiresAt: Date.now() + cfg.RETENTION_DAYS * 24 * 60 * 60 * 1000,
           }
-          if (ctx.phase === 'not_admitted' && ctx.notAdmitted) {
-            const { reason, existing } = ctx.notAdmitted
-            if (reason === 'payment_exists' && existing) return replayResult(existing, args, described)
-            if (reason === 'payer_busy') {
-              return jsonResult({
-                error: 'payment_payer_busy',
-                code: 'payment_payer_busy',
-                retryAfterSeconds: 60,
-                detail: PAYER_BUSY_DETAIL,
-              }, true)
-            }
-            return jsonResult({
-              error: reason === 'capacity' ? 'payment_admission_paused' : 'payment_admission_unavailable',
-              code: reason === 'capacity' ? 'payment_admission_paused' : 'payment_admission_unavailable',
-              detail: 'Nothing was charged for this request. Retry later.',
-            }, true)
+          const admitted = admitVerifiedPayment(store, ctx, verified.payload, verified.requirements, {
+            unresolvedLimit: cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT,
+            payerUnresolvedLimit: cfg.PAYMENT_UNRESOLVED_PER_PAYER ?? DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER,
+            solanaSettleWindowMs: (cfg.PAYMENT_SOLANA_SETTLE_WINDOW_SECONDS ?? DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS) * 1000,
+          })
+          if (!admitted.admitted) {
+            if (admitted.reason === 'payment_exists' && admitted.existing) return replayResult(admitted.existing, args, described)
+            return jsonResult(notAdmittedReply(admitted.reason).body, true)
           }
-          return result
-        } catch (error) {
-          if (finalizeAdmission(store, ctx, 'settle_exception') !== 'none') {
-            return jsonResult(unresolvedPaymentBody(ctx.jobId, cfg.PAYMENT_MODE))
-          }
-          throw error
+          const accepted = await createProductJob({ store, runner, cfg, kind: tier, url: ctx.intent.url, admittedJobId: ctx.jobId })
+          return jsonResult({ ...accepted, ...reconcileJobStatus(accepted.status as import('./types.js').JobStatus) })
         } finally {
-          if (ctx.phase === 'admitted') finalizeAdmission(store, ctx, 'request_ended_before_settlement')
           releasePayment?.()
           inFlightPayments.delete(paymentId)
         }
@@ -327,24 +267,15 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       return null
     }
 
-    // Paid calls reach a handler only after settlement; hand over the job that
-    // was admitted before settlement. Test mode creates the job directly.
+    // Test mode creates the job directly; paid calls are admitted by the
+    // wrapper above and never reach this helper.
     const createToolJob = async (
       tier: 'check' | 'verify' | 'compare' | 'extract' | 'security',
       args: Record<string, unknown>,
       fields: Omit<Parameters<typeof createProductJob>[0], 'store' | 'runner' | 'cfg' | 'kind'>,
     ): Promise<ToolResult> => {
-      const ctx = admissionStorage.getStore()
-      if (context) {
-        if (!ctx) return jsonResult({ error: 'payment_admission_unavailable' }, true)
-        // Authorization flow: verified, not yet settled. The wrapper replaces
-        // this provisional result after settlement is confirmed.
-        if (ctx.phase === 'verified') return jsonResult({ status: 'payment_pending' })
-        if (finalizeAdmission(store, ctx, 'settlement_not_confirmed') !== 'settled') {
-          return jsonResult(unresolvedPaymentBody(ctx.jobId, cfg.PAYMENT_MODE))
-        }
-        return jsonResult(await createProductJob({ store, runner, cfg, kind: tier, ...fields, admittedJobId: ctx.jobId }))
-      }
+      // Paid calls are admitted by the wrapper and never reach a handler.
+      if (context) return jsonResult({ error: 'payment_admission_unavailable' }, true)
       const invalid = await preflightTool(tier, args)
       if (invalid) return invalid
       return jsonResult(await createProductJob({ store, runner, cfg, kind: tier, ...fields }))
@@ -352,7 +283,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'check_page',
-      `Choose this for broad website testing when the caller wants screenshots, responsive layout checks, accessibility findings, console/network errors, performance evidence, and a release diagnosis across phone portrait, phone landscape, and desktop. For explicit pass/fail assertions use verify_page instead. Costs $${cfg.PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorise payment; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
+      `Choose this for broad website testing when the caller wants screenshots, responsive layout checks, accessibility findings, console/network errors, performance evidence, and a release diagnosis across phone portrait, phone landscape, and desktop. For explicit pass/fail assertions use verify_page instead. Costs $${cfg.PRICE_USDC} USDC via x402. The payment is verified first and settles only if the check completes and its report is stored; a failed check is not charged, and neither is one that completes with an INCONCLUSIVE result (that report is delivered free; for PASS and FAIL the service sends the payment for settlement if it can before the settlement deadline and releases the report once settlement is confirmed). Settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorise payment; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
       { url: publicPageUrlSchema },
       { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       wrap('check', async ({ url }: { url: string }) => createToolJob('check', { url }, { url })),
@@ -360,7 +291,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'verify_page',
-      `Use for explicit pass/fail assertions or a visible selector count across three viewports. For broad exploratory browser QA use check_page instead. Assertion types: noHorizontalOverflow, noConsoleErrors, textVisible, titleIncludes, selectorExists, selectorVisible. One visibleSelectorCount observation can be requested on its own or with assertions. Optional captureReady waits for the first matching CSS element to be visible; missing readiness is inconclusive. Costs $${cfg.VERIFY_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
+      `Use for explicit pass/fail assertions or a visible selector count across three viewports. For broad exploratory browser QA use check_page instead. Assertion types: noHorizontalOverflow, noConsoleErrors, textVisible, titleIncludes, selectorExists, selectorVisible. One visibleSelectorCount observation can be requested on its own or with assertions. Optional captureReady waits for the first matching CSS element to be visible; missing readiness is inconclusive. Costs $${cfg.VERIFY_PRICE_USDC} USDC via x402. The payment is verified first and settles only if the check completes and its report is stored; a failed check is not charged, and neither is one that completes with an INCONCLUSIVE result (that report is delivered free; for PASS and FAIL the service sends the payment for settlement if it can before the settlement deadline and releases the report once settlement is confirmed). Settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
       {
         url: publicPageUrlSchema,
         assertions: assertionsSchema,
@@ -375,7 +306,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'compare_page',
-      `Choose this for visual regression testing after check_page has produced a completed, unexpired baseline. Compares screenshots and QA evidence, returning pixel-diff percentages, new or resolved accessibility issues, error deltas, performance evidence, and diagnosis. Compare inherits captureReady from a Verify baseline that requested it; both captures must establish readiness. Optional visualExclusions mask explicit rectangles only in visual diffs; raw changes and nonvisual findings remain. Costs $${cfg.COMPARE_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website and existing baseline report are not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
+      `Choose this for visual regression testing after check_page has produced a completed, unexpired baseline. Compares screenshots and QA evidence, returning pixel-diff percentages, new or resolved accessibility issues, error deltas, performance evidence, and diagnosis. Compare inherits captureReady from a Verify baseline that requested it; both captures must establish readiness. Optional visualExclusions mask explicit rectangles only in visual diffs; raw changes and nonvisual findings remain. Costs $${cfg.COMPARE_PRICE_USDC} USDC via x402. The payment is verified first and settles only if the check completes and its report is stored; a failed check is not charged, and neither is one that completes with an INCONCLUSIVE result (that report is delivered free; for PASS and FAIL the service sends the payment for settlement if it can before the settlement deadline and releases the report once settlement is confirmed). Settlement reduces the payer's balance and cannot be undone by this tool. The target website and existing baseline report are not modified. Requires an x402-aware client; standard AI assistants cannot automatically sign x402. ${mcpFeedbackInvitation}`,
       {
         url: publicPageUrlSchema,
         baselineJobId: z
@@ -398,7 +329,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'extract_page',
-      `Choose this when an agent needs the readable content of a public webpage as deterministic clean Markdown, without screenshots or browser execution. Costs $${cfg.EXTRACT_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorize payment. ${mcpFeedbackInvitation}`,
+      `Choose this when an agent needs the readable content of a public webpage as deterministic clean Markdown, without screenshots or browser execution. Costs $${cfg.EXTRACT_PRICE_USDC} USDC via x402. The payment is verified first and settles only if the check completes and its report is stored; a failed check is not charged. Settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorize payment. ${mcpFeedbackInvitation}`,
       {
         url: publicPageUrlSchema,
         maxOutputTokens: z
@@ -423,13 +354,13 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
 
     mcp.tool(
       'web_release_gate',
-      `Choose this for a passive website release-security review of headers, cookie flags, mixed content, cross-origin script integrity, and server disclosure. It does not run browser QA, probe the site, execute code, or replace a security audit. Costs $${cfg.SECURITY_PRICE_USDC} USDC via x402. Successful paid calls settle the authorized USDC payment and create a stored report; settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorize payment. ${mcpFeedbackInvitation}`,
+      `Choose this for a passive website release-security review of headers, cookie flags, mixed content, cross-origin script integrity, and server disclosure. It does not run browser QA, probe the site, execute code, or replace a security audit. Costs $${cfg.SECURITY_PRICE_USDC} USDC via x402. The payment is verified first and settles only if the check completes and its report is stored; a failed check is not charged. A completed scan with a definite answer (PASS, FAIL, or INCONCLUSIVE because it confirmed only medium or low findings) has its payment sent for settlement if that can happen before the settlement deadline, and its report released once settlement is confirmed; a clean scan is a PASS. Settlement reduces the payer's balance and cannot be undone by this tool. The target website is not modified. Requires an x402-aware client to authorize payment. ${mcpFeedbackInvitation}`,
       { url: publicPageUrlSchema },
       { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       wrap('security', async ({ url }: { url: string }) => createToolJob('security', { url }, { url })),
     )
 
-    registerGetReportTool(mcp, store, cfg.SCREENSHOTS_DIR, cfg.COMPARE_PRICE_USDC)
+    registerGetReportTool(mcp, store, cfg.SCREENSHOTS_DIR, cfg.COMPARE_PRICE_USDC, cfg.PAYMENT_MODE)
     return mcp
   }
 

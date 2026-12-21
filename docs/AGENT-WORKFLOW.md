@@ -25,7 +25,7 @@ Operate within the caller's approved network, recipient, operation and spending 
 
 ### 3. Submit the check
 
-Send the target URL. Use an idempotency key for the same intent and persist it with the payment reference. Authorized retries can reuse an accepted job, but the key alone does not provide an unpaid lookup or guarantee against a second charge after uncertain settlement. If creation is interrupted before an ID arrives, stop and reconcile the payment outside this API before signing again.
+Send the target URL. Use an idempotency key for the same intent and persist it with the payment reference. Authorized retries can reuse an accepted job, but the key alone does not provide an unpaid lookup or guarantee against a second charge after uncertain settlement. If creation is interrupted before an ID arrives, repeat the identical request with the same key and the original signed payment (it returns the same job without a second charge), or stop and reconcile outside this API; never sign a new payment first.
 
 ```
 POST /v1/checks

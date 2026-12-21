@@ -14,6 +14,7 @@ import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.
 import { makeConfig, makeRunner } from './helpers/info-server.js'
 // @ts-expect-error JavaScript CLI helper under test.
 import { quickstartUsage } from '../scripts/lib/quickstart-usage.mjs'
+import { admitTestPayment, makeUnknown } from './helpers/paid-rows.js'
 
 let dir: string
 let store: JobStore
@@ -104,7 +105,7 @@ describe('quickstart funnel', () => {
       { source: 'agent-client', mode: 'production', quickstartRunHash: run },
       () => {
         expect(
-          store.admitPaymentAttempt({
+          admitTestPayment(store, {
             id: 'settlement',
             url: 'https://example.com',
             kind: 'check',
@@ -118,7 +119,7 @@ describe('quickstart funnel', () => {
         ).toEqual({ admitted: true })
       },
     )
-    store.markSettlementUnknown('settlement', 'fixture-uncertain')
+    makeUnknown(store, 'settlement', 'fixture-uncertain')
     expect(store.quickstart.summary()).toMatchObject({ purchasedRuns: 0 })
     expect(
       store.recordSettlement('settlement', { network: 'eip155:8453', transaction: 'fixture-tx' }),

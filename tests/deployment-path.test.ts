@@ -56,7 +56,7 @@ function settle(
       }),
   )
   db(s).prepare("UPDATE jobs SET settlement_state='unknown' WHERE id=?").run(id)
-  s.recordSettlement(id, { network: 'mock-only', transaction: 'no-chain-transaction' })
+  s.recordSettlement(id, { network: 'mock-only', transaction: 'no-chain-transaction-' + id })
   return id
 }
 async function server(s: JobStore) {

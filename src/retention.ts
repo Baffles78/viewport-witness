@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import type { JobStore } from './db.js'
+import { setStoragePressure } from './payment/admission.js'
 
 export class RetentionManager {
   private timer: ReturnType<typeof setInterval> | null = null
@@ -79,10 +80,11 @@ export class RetentionManager {
         for (const dir of dirs) {
           if (cleared >= excess) break
           const dirPath = this.resolveJobDir(dir.name)
-          if (dirPath === null) continue
+          // A paid job keeps its evidence and key while its payment may be collected or until it expires.
+          if (dirPath === null || this.store.settlement.protectedFromEviction(dir.name)) continue
           const size = await getDirSize(dirPath)
           await fs.rm(dirPath, { recursive: true, force: true })
-          this.store.deleteJob(dir.name)
+          if (!this.store.settlement.keepsOutcome(dir.name)) this.store.deleteJob(dir.name)
           cleared += size
           freedBytes += size
           deletedJobs++
@@ -91,6 +93,9 @@ export class RetentionManager {
         // screenshotsDir may not exist yet
       }
     }
+    // Paid jobs that cannot be evicted can keep storage over the ceiling: new
+    // paid work then pauses (nothing charged) until storage recovers.
+    setStoragePressure(this.store, (await this.getTotalStorageBytes()) > this.maxStorageBytes)
 
     try {
       this.store.pruneGrowthDaily()

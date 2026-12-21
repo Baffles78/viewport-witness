@@ -112,6 +112,16 @@ const configSchema = z.object({
     .optional()
     .transform((v) => parseInt(v ?? '3', 10))
     .pipe(z.number().int().min(1).max(100)),
+  PAYMENT_SOLANA_SETTLE_WINDOW_SECONDS: z
+    .string()
+    .optional()
+    .transform((v) => parseInt(v ?? '45', 10))
+    .pipe(z.number().int().min(10).max(300)),
+  PAYMENT_SETTLE_TIMEOUT_MS: z
+    .string()
+    .optional()
+    .transform((v) => parseInt(v ?? '30000', 10))
+    .pipe(z.number().int().min(1000).max(120000)),
 })
 
 export type Config = {
@@ -158,10 +168,15 @@ export type Config = {
   PAYMENT_UNRESOLVED_LIMIT?: number
   /** In-flight or unproven paid attempts one payer may hold before its new payments wait. */
   PAYMENT_UNRESOLVED_PER_PAYER?: number
+  /** How long a Solana payment is assumed to stay settleable after admission. */
+  PAYMENT_SOLANA_SETTLE_WINDOW_SECONDS?: number
+  /** Longest wait for the facilitator to settle a completed check. */
+  PAYMENT_SETTLE_TIMEOUT_MS?: number
 }
 
 export const DEFAULT_PAYMENT_UNRESOLVED_LIMIT = 20
 export const DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER = 3
+export const DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS = 45
 
 export function feedbackLimits(cfg: Config) {
   return {

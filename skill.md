@@ -42,7 +42,8 @@ errors, failed network requests, layout overflow, and keyboard/focus observation
 - Networks: Base and Solana mainnet are supported; confirm the current network, recipient,
   USDC asset and Solana fee payer in the live 402 challenge against the caller's approved policy.
   Base Sepolia is available for configured testnet instances.
-- Protocol: x402 upfront — send a valid PAYMENT-SIGNATURE header before the job is created
+- Protocol: x402 — send a valid PAYMENT-SIGNATURE header. The payment is verified up front and
+  settled only if the check completes; a failed check is not charged, and a result that reached no conclusion (an INCONCLUSIVE browser check) is delivered free
 - Payment discovery: GET https://qa.honeygate.app/.well-known/x402
 
 ## Create a check
@@ -76,7 +77,8 @@ new/resolved accessibility issue IDs, and the browser-error count change.
 
 Connect an MCP Streamable HTTP client to `https://qa.honeygate.app/mcp`. Tools are
 `check_page`, `verify_page`, `compare_page`, `extract_page`, `web_release_gate`, and the free `get_report`. Paid tools use the
-standard x402 MCP payment exchange in `_meta`; payment settles before browser work is activated.
+standard x402 MCP payment exchange in `_meta`; the payment is verified before browser work starts and
+settles only after the check completes.
 
 Response (202 Accepted):
 
@@ -93,9 +95,16 @@ Response (202 Accepted):
 
 ## x402 flow
 
-1. Send POST with payment header — the middleware verifies and settles the payment before
-   enqueuing browser work (upfront flow).
-2. On success: 202 with job object.
+1. Send POST with payment header — the payment is verified (nothing is charged yet) and the job
+   is queued with `paymentOutcome: "authorized"`.
+2. On success: 202 with job object. The payment settles only when the check completes with a definite answer and it can be sent for settlement before its settlement deadline; the report
+   is released once settlement is confirmed (`payment_pending` with `paymentOutcome: "settling"`
+   until then). A failed check is never settled: it ends `failed` with
+   `paymentOutcome: "not_charged"`, and you may retry with a new payment. A check that completes with an
+   INCONCLUSIVE browser-check result is not charged either: you still get its report, free, with
+   `paymentOutcome: "not_charged"` (PASS and FAIL are charged when their payment settles, and so is a web_release_gate scan that confirmed
+   any finding, even when its status is INCONCLUSIVE for medium or low findings; if settlement cannot be
+   confirmed the job stays `paymentOutcome: "unresolved"` and its report is held: do not pay again).
 3. On missing/invalid payment: 402 with PAYMENT-REQUIRED header containing requirements.
 
 See GET https://qa.honeygate.app/.well-known/x402 for the current price and every enabled
@@ -161,7 +170,7 @@ POST https://qa.honeygate.app/v1/checks
 Idempotency-Key: my-unique-key-123
 ```
 
-Same key returns the same job ID if the job already exists.
+Repeating the identical request with the same key and the original signed payment returns the same job; the key alone does not.
 
 ## Safety
 

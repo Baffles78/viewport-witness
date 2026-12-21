@@ -201,7 +201,12 @@ To change:
 Storage ceiling:
 
 - `MAX_STORAGE_GB=10` (default) caps total screenshot storage.
-- When exceeded, oldest jobs are deleted first automatically.
+- When exceeded, oldest jobs are deleted first automatically, except paid jobs whose payment is
+  still authorized, settling or unknown, or settled or waived and not yet expired: those keep their record,
+  key and screenshots. Released and rejected jobs keep their not-charged outcome record until they expire
+  even when their files are removed; their idempotency key is freed so a retry pays anew. If they alone keep storage over the ceiling, new paid requests get 503
+  `payment_admission_paused` (nothing charged) until the hourly cleanup finds room. Free work
+  is unaffected.
 
 To check current storage:
 
@@ -309,13 +314,32 @@ budget in CI.
 
 ## Rollback
 
+**Paid jobs come first.** Roll back only to a build that keeps both the settlement checks on the
+artifact routes and payment-aware retention, applies the current charge rule (a security scan with any finding is
+charged; only an undetermined browser check is free) and understands the payment records already
+on disk (a build at or after this change). An older
+build serves artifacts without a settlement check, and its storage cleanup can delete paid
+reports and the database records of unresolved payments, so never start one against a data
+volume that holds paid jobs: not the live volume, and not a restored copy of it.
+
+If no compatible build can start, do not roll back to an older one. Keep paid traffic closed
+(close paid ingress, for example by disabling paid mode or blocking the paid routes at the proxy,
+and confirm from the public endpoint that a paid request is refused or gets no payment challenge;
+stopping the managed systemd unit may leave the serving container running) and fix forward; paid reports and
+unresolved payments stay safe on the volume. Unpaid free-tier work can use an older build only
+on a separate, empty volume.
+
+The automatic rollback controller (`deploy/vps/release_controller.py`) does not check
+paid-report retention and restores the image that was serving before, so a release of this change
+needs a managed release plan whose pinned rollback image is itself payment-aware (release blocker).
+
 Tag images before major upgrades:
 
 ```bash
 docker tag viewport-witness-viewport-witness:latest viewport-witness-viewport-witness:backup-YYYYMMDD
 ```
 
-To rollback:
+To roll back to a compatible image only (see above):
 
 ```bash
 docker compose down
@@ -323,19 +347,24 @@ docker tag viewport-witness-viewport-witness:backup-YYYYMMDD viewport-witness-vi
 docker compose up -d
 ```
 
-On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
+On the VPS (compatible image only): `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
 `git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks.
 
 ---
 
 ## Unresolved payments
 
-A paid attempt whose settlement outcome is not proven stays `payment_pending` with
-settlement state `unknown`. It keeps its idempotency key, never expires, and tells the buyer
+Paid checks are charged on success: a payment is verified up front and settled only after the
+check completes; a failed check is released unpaid, and a completed check that reached no conclusion is waived
+(settlement state `waived`: never settled, report delivered free). A definite answer is charged when its payment settles (if the request was sent and cannot be confirmed the job stays `unknown`, below; if it could not be sent before the settlement deadline it is released unpaid): PASS, FAIL, and a security-gate
+scan with any confirmed finding, even though its status is INCONCLUSIVE when only medium or low findings were found
+(`src/payment/charge-class.ts` is the one place that decides). A completed check whose settlement outcome is
+not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer
 not to pay again. Startup logs the count (`[payment] N unresolved payment(s)`). When the count reaches
 `PAYMENT_UNRESOLVED_LIMIT` (default 20) new paid requests get 503 before any charge.
 One payer may hold at most `PAYMENT_UNRESOLVED_PER_PAYER` (default 3) settling or unknown
-attempts; its further payments get 429 with nothing charged. Rows still `settling` cannot be
+attempts (authorized payments also count at admission); its further payments get 429 with
+nothing charged. Rows still `settling` cannot be
 reconciled; wait until `list` shows them as `unknown`.
 
 ```bash
@@ -344,8 +373,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> 
 docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
 ```
 
-Find the transfer of the exact price to the revenue address on the listed network near
-`createdAt`. `settled` queues the original job once. Use `unpaid` only with proof the payment
+Find the transfer that belongs to this job: the exact price to the revenue address on the listed network from the payer of this job's verified authorization (its payer address and authorization nonce, not only price and recipient, because two jobs can share those). A request sent just before the job's settle deadline can still land after it, and a deferred settlement may be well after `createdAt`, so do not limit the search to a time window. Record `settled` only with proof tied to the exact authorization (payer and authorization nonce on EVM, the exact signed transaction on Solana); if you cannot prove the match, leave the job unresolved. `settled` releases the held report (legacy rows: queues the job) once. Use `unpaid` only with proof the payment
 can no longer settle (unused EVM authorization past `validBefore`, expired Solana blockhash
 with no matching signature). A timeout or failed lookup is not proof. Details:
 `docs/PAID-ADMISSION-RECOVERY.md`.

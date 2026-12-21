@@ -19,6 +19,7 @@ import type { WorkerRunner } from '../worker/runner.js'
 import {
   DEFAULT_PAYMENT_UNRESOLVED_LIMIT,
   DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER,
+  DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS,
   type Config,
 } from '../config.js'
 import { createPaymentMiddleware, PAID_ROUTE_DESCRIPTIONS } from '../payment/index.js'
@@ -72,12 +73,14 @@ export function createApp(
     next()
   })
 
-  // Durable verify-then-admit-then-settle handling for every job-creating route.
+  // Verify, admit, and settle only after a successful check, for every
+  // job-creating route (charge on success).
   const admission = {
     store,
     unresolvedLimit: cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT,
     payerUnresolvedLimit: cfg.PAYMENT_UNRESOLVED_PER_PAYER ?? DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER,
     retentionDays: cfg.RETENTION_DAYS,
+    solanaSettleWindowMs: (cfg.PAYMENT_SOLANA_SETTLE_WINDOW_SECONDS ?? DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS) * 1000,
   }
 
   // Payment middleware (applied to POST /v1/checks in the checks router)

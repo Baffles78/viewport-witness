@@ -4,7 +4,11 @@ import { createCdpAuth, type ApiCredentials } from './auth.js'
 export const CDP_FACILITATOR_URL = 'https://api.cdp.coinbase.com/platform/v2/x402'
 
 /** Preserve the official x402 transport and its bounded control-plane reader. */
-export function createCdpFacilitatorClient(options: ApiCredentials & { baseUrl?: string }) {
+/**
+ * `beforeSend` runs after the auth headers are ready, the last step before the
+ * request leaves; if it throws, the request is not sent.
+ */
+export function createCdpFacilitatorClient(options: ApiCredentials & { baseUrl?: string; beforeSend?: () => void }) {
   let endpoint: URL
   try {
     const configured = options.baseUrl ?? CDP_FACILITATOR_URL
@@ -35,6 +39,7 @@ export function createCdpFacilitatorClient(options: ApiCredentials & { baseUrl?:
         token('settle', 'POST'),
         token('supported', 'GET'),
       ])
+      options.beforeSend?.()
       return { verify, settle, supported }
     },
   })
