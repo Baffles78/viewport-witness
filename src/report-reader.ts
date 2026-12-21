@@ -70,29 +70,36 @@ export async function readReportFile(job: JobRecord, screenshotsDir: string, exp
     (await realpath(job.reportPath)) !== path.join(canonicalRoot, job.id, path.basename(job.reportPath))
   ) throw Error('report_unavailable')
   const file = await open(job.reportPath, 'r')
+  // The handle is closed without being awaited: verification, and the settle
+  // claim that follows it, must come right after the read, not after cleanup
+  // that can stall. (A failed close only leaks a descriptor; the bytes are in memory.)
+  const closeLater = (): void => void file.close().catch(() => undefined)
+  let bytes: Buffer
+  let bytesRead = 0
   try {
     const stat = await file.stat()
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw Error('report_unavailable')
-    const bytes = Buffer.alloc(Math.min(stat.size + 1, 2 * 1024 * 1024 + 1))
-    let bytesRead = 0
+    bytes = Buffer.alloc(Math.min(stat.size + 1, 2 * 1024 * 1024 + 1))
     while (bytesRead < bytes.length) {
       const chunk = await file.read(bytes, bytesRead, bytes.length - bytesRead, bytesRead)
       if (!chunk.bytesRead) break
       bytesRead += chunk.bytesRead
     }
-    if (bytesRead > 2 * 1024 * 1024) throw Error('report_unavailable')
-    if (expectedDigest !== undefined && sha256(bytes.subarray(0, bytesRead)) !== expectedDigest) throw Error('report_unavailable')
-    const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as Partial<StoredReport>
-    // Legacy browser checks predate the kind field.
-    if (report.kind === undefined) report.kind = 'check'
-    if (
-      report.id !== job.id ||
-      report.kind !== (job.kind ?? 'check') ||
-      !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind)
-    )
-      throw Error('report_unavailable')
-    return report as StoredReport
-  } finally {
-    await file.close()
+  } catch (error) {
+    closeLater()
+    throw error
   }
+  closeLater()
+  if (bytesRead > 2 * 1024 * 1024) throw Error('report_unavailable')
+  if (expectedDigest !== undefined && sha256(bytes.subarray(0, bytesRead)) !== expectedDigest) throw Error('report_unavailable')
+  const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as Partial<StoredReport>
+  // Legacy browser checks predate the kind field.
+  if (report.kind === undefined) report.kind = 'check'
+  if (
+    report.id !== job.id ||
+    report.kind !== (job.kind ?? 'check') ||
+    !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind)
+  )
+    throw Error('report_unavailable')
+  return report as StoredReport
 }

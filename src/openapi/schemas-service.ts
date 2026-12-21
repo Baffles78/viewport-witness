@@ -196,7 +196,7 @@ export const serviceSchemas = {
         type: 'string',
         enum: ['authorized', 'settling', 'unresolved', 'releasing', 'not_charged'],
         description:
-          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is released once the payment settles. unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. releasing: the check failed and its payment is being released uncollected; poll pollUrl for not_charged. not_charged: the payment was never collected, either because the check did not complete or because it completed with an INCONCLUSIVE result (that report is delivered free; PASS and FAIL are charged).',
+          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is being verified or its payment collected; an INCONCLUSIVE result is delivered at once, free of charge, while a PASS or FAIL report is released once its payment settles (and only if the authorization has not expired). unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. releasing: the check failed and its payment is being released uncollected; poll pollUrl for not_charged. not_charged: the payment was never collected, either because the check did not complete or because it completed with an INCONCLUSIVE result (that report is delivered free; PASS and FAIL are charged).',
       },
       paymentDetail: { type: 'string' },
       detail: { type: 'string' },

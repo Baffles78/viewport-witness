@@ -23,8 +23,9 @@ export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
   'You may retry with a new payment.'
 export const EXPIRED_DETAIL =
-  'The check finished after the payment authorization expired, so the payment was not collected and no report is ' +
-  'delivered. You were not charged. You may retry with a new payment.'
+  'The payment authorization expired before the PASS or FAIL result could be settled (the check or its verification ' +
+  'finished late), so the payment was not collected and no report is delivered. You were not charged. You may retry ' +
+  'with a new payment.'
 export const EXPIRED_BEFORE_START_DETAIL =
   'The payment authorization expired before the check could start, so the check was not run and the payment was ' +
   'not collected. You were not charged. You may retry with a new payment.'
@@ -53,7 +54,8 @@ export const RELEASING_DETAIL =
   'The check failed, so its payment is being released and will not be collected. Poll again for the final outcome.'
 export const VERIFYING_DETAIL =
   'The check finished and its report is being verified. If the result is INCONCLUSIVE it is delivered at once, ' +
-  'free of charge; otherwise the payment is collected and the report is released once it settles.'
+  'free of charge; otherwise (PASS or FAIL) the payment is collected while its authorization is still valid and the ' +
+  'report is released once it settles.'
 export const SETTLING_DETAIL =
   'The check finished and the payment is being collected. The report is released once the payment settles.'
 

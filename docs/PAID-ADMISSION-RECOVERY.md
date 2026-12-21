@@ -50,10 +50,14 @@ These rules hold for every paid job, over HTTP and MCP:
    PASS or FAIL report is released unpaid. A held report that cannot be read
    because of an I/O error that may pass (EIO, EBUSY, EMFILE, a stalled read
    cut off after five seconds) is never discarded on it: each attempt makes
-   one digest-verified read (tried up to three times, five seconds apart) and
-   that single read decides waive, charge or release; one attempt per job runs
-   at a time; if the read still fails the report stays pending and every sweep
-   tries again, until ten minutes after the authorization deadline. A
+   exactly one digest-verified read and that single read decides waive, charge
+   or release, with the settle claim following it and nothing awaited in
+   between (the file handle is closed without waiting); one attempt per job
+   runs at a time and the worker is never held up by retries; if the read
+   fails the report stays pending and the next sweep reads it again, until
+   ten minutes after the authorization deadline. A read that stalls cannot be
+   cancelled, so at most one is outstanding per job and eight overall; further
+   attempts count as a failed read until it returns. A
    tampered, missing or unparseable report is final at once. A held
    INCONCLUSIVE report is waived even after the authorization deadline.
 7. **Uncertain is held, never guessed.** If a settle throws, times out or does
@@ -164,6 +168,13 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   failed or INCONCLUSIVE check, so repeated failing or slow targets cost the
   service browser time. Per-payer and global
   limits still bound unresolved settlements.
+- **A report damaged after its payment was claimed.** The settle claim follows
+  the one verified read at once, but a report file that is damaged on disk
+  afterwards (disk failure, an operator error) is withheld at delivery (the
+  stored digest no longer matches), while the payment is already settled. The
+  service fails closed rather than serve different bytes; recover the report
+  from backup or reconcile by hand. The window is as small as the code can
+  make it; it cannot be zero while reports live on disk.
 - **Funded-wallet drain.** A buyer can pass verify and empty the wallet before
   settle; the completed report is then withheld as `unknown`. The per-payer cap
   limits one wallet to 3; enough wallets could still reach the global limit and

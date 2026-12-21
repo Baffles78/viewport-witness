@@ -43,8 +43,8 @@ export interface Settler {
 
 /** File-system errors that may pass on a retry; anything else about a report is final. */
 const TRANSIENT_READ_ERRORS = new Set(['EIO', 'EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN', 'EINTR', 'ETIMEDOUT', 'ENOMEM'])
-/** Reads of a held report per attempt, tried again in place when the error may pass. */
-const MAX_READS = 3
+/** Report reads that may be outstanding at once: a read that stalls cannot be cancelled, so they are bounded. */
+const MAX_OUTSTANDING_READS = 8
 /** After its deadline, a held report that stays unreadable for this long is no longer kept for delivery. */
 const UNREADABLE_GRACE_MS = 10 * 60_000
 
@@ -120,24 +120,30 @@ export function createJobSettlement(
   store: JobStore,
   settler: Settler | null,
   {
-    timeoutMs = 30_000, now = Date.now, screenshotsDir, runningGraceMs = 5 * 60_000, readTimeoutMs = 5_000, readRetryMs = 5_000,
+    timeoutMs = 30_000, now = Date.now, screenshotsDir, runningGraceMs = 5 * 60_000, readTimeoutMs = 5_000,
   }: {
-    timeoutMs?: number; now?: () => number; screenshotsDir?: string; runningGraceMs?: number; readTimeoutMs?: number; readRetryMs?: number
+    timeoutMs?: number; now?: () => number; screenshotsDir?: string; runningGraceMs?: number; readTimeoutMs?: number
   } = {},
 ): JobSettlement {
   // The report must read back and build the exact response the buyer will
   // get (HTTP and MCP share reportResponse), right before each claim.
+  const outstandingReads = new Set<string>()
   // null = not the report the check wrote (or unusable); 'transient' = an I/O error (or a stall) that may pass.
   const readVerifiedReport = async (job: JobRecord, digest: string | undefined): Promise<StoredReport | 'transient' | null> => {
     let timer: NodeJS.Timeout | undefined
+    // At most one read per job is outstanding (a stalled one is not repeated) and only a few overall.
+    if (digest && (outstandingReads.has(job.id) || outstandingReads.size >= MAX_OUTSTANDING_READS)) return 'transient'
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.
       if (!digest) return null
       const dir = screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.'))
       // A stalled read is bounded; a late result is ignored (it decides nothing).
+      outstandingReads.add(job.id)
+      const read = readReportFile(job, dir, digest)
+      void read.then(() => undefined, () => undefined).then(() => outstandingReads.delete(job.id))
       const report = await Promise.race([
-        readReportFile(job, dir, digest),
+        read,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(Object.assign(new Error('report_read_timeout'), { code: 'ETIMEDOUT' })), readTimeoutMs)
         }),
@@ -150,16 +156,11 @@ export function createJobSettlement(
       if (timer) clearTimeout(timer)
     }
   }
-  // The one digest-verified read of an attempt: it decides waive, charge or release. An I/O error that may pass is
-  // tried again in place (a few seconds apart); if it persists the report is kept pending, never discarded on it.
-  const verifyHeld = async (job: JobRecord): Promise<StoredReport | 'transient' | null | 'none'> => {
-    if (job.status !== 'payment_pending' || !job.reportPath) return 'none'
-    for (let attempt = 1; ; attempt++) {
-      const report = await readVerifiedReport(job, job.reportDigest ?? undefined)
-      if (report !== 'transient' || attempt >= MAX_READS) return report
-      await new Promise((resolve) => setTimeout(resolve, readRetryMs))
-    }
-  }
+  // The one digest-verified read of an attempt: it decides waive, charge or release, and the claim follows it with
+  // nothing awaited in between. An I/O error that may pass is never final: the report is kept pending and the next
+  // sweep reads it again (the worker is never held up by retries).
+  const verifyHeld = (job: JobRecord): Promise<StoredReport | 'transient' | null | 'none'> =>
+    job.status !== 'payment_pending' || !job.reportPath ? Promise.resolve('none') : readVerifiedReport(job, job.reportDigest ?? undefined)
   // Only a report the check wrote (digest-verified) can waive a charge, and
   // only an explicit INCONCLUSIVE status does. No signed payment is needed, so
   // it also works after a restart. The waiver keeps that digest.
