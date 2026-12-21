@@ -154,7 +154,8 @@ export class DemandStore {
       const saved = this.db
         .prepare('SELECT run_hash FROM quickstart_jobs WHERE job_id=?')
         .get(jobId)
-      session ??= saved?.run_hash ? String(saved.run_hash) : undefined
+      // The job's own saved session is authoritative: a deferred settlement runs in the worker's ambient context, which may belong to another buyer.
+      session = saved?.run_hash ? String(saved.run_hash) : session
       const host = new URL(String(row.url)).hostname
       const evaluation = [
         'example.com',

@@ -92,6 +92,24 @@ describe('private demand evidence', () => {
     })
     expect(summary(s).funnel?.products[0]?.previewSessions).toBe(1)
   })
+  it('attributes a deferred settlement to the job\'s own session, not the worker\'s ambient one', () => {
+    const s = store(),
+      mine = quickstartRunHash(randomUUID())!,
+      other = quickstartRunHash(randomUUID())!,
+      id = randomUUID()
+    growthContext.run({ source: 'unknown', mode: 'production', quickstartRunHash: mine, demandSession: mine }, () =>
+      s.createJob({
+        id, url: 'https://public.example.dev', idempotencyKey: null, customerId: 'cust_fixture', paymentId: 'payment-' + id,
+        expiresAt: Date.now() + 86400000, initialStatus: 'payment_pending',
+      }),
+    )
+    connection(s).prepare("UPDATE jobs SET settlement_state='unknown' WHERE id=?").run(id)
+    // The settlement is recorded while the worker runs another buyer's job.
+    growthContext.run({ source: 'unknown', mode: 'production', quickstartRunHash: other, demandSession: other }, () =>
+      s.recordSettlement(id, { network: 'test-fixture', transaction: 'no-transaction-' + id }),
+    )
+    expect(connection(s).prepare('SELECT session FROM demand_jobs WHERE job_id=?').get(id)).toEqual({ session: mine })
+  })
   it('preserves settlement session outside original request and deduplicates retrieval and feedback', () => {
     const s = store(),
       session = quickstartRunHash(randomUUID())!,
