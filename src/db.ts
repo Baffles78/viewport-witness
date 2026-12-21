@@ -475,8 +475,10 @@ export class JobStore {
       reportPath?: string
       error?: string
       retryCount?: number
+      /** Apply only while the job is still in one of these states (a finished or charged job is never overwritten). */
+      onlyFrom?: JobStatus[]
     },
-  ): void {
+  ): boolean {
     const sets = ['status = ?']
     const values: Array<string | number> = [status]
 
@@ -501,19 +503,16 @@ export class JobStore {
       values.push(extra.retryCount)
     }
 
-    values.push(id)
-    this.conn.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?`).run(...values)
-    if (status === 'complete') this.recordJobGrowth(id, 'job_complete')
-    if (status === 'failed') this.recordJobGrowth(id, 'job_failed')
+    const only = extra?.onlyFrom ?? []
+    const guard = only.length ? ` AND status IN (${only.map(() => '?').join(', ')})` : ''
+    const changed = Number(this.conn.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?${guard}`).run(...values, id, ...only).changes) === 1
+    if (changed && status === 'complete') this.recordJobGrowth(id, 'job_complete')
+    if (changed && status === 'failed') this.recordJobGrowth(id, 'job_failed')
+    return changed
   }
 
   markJobRetryable(id: string): void {
-    this.conn
-      .prepare(
-        `UPDATE jobs SET status = 'retryable', started_at = NULL,
-         retry_count = retry_count + 1 WHERE id = ?`,
-      )
-      .run(id)
+    this.conn.prepare(`UPDATE jobs SET status = 'retryable', started_at = NULL, retry_count = retry_count + 1 WHERE id = ?`).run(id)
   }
 
   activatePaymentPendingJob(id: string): boolean {

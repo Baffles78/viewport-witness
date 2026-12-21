@@ -162,7 +162,7 @@ export class WorkerRunner {
       try {
         this.store.updateJobStatus(item.jobId, 'failed', {
           completedAt: Date.now(),
-          error: msg.slice(0, 1000),
+          error: msg.slice(0, 1000), onlyFrom: ['queued', 'running', 'retryable'],
         })
       } catch {
         // ignore db errors during error handling
@@ -254,7 +254,7 @@ export class WorkerRunner {
           console.error('[worker] abort did not settle; restart required for safe recovery')
           this.store.updateJobStatus(item.jobId, 'failed', {
             completedAt: Date.now(),
-            error: 'job_abort_unresponsive',
+            error: 'job_abort_unresponsive', onlyFrom: ['running'],
           })
           return
         }
@@ -268,14 +268,14 @@ export class WorkerRunner {
           } else {
             this.store.updateJobStatus(item.jobId, 'failed', {
               completedAt: Date.now(),
-              error: 'job_timeout',
+              error: 'job_timeout', onlyFrom: ['retryable'],
             })
           }
         }
       } else {
         this.store.updateJobStatus(item.jobId, 'failed', {
           completedAt: Date.now(),
-          error: msg.slice(0, 1000),
+          error: msg.slice(0, 1000), onlyFrom: ['running'], // never overwrite a held or charged job
         })
       }
     } finally {

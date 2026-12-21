@@ -184,6 +184,11 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   `settle_exception`, `settle_not_success:<code>` where `<code>` is a known x402
   reason or `unspecified`). Facilitator text is never stored, because some
   echoes the signed payment.
+- The worker only fails a job that is still running (or queued/retryable for
+  its outer error path). An error after a paid report was held or charged,
+  such as a transient store failure, never overwrites it as a failed check.
+- A facilitator response that reports success together with an error reason
+  is contradictory and is held as `unknown` (`settle_contradictory_response`).
 - Known gap: if the database is locked while a successful settle is being
   recorded, the row can stay `settling` until the next restart turns it into
   `unknown`. It is never re-sent and its report stays withheld.

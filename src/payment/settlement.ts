@@ -174,6 +174,11 @@ export function createJobSettlement(
           timer = setTimeout(() => reject(new Error('settle_timeout')), timeoutMs)
         }),
       ])
+      if (result.success && result.errorReason) {
+        // Success with an error reason is contradictory: hold it, never deliver on it.
+        store.settlement.markUnknown(jobId, 'settle_contradictory_response')
+        return 'unknown'
+      }
       if (result.success && result.transaction) {
         const expected = String((authorization.requirements as { network?: string }).network ?? '')
         const network = String(result.network ?? expected)
