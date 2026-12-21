@@ -1,6 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express'
 import { paymentFields, unresolvedReplayBody } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
+import { existingJobFor } from '../../payment/existing-job.js'
 import { Router as createRouter } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { z } from 'zod'
@@ -294,7 +295,7 @@ export function createProductsRouter(
         })
         return
       }
-      const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
+      const urlCheck = existingJobFor(store, req) ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
           .status(400)
@@ -342,7 +343,9 @@ export function createProductsRouter(
         })
         return
       }
-      const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
+      // A retry of an admitted request goes straight to its replay answer.
+      const replay = existingJobFor(store, req) !== null
+      const urlCheck = replay ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
           .status(400)
@@ -351,11 +354,11 @@ export function createProductsRouter(
       }
       const baseline = store.getJob(parsed.data.baselineJobId)
       if (
-        !baseline ||
+        !replay && (!baseline ||
         baseline.status !== 'complete' ||
         !baseline.reportPath ||
         baseline.expiresAt <= Date.now() ||
-        !hasCompleteBaselineScreenshots(store, baseline.id)
+        !hasCompleteBaselineScreenshots(store, baseline.id))
       ) {
         res.status(400).json({
           error: 'baseline_unavailable',

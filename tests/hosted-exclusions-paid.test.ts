@@ -12,6 +12,7 @@ import { makeConfig } from './helpers/mcp-server.js'
 import { makeReport } from './helpers/qa-report-fixtures.js'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 
 const facilitator = vi.hoisted(() => ({ verify: 0, settle: 0, failSettlement: false }))
 vi.mock('../src/ssrf.js', () => ({ validatePublicHttpsUrl: async () => ({ valid: true }) }))
@@ -223,5 +224,21 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     const id = channel === 'http' ? (await post(base, body)).body['id'] : (await call(base, body)).value['id']
     expect(store.getJob(id as string)?.request.visualExclusions).toEqual(regions)
     expect(facilitator.settle).toBe(0)
+  })
+
+  it.each([true, false])('a paid HTTP comparison stays recoverable after its baseline expires (key %s)', async (useKey) => {
+    const base = await serve(), payment = await httpPayment(base)
+    const accepted = await post(base, body, payment, useKey)
+    expect(accepted.status).toBe(202)
+    const aged = new DatabaseSync(dbPath)
+    aged.prepare('UPDATE jobs SET expires_at = ? WHERE id = ?').run(Date.now() - 1, baselineId)
+    aged.close()
+    // The exact retry reaches its replay answer; a new payment is still refused.
+    const replay = await post(base, body, payment, useKey)
+    expect(replay.status).toBe(202)
+    expect(replay.body['id']).toBe(accepted.body['id'])
+    const unsigned = await post(base, body, undefined, false)
+    const fresh = await post(base, body, sign(JSON.parse(Buffer.from(unsigned.challenge!, 'base64').toString('utf8'))), false)
+    expect(fresh).toMatchObject({ status: 400, body: { code: 'baseline_unavailable' } })
   })
 })

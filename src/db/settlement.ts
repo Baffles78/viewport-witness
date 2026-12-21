@@ -393,6 +393,7 @@ export class SettlementStore {
    * Never settle this authorization: the check failed or the payment expired
    * before it could be collected. The job fails honestly, the stored payment
    * is discarded and the idempotency key is freed so the buyer may retry.
+   * Like a settle, a late resolution gets a fresh retention period.
    */
   release(id: string, reason: string): boolean {
     this.conn.exec('BEGIN IMMEDIATE')
@@ -403,12 +404,12 @@ export class SettlementStore {
           `UPDATE jobs SET settlement_state = 'released', settlement_note = ?, settlement_updated_at = ?,
              idempotency_key = NULL,
              error = CASE WHEN status = 'failed' THEN error ELSE ? END,
-             completed_at = COALESCE(completed_at, ?),
-             status = 'failed'
+             completed_at = COALESCE(completed_at, ?), status = 'failed',
+             expires_at = MAX(expires_at, ? + (expires_at - created_at))
            WHERE id = ? AND settlement_state = 'authorized'
              AND status IN ('failed', 'payment_pending', 'queued', 'retryable', 'running')`,
         )
-        .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, id)
+        .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, now, id)
       const changed = Number(result.changes) === 1
       if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
       this.conn.exec('COMMIT')
@@ -449,11 +450,11 @@ export class SettlementStore {
       const result = this.conn
         .prepare(
           `UPDATE jobs SET settlement_state = 'rejected', settlement_note = ?, settlement_updated_at = ?,
-             status = 'failed', completed_at = ?, error = 'payment_not_settled',
-             idempotency_key = NULL
+             status = 'failed', completed_at = ?, error = 'payment_not_settled', idempotency_key = NULL,
+             expires_at = MAX(expires_at, ? + (expires_at - created_at))
            WHERE id = ? AND settlement_state = 'unknown' AND status = 'payment_pending'`,
         )
-        .run(evidence.slice(0, 500), now, now, id)
+        .run(evidence.slice(0, 500), now, now, now, id)
       const changed = Number(result.changes) === 1
       if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
       this.conn.exec('COMMIT')

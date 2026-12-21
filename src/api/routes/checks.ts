@@ -2,6 +2,7 @@ import { readStoredReport } from '../../report-reader.js'
 import { promises as fs } from 'fs'
 import { paymentFields, paymentHoldBody, reportDeliverable, unresolvedReplayBody } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
+import { existingJobFor } from '../../payment/existing-job.js'
 import path from 'path'
 import type { Request, Response, Router, RequestHandler, NextFunction } from 'express'
 import { Router as createRouter } from 'express'
@@ -43,7 +44,8 @@ export function createChecksRouter(
       return
     }
 
-    const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
+    // A retry of an admitted request skips the fresh DNS check; its replay never fetches.
+    const urlCheck = existingJobFor(store, req) ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
     if (!urlCheck.valid) {
       res.status(400).json({
         error: 'invalid_url',

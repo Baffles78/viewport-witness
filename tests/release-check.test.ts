@@ -185,6 +185,18 @@ describe('same-job recovery conformance', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps polling while a failed paid check\'s payment is released, then reports not charged', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'failed', nextAction: 'poll_same_job', paymentOutcome: 'releasing' }))
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'failed', nextAction: 'stop', paymentOutcome: 'not_charged' }))
+    const result = await runReleaseCheck(makeManifest(), options(fetchFn))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(fetchFn).toHaveBeenCalledTimes(3)
+    expect(result.pages[0]?.reasons.join(' ')).toContain('not charged')
+  })
+
   it('treats an expired completed report as inconclusive', async () => {
     const expired = {
       ...terminalReport(id, 'https://example.com'),

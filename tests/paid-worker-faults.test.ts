@@ -14,7 +14,7 @@ import { WorkerRunner } from '../src/worker/runner.js'
 import { runViewportCheck } from '../src/worker/browser.js'
 import { createJobSettlement, finishCheck, type JobSettlement, type Settler } from '../src/payment/settlement.js'
 import { paymentHoldBody } from '../src/payment/delivery.js'
-import { admitTestPayment } from './helpers/paid-rows.js'
+import { admitTestPayment, makeUnknown } from './helpers/paid-rows.js'
 import { makeReport, makeViewport } from './helpers/qa-report-fixtures.js'
 
 vi.mock('../src/worker/browser.js', () => ({ runViewportCheck: vi.fn() }))
@@ -180,5 +180,32 @@ describe('tenth review', () => {
     writeFileSync(late, '{}')
     expect(await finishCheck(store, null, { ...store.getJob(id)!, settlementState: 'authorized' }, late, '{}')).toBe(false)
     expect(existsSync(late)).toBe(false)
+  })
+})
+
+describe('eleventh review', () => {
+  it('gives a late not-charged outcome a fresh retention period', async () => {
+    const { RetentionManager } = await import('../src/retention.js')
+    const created = Date.now()
+    const ids = ['cccccccc-0000-4000-8000-000000000030', 'cccccccc-0000-4000-8000-000000000031']
+    for (const id of ids) {
+      expect(admitTestPayment(store, {
+        id, url: 'https://example.com', kind: 'check', request: {}, paymentId: `pid_${id}`, customerId: 'payer',
+        network: NET, expiresAt: created + 7 * 86_400_000, unresolvedLimit: 100,
+      })).toEqual({ admitted: true })
+    }
+    makeUnknown(store, ids[1]!)
+    vi.useFakeTimers({ toFake: ['Date'], now: created + 8 * 86_400_000 })
+    try {
+      // One payment released late, one unknown payment rejected late by the operator.
+      expect(store.settlement.release(ids[0]!, 'payment_authorization_expired')).toBe(true)
+      expect(store.settlement.markRejected(ids[1]!, 'operator: never settled')).toBe(true)
+      await new RetentionManager(store, dir, 0).runCleanup()
+      for (const id of ids) {
+        expect(paymentHoldBody(store.getJob(id)!, 'production'), id).toMatchObject({ paymentOutcome: 'not_charged' })
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

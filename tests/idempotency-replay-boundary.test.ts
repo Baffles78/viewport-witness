@@ -184,15 +184,16 @@ describe('paid idempotency replay boundary', () => {
 
   it('returns a disclosed-ID-free conflict if another payment wins after preflight', async () => {
     const existing = job('verify')
-    let lookups = 0
+    let paid = false // the other payment's job appears only after this request's payment step
     const store = {
-      getJobByIdempotencyKey: () => ++lookups === 1 ? null : existing,
+      getJobByIdempotencyKey: () => paid ? existing : null,
       getJobByPaymentId: () => null,
       claimPaymentAdmission: () => true,
       releasePaymentAdmission: () => undefined,
     } as unknown as JobStore
     const payment = vi.fn((req: express.Request, _res: express.Response, next: express.NextFunction) => {
       req.paymentResult = { settled: true, mode: 'production', paymentId: 'different-payment' }
+      paid = true
       next()
     })
     const app = express()

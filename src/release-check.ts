@@ -442,8 +442,12 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
             .filter((finding) => finding.diagnosis || finding.fix)
         break
       }
-      if (body.status === 'failed') {
-        reasons = ['The existing job failed permanently; no new payment was attempted.']
+      if (body.status === 'failed' && body.nextAction === 'poll_same_job') {
+        // The check failed and its payment hold is being released: poll for the final outcome.
+        reasons = ['The check failed; its payment is being released. Nothing was charged; keep polling the same job.']
+      } else if (body.status === 'failed') {
+        const notCharged = body.paymentOutcome === 'not_charged' ? ' Its payment was not charged.' : ''
+        reasons = [`The existing job failed permanently; no new payment was attempted.${notCharged}`]
         break
       }
       if (body.status === 'retryable') {

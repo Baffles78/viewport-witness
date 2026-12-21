@@ -194,9 +194,9 @@ export const serviceSchemas = {
       paymentMode: { type: 'string', enum: ['test', 'testnet', 'production'] },
       paymentOutcome: {
         type: 'string',
-        enum: ['authorized', 'settling', 'unresolved', 'not_charged'],
+        enum: ['authorized', 'settling', 'unresolved', 'releasing', 'not_charged'],
         description:
-          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is released once the payment settles. unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. not_charged: the check did not complete and the payment was never collected.',
+          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is released once the payment settles. unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. releasing: the check failed and its payment is being released uncollected; poll pollUrl for not_charged. not_charged: the check did not complete and the payment was never collected.',
       },
       paymentDetail: { type: 'string' },
       detail: { type: 'string' },
