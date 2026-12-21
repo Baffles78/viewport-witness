@@ -206,8 +206,15 @@ describe('website analytics disclosure', () => {
     expect(section).toContain('Google LLC')
     expect(section).toContain('`_ga`')
     expect(section).toContain('up to 2 years')
-    expect(section).toMatch(/\*\*Off in the EEA, UK, Switzerland and nearby territories\.\*\*/)
+    expect(section).toMatch(/Cookieless in the EEA, UK, Switzerland and nearby territories/)
+    expect(section).toMatch(/still receives a basic cookieless\s+page-view signal/)
+    expect(section).toMatch(/IP address is\s+used in transit and not stored/)
+    // Consent mode still sends a cookieless signal, so these regions are never described as "off".
+    expect(section).not.toMatch(/\boff\b(?: by default)? in the EEA/i)
     expect(section).not.toMatch(/off by default/i)
+    expect(section).toMatch(
+      /`\/quickstart\?tracking=off`\) serves that page without the Google Analytics tag/,
+    )
     expect(section).toMatch(/Google signals are off/)
     expect(section).toMatch(/not used for ads/)
     expect(section).toMatch(/does not log or store IP addresses/)
@@ -225,5 +232,8 @@ describe('website analytics disclosure', () => {
     const guide = deploymentGuide()
     expect(guide.privacy).not.toMatch(/^No cookies, third-party assets/)
     expect(guide.privacy).toContain('Google Analytics 4')
+    expect(guide.privacy).toContain('basic cookieless page-view signal')
+    expect(guide.privacy).not.toMatch(/\boff in the EEA/i)
+    expect(guide.privacy).toContain('?tracking=off serves the page without Google Analytics')
   })
 })

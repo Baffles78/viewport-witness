@@ -159,13 +159,13 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
     res.type('text/markdown').send(skillContent)
   })
 
-  router.get('/agents', (_req: Request, res: Response) => {
-    sendPublicHtml(res, agentsPath)
+  router.get('/agents', (req: Request, res: Response) => {
+    sendPublicHtml(req, res, agentsPath)
   })
 
   // Fixed public demonstration files; never serve a data directory or job ID here.
-  router.get('/samples/example/', (_req: Request, res: Response) => {
-    sendPublicHtml(res, join(samplesPath, 'index.html'))
+  router.get('/samples/example/', (req: Request, res: Response) => {
+    sendPublicHtml(req, res, join(samplesPath, 'index.html'))
   })
   for (const file of [
     'report.json',
@@ -178,8 +178,8 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
       res.sendFile(join(samplesPath, file))
     })
   }
-  router.get('/samples/release-demo/', (_req: Request, res: Response) => {
-    sendPublicHtml(res, join(releaseDemoPath, 'index.html'))
+  router.get('/samples/release-demo/', (req: Request, res: Response) => {
+    sendPublicHtml(req, res, join(releaseDemoPath, 'index.html'))
   })
   router.get('/samples/release-demo/proof.json', (_req: Request, res: Response) => {
     res.sendFile(join(releaseDemoPath, 'proof.json'))

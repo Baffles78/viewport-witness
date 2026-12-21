@@ -26,11 +26,14 @@ export function deploymentGuide(journeyId?: string) {
       'Retain checkpoints. Resume retrieves accepted jobs without a wallet or repayment. An uncertain payment requires reconciliation, never a new ID to bypass the stop.',
     ],
     privacy:
-      'The service measurement store keeps no cookies, raw referrer URLs or IPs. Issued setup IDs are hashed; allowlisted directory labels are optional and unverified. Guide/events retain up to 30 days; a matched purchase ledger retains the hash and existing pseudonymous payer label up to 90 days. Use /quickstart?tracking=off before requesting a guide to avoid issuing an ID; set VW_DISABLE_USAGE_TRACKING=1 locally to stop sending it. Direct API use does not require tracking. Aggregate request counts still apply when optional linkage is disabled. Separately, when enabled, Google Analytics 4 measures visits to these web pages and can set _ga cookies; it is off in the EEA, UK, Switzerland and nearby territories, and with Global Privacy Control or ?tracking=off. See /privacy.',
+      'The service measurement store keeps no cookies, raw referrer URLs or IPs. Issued setup IDs are hashed; allowlisted directory labels are optional and unverified. Guide/events retain up to 30 days; a matched purchase ledger retains the hash and existing pseudonymous payer label up to 90 days. Use /quickstart?tracking=off before requesting a guide to avoid issuing an ID; set VW_DISABLE_USAGE_TRACKING=1 locally to stop sending it. Direct API use does not require tracking. Aggregate request counts still apply when optional linkage is disabled. Separately, when enabled, Google Analytics 4 measures visits to these web pages and can set _ga cookies. In the EEA, UK, Switzerland and nearby territories, and with Global Privacy Control, it sets no analytics cookies and stores no identifiers, but Google still receives a basic cookieless page-view signal (page address with no query string, browser details; the IP address is used in transit and not stored). ?tracking=off serves the page without Google Analytics. See /privacy.',
   }
 }
 
-export function deploymentGuideHtml(guide: ReturnType<typeof deploymentGuide>): string {
+export function deploymentGuideHtml(
+  guide: ReturnType<typeof deploymentGuide>,
+  analytics = true,
+): string {
   // Only server constants and a validated UUID are interpolated; no target or referrer text.
   const escape = (s: string) =>
     s
@@ -127,6 +130,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
   <a href="https://registryhound.com/" rel="noopener noreferrer">RegistryHound (U.S. Registry MCP)</a>
 </footer>
 </div>
-${ga4Tag()}</body>
+${analytics ? ga4Tag() : ''}</body>
 </html>`
 }

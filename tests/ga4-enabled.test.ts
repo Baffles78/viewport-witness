@@ -65,9 +65,9 @@ describe('Google Analytics 4 tag with a measurement ID set', () => {
 
   it('loads on the quickstart HTML with a matching CSP but not in its JSON or text samples', async () => {
     const base = await guideServer()
-    const html = await fetch(base + '/quickstart?tracking=off')
+    const html = await fetch(base + '/quickstart')
     const csp = html.headers.get('content-security-policy') ?? ''
-    expect(csp).toContain(`script-src ${GA4_INLINE_SCRIPT_HASH} https://www.googletagmanager.com`)
+    expect(csp).toContain(`script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com`)
     expect(csp).toContain('connect-src https://*.google-analytics.com')
     expect(await html.text()).toContain(`<script async src="${TAG_SRC}"></script>\n</body>`)
     const json = await fetch(base + '/quickstart', { headers: { Accept: 'application/json' } })
@@ -75,5 +75,22 @@ describe('Google Analytics 4 tag with a measurement ID set', () => {
     const brief = await fetch(base + '/samples/release-brief/')
     expect(brief.headers.get('content-type')).toMatch(/text\/plain/)
     expect(await brief.text()).not.toContain('gtag')
+  })
+
+  it('serves no tag and no Google CSP sources with the ?tracking opt-out', async () => {
+    const base = await guideServer()
+    for (const query of ['?tracking=off', '?tracking=']) {
+      const html = await fetch(base + '/quickstart' + query)
+      expect(html.headers.get('content-security-policy')).not.toContain('google')
+      const text = await html.text()
+      expect(text).not.toContain('<script')
+      expect(text).toContain('<html lang="en">')
+    }
+    const { port } = await startServer(makeConfig())
+    for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}?tracking=off`)
+      expect(res.status).toBe(200)
+      expect(await res.text(), path).not.toContain('gtag')
+    }
   })
 })

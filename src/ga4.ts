@@ -2,7 +2,7 @@
 // fixed samples). Never use it on API, JSON, text, Markdown, MCP, x402 or report responses.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 import { GA4_MEASUREMENT_ID } from './public.js'
 
 const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
@@ -47,17 +47,29 @@ export function withGa4(html: string, id: string = GA4_MEASUREMENT_ID): string {
   return tag && end >= 0 ? html.slice(0, end) + tag + html.slice(end) : html
 }
 
+// The first-party ?tracking opt-out (any value, as /quickstart uses it) serves the page with
+// no Google Analytics tag at all, so nothing is sent to Google for that page view.
+export function ga4OptedOut(req: Pick<Request, 'query'>): boolean {
+  return req.query.tracking !== undefined
+}
+
 // CSP sources added to a public HTML page policy only while a valid ID is set.
 export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
   return validGa4Id(id)
-    ? `; script-src ${GA4_INLINE_SCRIPT_HASH} https://www.googletagmanager.com` +
+    ? `; script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com` +
         '; connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com' +
         '; img-src https://*.google-analytics.com https://*.googletagmanager.com'
     : ''
 }
 
-// Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set.
-export function sendPublicHtml(res: Response, file: string, id: string = GA4_MEASUREMENT_ID): void {
-  if (!validGa4Id(id)) return res.sendFile(file)
+// Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set
+// and the visitor has not used the ?tracking opt-out.
+export function sendPublicHtml(
+  req: Pick<Request, 'query'>,
+  res: Response,
+  file: string,
+  id: string = GA4_MEASUREMENT_ID,
+): void {
+  if (!validGa4Id(id) || ga4OptedOut(req)) return res.sendFile(file)
   res.type('html').send(withGa4(readFileSync(file, 'utf8'), id))
 }

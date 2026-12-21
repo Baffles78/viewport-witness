@@ -89,7 +89,7 @@ Rules:
 
 ## Content Security Policy
 
-The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'`, plus the Google Analytics 4 sources: one hashed inline bootstrap and `https://www.googletagmanager.com` in `script-src`, and Google Analytics hosts in `connect-src` and `img-src`. It blocks web fonts and every other script.
+The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'`, plus the Google Analytics 4 sources: one hashed inline bootstrap and `https://*.googletagmanager.com` in `script-src`, and Google Analytics hosts in `connect-src` and `img-src`. It blocks web fonts and every other script.
 
 - Google Analytics 4 is the one owner-approved third-party script. It loads async just before `</body>` only while `GA4_MEASUREMENT_ID` (`src/public.ts`) is set, so it adds no render-blocking resource or layout shift. Its inline bootstrap text is fixed (`src/ga4.ts`); changing it changes the CSP hash.
 

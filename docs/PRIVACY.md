@@ -16,9 +16,11 @@ or request IPs.
 
 - **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages and
   which pages are read. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
-- **Off in the EEA, UK, Switzerland and nearby territories.** Google Consent Mode v2 denies
-  analytics storage for visitors there, so these cookies are not set and no identifiers are stored.
-  Google may still receive cookieless pings without identifiers.
+- **Cookieless in the EEA, UK, Switzerland and nearby territories, and with Global Privacy
+  Control.** Google Consent Mode v2 still loads the tag for these visitors, but Google sets no
+  analytics cookies and stores no identifiers for them. Google still receives a basic cookieless
+  page-view signal: the page address with no query string and browser details. The IP address is
+  used in transit and not stored.
 - **No advertising.** Advertising features, ad personalisation and Google signals are off, ad
   storage is denied everywhere, and the data is not used for ads.
 - **No IP storage.** Google Analytics 4 does not log or store IP addresses.
@@ -27,10 +29,13 @@ or request IPs.
 - **Where it runs.** Only on the public pages listed above. It is never loaded on API, JSON,
   Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
   `/terms`. The service has no account, admin or checkout pages.
-- **How to opt out.** Your browser's Global Privacy Control signal is honoured and turns analytics
-  storage off. Adding `?tracking=off` to a page address (for example `/quickstart?tracking=off`)
-  does the same for that page view. You can also install the Google Analytics opt-out browser
-  add-on (https://tools.google.com/dlpage/gaoptout), or block or clear cookies in your browser.
+- **How to opt out.** Adding `?tracking=off` to a page address (for example
+  `/quickstart?tracking=off`) serves that page without the Google Analytics tag, so nothing is sent
+  to Google for that page view. The Google Analytics opt-out browser add-on
+  (https://tools.google.com/dlpage/gaoptout) stops the tag sending data. Your browser's
+  Global Privacy Control signal is honoured: no analytics cookies are set and no identifiers are stored,
+  but the basic cookieless page-view signal described above is still sent. You can also block or
+  clear cookies in your browser.
 
 ## Data we process
 
@@ -136,6 +141,6 @@ paid comparison/repeat-payer analysis without identifying a person. Controlled t
 known evaluations are excluded; opt-outs and missing labels make this incomplete. This linkage
 adds no cookie, third-party analytics asset or public customer-level dashboard. The separate
 Google Analytics 4 tag on the quickstart page is described in "Website analytics (Google
-Analytics 4)"; `?tracking=off` also turns its analytics storage off for that page view.
+Analytics 4)"; `?tracking=off` also serves the page without that tag.
 
 Disabling optional linkage does not disable aggregate request counters.

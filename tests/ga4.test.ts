@@ -115,7 +115,7 @@ describe('Google Analytics 4 tag', () => {
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8')
     const pageCsp = conf.match(/~\^\/\(\?:quickstart\|agents[^\n]*"([^"]+)";/)?.[1] ?? ''
     expect(pageCsp).toContain(
-      `script-src ${GA4_INLINE_SCRIPT_HASH} https://www.googletagmanager.com;`,
+      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com;`,
     )
     expect(pageCsp).toContain(
       'connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;',
