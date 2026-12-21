@@ -795,7 +795,7 @@ interface RawJobRow {
   settlement_tx?: string | null
   settlement_note?: string | null
   payment_proof?: string | null
-  settle_deadline?: number | null
+  settle_deadline?: number | null; report_digest?: string | null
 }
 
 function rowToRecord(row: RawJobRow): JobRecord {
@@ -827,7 +827,7 @@ function rowToRecord(row: RawJobRow): JobRecord {
     settlementTx: row.settlement_tx ?? null,
     settlementNote: row.settlement_note ?? null,
     paymentProof: row.payment_proof ?? null,
-    settleDeadline: row.settle_deadline ?? null,
+    settleDeadline: row.settle_deadline ?? null, reportDigest: row.report_digest ?? null,
   }
 }
 

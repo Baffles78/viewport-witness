@@ -5,7 +5,7 @@ import type { JobRecord } from '../types.js'
 import { readIdempotencyKey } from '../api/http-helpers.js'
 import { canReplayJob, sameJobIntent, type JobIntent } from '../idempotency-replay.js'
 import { reconcileJobStatus } from '../job-reconciliation.js'
-import { unresolvedReplayBody } from './delivery.js'
+import { paymentFields, unresolvedReplayBody } from './delivery.js'
 import { replayBody } from './http-admission.js'
 import { decodePaymentHeader, describePayment, replayAllowed } from './identity.js'
 import { paymentFingerprintAliases } from './index.js'
@@ -19,6 +19,7 @@ export function keyReplayBody(existing: JobRecord, mode: string): Record<string,
     pollUrl: `/v1/checks/${existing.id}`,
     paymentMode: mode,
     idempotent: true,
+    ...paymentFields(existing),
   }
 }
 

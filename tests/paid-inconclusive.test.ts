@@ -16,6 +16,8 @@ import { createJobSettlement, finishCheck, type Settler } from '../src/payment/s
 import { INCONCLUSIVE_FREE_DETAIL, paymentFields, paymentHoldBody, reportDeliverable } from '../src/payment/delivery.js'
 import { readReportFile, readStoredReport } from '../src/report-reader.js'
 import { reportResponse } from '../src/api/browser-report-response.js'
+import { buildComparison } from '../src/worker/comparison.js'
+import { keyReplayBody } from '../src/payment/existing-job.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
 import { makeReport, makeViewport } from './helpers/qa-report-fixtures.js'
 
@@ -77,7 +79,8 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(settle).not.toHaveBeenCalled()
     const job = store.getJob(id)!
     expect(job).toMatchObject({ status: 'complete', settlementState: 'waived' })
-    expect(job.settlementNote).toMatch(/^check_inconclusive:[0-9a-f]{64}$/)
+    expect(job.settlementNote).toBe('check_inconclusive')
+    expect(job.reportDigest).toMatch(/^[0-9a-f]{64}$/)
     expect(job.settlementTx ?? null).toBeNull()
     expect(reportDeliverable(job)).toBe(true)
     expect(paymentHoldBody(job, 'production')).toBeNull()
@@ -142,11 +145,12 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     const claimed = admit()
     await finish(claimed, null, inconclusive(claimed))
     expect(store.settlement.beginSettlement(claimed)).toBe(true)
-    expect(store.settlement.waiveInconclusive(claimed)).toBe(false)
+    expect(store.settlement.waiveInconclusive(claimed, store.getJob(claimed)!.reportDigest!)).toBe(false)
     expect(store.getJob(claimed)?.settlementState).toBe('settling')
     const waived = admit()
     await finish(waived, null, inconclusive(waived))
-    expect(store.settlement.waiveInconclusive(waived)).toBe(true)
+    expect(store.settlement.waiveInconclusive(waived, 'f'.repeat(64))).toBe(false) // not the digest stored with the held report
+    expect(store.settlement.waiveInconclusive(waived, store.getJob(waived)!.reportDigest!)).toBe(true)
     expect(store.settlement.beginSettlement(waived)).toBe(false)
     expect(store.settlement.release(waived, 'late')).toBe(false)
     expect(store.getJob(waived)?.settlementState).toBe('waived')
@@ -180,18 +184,67 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(settle).not.toHaveBeenCalled()
   })
 
-  it('after a restart the held payment is gone: released and withheld, never charged', async () => {
-    const id = admit()
-    await finish(id, null, inconclusive(id))
-    expect(store.settlement.getAuthorization(id)).not.toBeNull()
+  it('after a restart a held INCONCLUSIVE report is still delivered free (no signed payment needed); a held PASS one is released', async () => {
+    const inconc = admit()
+    await finish(inconc, null, inconclusive(inconc))
+    const pass = admit()
+    await finish(pass, null, makeReport({ id: pass, status: 'PASS' }))
     const settle = settleOk()
-    const restarted = new JobStore(path.join(dir, 'vw.db'))
+    const restarted = new JobStore(path.join(dir, 'vw.db')) // the signed payments are gone
     restarted.init()
-    expect(restarted.settlement.releaseUnheldAtStartup('payment_authorization_lost_on_restart')).toBe(1)
-    expect(await createJobSettlement(restarted, { settle }).sweep()).toBe(0)
-    expect(restarted.getJob(id)).toMatchObject({ status: 'failed', settlementState: 'released' })
+    expect(restarted.settlement.releaseUnheldAtStartup('payment_authorization_lost_on_restart')).toBe(0) // both held reports go to the sweep
+    expect(await createJobSettlement(restarted, { settle }, { screenshotsDir: dir }).sweep()).toBe(2)
+    expect(restarted.getJob(inconc)).toMatchObject({ status: 'complete', settlementState: 'waived' })
+    expect(restarted.getJob(inconc)?.idempotencyKey).not.toBeNull()
+    expect(await readStoredReport(restarted.getJob(inconc)!, dir)).toMatchObject({ status: 'INCONCLUSIVE' })
+    expect(restarted.getJob(pass)).toMatchObject({ status: 'failed', settlementState: 'released', settlementNote: 'payment_authorization_unavailable' })
     expect(settle).not.toHaveBeenCalled()
     restarted.close()
+  })
+
+  it('past the deadline a transient read failure keeps a held report pending, then it is delivered; a persistent one is released after a few tries', async () => {
+    const settle = settleOk()
+    const late = () => Date.now() + 60_000
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, now: late })
+    const flaky = admit(1_000)
+    await finish(flaky, null, inconclusive(flaky))
+    vi.mocked(readReportFile).mockRejectedValueOnce(new Error('EIO'))
+    expect(await settlement.settleFinishedJob(flaky)).toBe('pending')
+    expect(store.getJob(flaky)).toMatchObject({ status: 'payment_pending', settlementState: 'authorized' })
+    expect(store.getJob(flaky)?.idempotencyKey).not.toBeNull()
+    expect(await settlement.settleFinishedJob(flaky)).toBe('waived')
+    const broken = admit(1_000)
+    await finish(broken, null, inconclusive(broken))
+    vi.mocked(readReportFile).mockRejectedValue(new Error('EIO'))
+    expect(await settlement.settleFinishedJob(broken)).toBe('pending')
+    expect(await settlement.settleFinishedJob(broken)).toBe('pending')
+    expect(await settlement.settleFinishedJob(broken)).toBe('released')
+    vi.mocked(readReportFile).mockReset()
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('a charged report is bound to the bytes it was charged for', async () => {
+    const id = admit()
+    await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), makeReport({ id, status: 'PASS' }))
+    const job = store.getJob(id)!
+    expect(job.settlementState).toBe('settled')
+    expect((await readStoredReport(job, dir)).status).toBe('PASS')
+    writeFileSync(job.reportPath!, JSON.stringify(inconclusive(id))) // replaced after the charge
+    await expect(readStoredReport(job, dir)).rejects.toThrow('report_unavailable')
+  })
+
+  it('refuses a comparison baseline that is not the report its payment decision was made on', async () => {
+    const id = admit()
+    await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), inconclusive(id))
+    const job = store.getJob(id)!
+    writeFileSync(job.reportPath!, JSON.stringify(makeReport({ id })))
+    await expect(buildComparison(store, dir, 'cccccccc-0000-4000-8000-00000000ffff', id, {})).rejects.toThrow('baseline_unavailable')
+  })
+
+  it('answers an idempotency-key replay of a waived job with the not-charged outcome', async () => {
+    const id = admit()
+    await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), inconclusive(id))
+    expect(keyReplayBody(store.getJob(id)!, 'production')).toMatchObject({ id, idempotent: true, paymentOutcome: 'not_charged' })
   })
 
   it('never charges a report without an explicit PASS or FAIL status: released and withheld', async () => {
@@ -254,8 +307,8 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     // The file is replaced afterwards with a PASS report: not delivered, with or without the HTTP layer.
     writeFileSync(job.reportPath!, JSON.stringify(makeReport({ id })))
     await expect(readStoredReport(job, dir)).rejects.toThrow('report_unavailable')
-    // A waived row whose digest is missing or malformed fails closed too.
-    await expect(readStoredReport({ ...job, settlementNote: 'check_inconclusive' }, dir)).rejects.toThrow('report_unavailable')
+    // A waived row without its stored digest fails closed too.
+    await expect(readStoredReport({ ...job, reportDigest: null }, dir)).rejects.toThrow('report_unavailable')
   })
 
   it('a failed check is still released and withheld, not waived', async () => {

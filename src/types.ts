@@ -322,4 +322,6 @@ export interface JobRecord {
   paymentProof?: string | null | undefined
   /** Epoch ms after which the stored payment authorization can no longer settle. */
   settleDeadline?: number | null | undefined
+  /** SHA-256 of the exact report text a paid check wrote; delivery serves only those bytes. */
+  reportDigest?: string | null | undefined
 }

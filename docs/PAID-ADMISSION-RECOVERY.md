@@ -36,15 +36,17 @@ These rules hold for every paid job, over HTTP and MCP:
    retry recovers the same job and report. `released` and `waived` are
    mutually exclusive with `settling`: all three leave `authorized` through
    one compare-and-set, so one payment is never both waived and charged. The
-   decision reads only the digest-verified bytes the check wrote, and the
-   digest is kept on the row: delivery, the release brief and the archive
-   serve only those exact bytes. A charge needs the same verified read to show
+   decision reads only the digest-verified bytes the check wrote, and that
+   digest is stored on the row (`report_digest`) when the report is held:
+   delivery, the release brief, the archive and a comparison baseline serve
+   only those exact bytes, for charged (`settled`) reports as well. A charge needs the same verified read to show
    an explicit PASS or FAIL; a report that is unreadable, or has no PASS, FAIL
    or INCONCLUSIVE status, is never charged and is released (withheld). Page
    text extraction is always PASS, so it is always charged. Expiry never
    discards a finished report: the expiry release applies only to the status
-   the sweep observed, and a held INCONCLUSIVE report is waived even after the
-   authorization deadline.
+   the sweep observed, a held report that cannot be read this time stays
+   pending for up to two more sweeps before it is released, and a held
+   INCONCLUSIVE report is waived even after the authorization deadline.
 7. **Uncertain is held, never guessed.** If a settle throws, times out or does
    not report success, the row becomes `unknown`: the report stays withheld,
    the buyer is told not to pay again, and only an operator with authoritative
@@ -146,7 +148,8 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 
 - **Solana checks may outrun the payment.** A Solana payment expires with its
   blockhash (about a minute). A check that takes longer than the settle window
-  is released unpaid and its report is not delivered. Solana is off by default
+  is released unpaid and its report is not delivered (an INCONCLUSIVE report
+  that was already held is still delivered free, rule 6). Solana is off by default
   (`ENABLE_SOLANA_PAYMENTS`); measure check durations before enabling it.
 - **Failed and inconclusive checks are free.** A buyer is never charged for a
   failed or INCONCLUSIVE check, so repeated failing or slow targets cost the
@@ -196,7 +199,8 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   leaves. A settle stopped there was provably never sent and is released
   unpaid; any later failure stays `unknown`.
 - When the check finishes, the SHA-256 of the exact text it serialized (the
-  bytes written to disk) is kept in memory with the signed payment. Right
+  bytes written to disk) is kept in memory with the signed payment and stored
+  on the job row (`report_digest`; a digest is not sensitive). Right
   before every settle claim the report is read once, and that one buffer must
   match the digest, parse, and build the buyer's response; any change (even
   one that still parses, or one made before the hold) releases it unpaid.
@@ -270,10 +274,12 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 - INCONCLUSIVE waiver: the check is made before the authorization deadline
   check (a slow target is the usual cause of an inconclusive result, and
   nothing is collected), and does not need a settler (a paid mode without
-  facilitator credentials still delivers it free). It needs the signed payment
-  held in this process, because the digest that proves the report is the one
-  the check wrote lives there: after a restart an authorized job is still
-  released unpaid (not charged, report withheld, retry with a new payment).
+  facilitator credentials still delivers it free). It needs no signed payment:
+  the stored digest proves the report is the one the check wrote, so a held
+  INCONCLUSIVE report survives a restart and is waived by the first sweep
+  (start-up leaves held reports that have a digest for the sweep; a held PASS
+  or FAIL report is then released unpaid, since its signed payment is gone:
+  not charged, report withheld, retry with a new payment).
   A waived job keeps its idempotency key and its record until it expires, like
   a settled one, so a lost response is recovered by the same job id or key
   rather than by paying again; its payment id stays used, so the same signed
@@ -286,7 +292,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 ## Release note: schema change
 
 This change adds the `settlement_receipts` and `payment_identities` tables and
-settlement columns. The release controller's automatic rollback compares the
+settlement columns (including `report_digest`). The release controller's automatic rollback compares the
 database schema hash with the approved one, so this release needs an approved
 schema-hash update and a rehearsed rollback (the old version ignores the new
 tables and columns) before deploying. Also check the start-up log for

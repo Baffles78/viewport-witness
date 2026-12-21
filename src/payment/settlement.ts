@@ -134,12 +134,16 @@ export function createJobSettlement(
     if (!digest || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
     return store.settlement.waiveInconclusive(job.id, digest) ? 'waived' : 'busy'
   }
-  const waiveIfInconclusive = async (job: JobRecord): Promise<SettlementOutcome | null> => {
-    if (job.status !== 'payment_pending' || !job.reportPath) return null
-    const held = store.settlement.getAuthorization(job.id)
-    const report = held ? await readVerifiedReport(job, held.reportDigest) : null
-    return report ? waive(job, report, held?.reportDigest) : null
+  // No signed payment is needed: the waiver uses the digest stored with the
+  // held report, so it also works after a restart. 'unreadable' = the report
+  // could not be verified on this read (maybe transient).
+  const waiveIfInconclusive = async (job: JobRecord): Promise<SettlementOutcome | 'unreadable' | null> => {
+    if (job.status !== 'payment_pending' || !job.reportPath || !job.reportDigest) return null
+    const report = await readVerifiedReport(job, job.reportDigest)
+    return report ? waive(job, report, job.reportDigest) : 'unreadable'
   }
+  // A held report that stays unverifiable past its deadline is released after a few sweeps.
+  const unreadableReads = new Map<string, number>()
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
     const job = store.getJob(jobId)
     if (!job || job.settlementState !== 'authorized') return 'none'
@@ -149,8 +153,14 @@ export function createJobSettlement(
     // Free either way, so it comes before the deadline check: a slow check is
     // the usual cause of an inconclusive result, and nothing is collected.
     const waived = await waiveIfInconclusive(job)
-    if (waived) return waived
+    if (waived && waived !== 'unreadable') return waived
     if (authorizationExpired(job, now())) {
+      // A held report that could not be read this time may still be an INCONCLUSIVE one to deliver free:
+      // keep it pending for a bounded number of retries instead of discarding it on a transient error.
+      if (waived === 'unreadable' && (unreadableReads.get(jobId) ?? 0) < 2) {
+        unreadableReads.set(jobId, (unreadableReads.get(jobId) ?? 0) + 1)
+        return 'pending'
+      }
       // Settling now would fail; never dispatch it. The buyer is not charged.
       // Only the status observed: a report the worker held meanwhile may be free to deliver (INCONCLUSIVE).
       return store.settlement.release(jobId, AUTHORIZATION_EXPIRED, job.status) ? 'released' : 'pending'

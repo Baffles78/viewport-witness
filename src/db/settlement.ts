@@ -66,6 +66,7 @@ export const SETTLEMENT_COLUMNS = [
   ['settlement_updated_at', 'INTEGER'],
   ['payment_proof', 'TEXT'],
   ['settle_deadline', 'INTEGER'],
+  ['report_digest', 'TEXT'],
 ] as const
 
 const UNRESOLVED = "('settling','unknown')"
@@ -212,13 +213,18 @@ export class SettlementStore {
 
   /**
    * Startup: the signed payment is never stored, so authorized jobs from an
-   * earlier process can no longer be collected. Release them unpaid.
+   * earlier process can no longer be collected. Release them unpaid. A held
+   * report with its digest is left for the sweep to classify first: an
+   * INCONCLUSIVE one is free and needs no signed payment, so it is delivered.
    */
   releaseUnheldAtStartup(reason: string): number {
     // No worker runs yet, so an authorized row still marked running was interrupted.
     this.conn.prepare("UPDATE jobs SET status = 'retryable' WHERE settlement_state = 'authorized' AND status = 'running'").run()
     const rows = this.conn
-      .prepare("SELECT id FROM jobs WHERE settlement_state = 'authorized'")
+      .prepare(
+        `SELECT id FROM jobs WHERE settlement_state = 'authorized'
+           AND NOT (status = 'payment_pending' AND report_path IS NOT NULL AND report_digest IS NOT NULL)`,
+      )
       .all() as Array<{ id: string }>
     let released = 0
     for (const { id } of rows) {
@@ -231,10 +237,10 @@ export class SettlementStore {
   holdCompletedCheck(id: string, reportPath: string, reportDigest?: string): boolean {
     const result = this.conn
       .prepare(
-        `UPDATE jobs SET status = 'payment_pending', completed_at = ?, report_path = ?
+        `UPDATE jobs SET status = 'payment_pending', completed_at = ?, report_path = ?, report_digest = ?
          WHERE id = ? AND status = 'running' AND settlement_state = 'authorized'`,
       )
-      .run(Date.now(), reportPath, id)
+      .run(Date.now(), reportPath, reportDigest ?? null, id)
     const held = this.deps.authorizations.get(id)
     if (held && reportDigest && Number(result.changes) === 1) held.reportDigest = reportDigest
     return Number(result.changes) === 1
