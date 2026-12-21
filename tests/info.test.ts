@@ -231,6 +231,23 @@ describe('agent discovery pages', () => {
     expect(text).toContain('https://registryhound.com/')
   })
 
+  it('includes focusable scrollable code blocks, MCP install snippets, and all tool prices on /agents', async () => {
+    const { port } = await startServer(makeConfig())
+    const res = await fetch(`http://127.0.0.1:${port}/agents`)
+    const text = await res.text()
+    expect(res.status).toBe(200)
+    expect(text).toContain('<a class="btn-primary" href="/samples/release-demo/">')
+    expect(text).toContain('claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp')
+    expect(text).toContain('codex mcp add viewport-witness --url https://qa.honeygate.app/mcp')
+    expect(text).toContain('"mcpServers"')
+    expect(text).toContain('$0.005 USDC')
+    expect(text).toContain('$0.05 USDC')
+    expect(text).toContain('pre.command')
+    expect(text).toContain('overflow-x: auto')
+    expect(text).toContain('tabindex="0"')
+    expect(text).toContain('Scroll horizontally')
+  })
+
   it('serves robots.txt with the public sitemap URL', async () => {
     const { port } = await startServer(makeConfig())
     const res = await fetch(`http://127.0.0.1:${port}/robots.txt`)

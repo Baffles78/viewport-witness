@@ -262,6 +262,16 @@ describe('issued guide to settled baseline to paid comparison', () => {
     expect(text).not.toContain('%3Cscript')
     expect(text).not.toContain('<iframe')
     expect(text).toContain('full setup and payment guide on GitHub')
+    expect(text).toContain('<a class="cta-link" href="/samples/release-demo/">')
+    expect(text).toContain('href="/samples/release-brief/"')
+    expect(text).toContain('tabindex="0"')
+    expect(text).toContain('Scroll horizontally')
+    expect(text).toContain('$0.005 USDC')
+    expect(text).toContain('$0.05 USDC')
+    expect(text).toContain('claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp')
+    expect(text).toContain('codex mcp add viewport-witness --url https://qa.honeygate.app/mcp')
+    expect(text).toContain('"mcpServers"')
+    expect(text).not.toMatch(/charge-on-success/i)
     expect(acquisitionSource('https://glama.ai.evil.invalid/path', '<script>')).toEqual({
       source: 'unknown',
       evidence: 'unknown',

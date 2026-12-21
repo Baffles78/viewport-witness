@@ -52,13 +52,13 @@ export function deploymentGuideHtml(
 <meta name="description" content="Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Free dry-run preview for Claude Code, Codex, and Cursor.">
 <link rel="canonical" href="https://qa.honeygate.app/quickstart">
 <style>
-:root{color-scheme:light dark;--bg:#f8fafc;--surface:#ffffff;--surface-alt:#f1f5f9;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#0f766e;--accent-soft:#ccfbf1;--accent-ink:#115e59;--code-bg:#f1f5f9;--focus:#0d9488}
-@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--surface:#111827;--surface-alt:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#2dd4bf;--accent-soft:#134e4a;--accent-ink:#99f6e4;--code-bg:#0f172a;--focus:#2dd4bf}}
+:root{color-scheme:light dark;--bg:#f8fafc;--surface:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--edge:#6b757b;--accent:#0f766e;--accent-soft:#ccfbf1;--accent-ink:#115e59;--code:#0e1113;--code-ink:#e7eae8;--code-bg:#f1f5f9;--focus:#0d9488}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--surface:#111827;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--edge:#7c868c;--accent:#2dd4bf;--accent-soft:#134e4a;--accent-ink:#99f6e4;--code:#0e1113;--code-ink:#e7eae8;--code-bg:#0f172a;--focus:#2dd4bf}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 1rem/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-rendering:optimizeLegibility}
 ::selection{background:var(--accent-soft);color:var(--accent-ink)}
 .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
-.skip-link:focus{position:fixed;left:1rem;top:1rem;width:auto;height:auto;padding:.55rem .9rem;background:var(--surface);color:var(--ink);border:2px solid var(--focus);border-radius:8px;z-index:100;font-weight:600;text-decoration:none}
+.skip-link:focus{position:fixed;left:1rem;top:1rem;width:auto;height:auto;padding:.55rem .9rem;background:var(--surface);color:var(--ink);border:2px solid var(--focus);border-radius:6px;z-index:100;font-weight:600;text-decoration:none}
 a{color:var(--accent);text-underline-offset:3px}
 a:hover{opacity:.85}
 a:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
@@ -71,29 +71,44 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offs
 h1,h2,h3{line-height:1.22;letter-spacing:-.02em;text-wrap:balance;scroll-margin-top:1.5rem}
 h1{font-size:clamp(1.7rem,3.4vw,2.35rem);margin:0 0 .85rem}
 h2{font-size:1.3rem;margin:2.25rem 0 .75rem}
-p{margin:0 0 1rem;max-width:68ch}
+h3{font-size:1.05rem;margin:1.25rem 0 .5rem}
+p,li{text-wrap:pretty}
+p{margin:0 0 1rem;max-width:62ch}
 .lead{font-size:1.08rem;color:var(--muted)}
 .meta-row{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0 1.5rem;font-variant-numeric:tabular-nums}
-.pill{display:inline-flex;align-items:center;padding:.35rem .75rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:.88rem;font-weight:500}
-.cta-link{display:inline-block;padding:.6rem 1rem;border-radius:10px;background:var(--accent);color:#ffffff;font-weight:600;text-decoration:none}
+.pill{display:inline-flex;align-items:center;padding:.35rem .75rem;border-radius:999px;border:1px solid var(--edge);background:var(--surface);font-size:.88rem;font-weight:500;white-space:nowrap}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin:1.25rem 0 1.5rem}
+.cta-link,.btn-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6rem 1rem;border-radius:6px;text-decoration:none;touch-action:manipulation}
+.cta-link{background:var(--accent);color:#ffffff;font-weight:600}
 @media (prefers-color-scheme:dark){.cta-link{color:#042f2e}}
 .cta-link:hover{opacity:.92}
-.steps{padding-left:1.35rem;margin:1rem 0 1.5rem;max-width:68ch}
+.btn-secondary{border:1px solid var(--edge);background:var(--surface);color:var(--ink);font-weight:500}
+.steps{padding-left:1.35rem;margin:1rem 0 1.5rem;max-width:62ch}
 .steps li{margin-bottom:.85rem;padding-left:.25rem}
 .steps li::marker{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
-pre.command{margin:1rem 0;padding:1rem 1.1rem;background:var(--code-bg);border:1px solid var(--border);border-radius:12px;overflow-x:auto;font:500 .88rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
-.callout{margin:1.75rem 0;padding:1rem 1.15rem;background:var(--surface);border:1px solid var(--border);border-radius:12px;max-width:68ch}
+.code-block{margin:1rem 0 1.25rem;max-width:100%;border:1px solid var(--edge);border-radius:6px;background:var(--code);color:var(--code-ink);overflow:hidden}
+.code-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem 1rem;padding:.5rem .9rem;border-bottom:1px solid #2b3136;font-size:.82rem;color:#b9c2c7}
+.code-title{font-weight:600;color:var(--code-ink)}
+.code-cue{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre.command{margin:0;padding:.9rem 1rem;max-width:100%;overflow-x:auto;background:var(--code);color:var(--code-ink);font:400 .875rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#9aa5ab #0e1113}
+pre.command::-webkit-scrollbar{height:8px}
+pre.command::-webkit-scrollbar-track{background:#0e1113}
+pre.command::-webkit-scrollbar-thumb{background:#7c868c;border-radius:4px}
+pre.command:focus-visible{outline:2px solid var(--code-ink);outline-offset:-3px}
+pre.command code{background:transparent;padding:0;border-radius:0;font-size:inherit;color:inherit;overflow-wrap:normal}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--code-bg);padding:.15rem .35rem;border-radius:4px;overflow-wrap:anywhere}
+.callout{margin:1.75rem 0;padding:1rem 1.15rem;background:var(--surface);border:1px solid var(--edge);border-radius:6px;max-width:62ch}
 .callout h2{margin-top:0;font-size:1.05rem}
 .callout p:last-child{margin-bottom:0}
 .site-footer{margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;font-size:.9rem;color:var(--muted)}
+@media (pointer:coarse){.nav a,.site-footer a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;padding:.35rem .25rem}}
 </style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to main content</a>
 <div class="wrap">
 <header class="site-header">
-  <a class="brand" href="/agents">ViewportWitness</a>
+  <a class="brand" href="/agents" translate="no">ViewportWitness</a>
   <nav class="nav" aria-label="Primary">
     <a href="/agents">Overview</a>
     <a href="${guide.sample}">Release Brief Sample</a>
@@ -107,15 +122,60 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
   <div class="meta-row">
     <span class="pill">Standard check: $${escape(guide.priceUsdc)} USDC</span>
     <span class="pill">Comparison: $${escape(guide.comparisonPriceUsdc)} USDC (separate purchase)</span>
+    <span class="pill">HTML extraction: $0.005 USDC</span>
+    <span class="pill">Release security: $0.05 USDC</span>
     <span class="pill">Dry-run preview: free</span>
   </div>
-  <p><a class="cta-link" href="${guide.sample}">Inspect the free before/after sample</a></p>
+  <div class="actions">
+    <a class="cta-link" href="/samples/release-demo/">Inspect the free before/after sample</a>
+    <a class="btn-secondary" href="${guide.sample}">Plain-text brief</a>
+  </div>
 
   <h2>Start with an unpaid preview</h2>
   <p>Preview the exact recipient, network, and price before any wallet is involved. <a href="${guide.clientRelease}">Download client ${escape(guide.minimumClientVersion)} and checksums</a>.</p>
   <ol class="steps">${guide.steps.map((s) => `<li>${escape(s)}</li>`).join('')}</ol>
-  <pre class="command"><code>${escape(guide.previewCommand)}</code></pre>
+  <div class="code-block">
+    <div class="code-head">
+      <span class="code-title" id="cmd-preview-title">Unpaid preview command</span>
+      <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
+    </div>
+    <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-preview-title"><code translate="no">${escape(guide.previewCommand)}</code></pre>
+  </div>
   <p>This preview command does not sign or pay. Read the <a href="${guide.fullGuide}">full setup and payment guide on GitHub</a> when you are ready to run a paid check or recover an accepted job.</p>
+
+  <h2 id="mcp-quickstart-heading">Or connect MCP in Claude Code, Codex, or Cursor</h2>
+  <p>Point your client at <code translate="no">https://qa.honeygate.app/mcp</code> to discover all six tools without payment; paid calls still require an x402-capable client or the CLI above.</p>
+  <h3 translate="no">Claude Code</h3>
+  <div class="code-block">
+    <div class="code-head">
+      <span class="code-title" id="cmd-qs-claude-title">Claude Code CLI</span>
+      <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
+    </div>
+    <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-qs-claude-title"><code translate="no">claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp</code></pre>
+  </div>
+  <h3 translate="no">Codex</h3>
+  <div class="code-block">
+    <div class="code-head">
+      <span class="code-title" id="cmd-qs-codex-title">Codex CLI</span>
+      <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
+    </div>
+    <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-qs-codex-title"><code translate="no">codex mcp add viewport-witness --url https://qa.honeygate.app/mcp</code></pre>
+  </div>
+  <h3 translate="no">Cursor</h3>
+  <p>Add to <code translate="no">~/.cursor/mcp.json</code> or <code translate="no">.cursor/mcp.json</code>:</p>
+  <div class="code-block">
+    <div class="code-head">
+      <span class="code-title" id="cmd-qs-cursor-title">Cursor MCP JSON</span>
+      <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
+    </div>
+    <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-qs-cursor-title"><code translate="no">{
+  "mcpServers": {
+    "viewport-witness": {
+      "url": "https://qa.honeygate.app/mcp"
+    }
+  }
+}</code></pre>
+  </div>
 
   <section class="callout" aria-labelledby="measurement-heading">
     <h2 id="measurement-heading">Optional measurement and privacy</h2>
