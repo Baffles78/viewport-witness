@@ -96,4 +96,23 @@ describe('paid replay recovery', () => {
     expect(retry).toMatchObject({ status: 400, body: { code: 'dns_no_records' } })
     expect(dns.calls).toBe(calls + 1)
   })
+
+  it('does not replay a paid job without its payment when the database is opened in test mode', async () => {
+    const { settlement, id } = await admitted('/v1/checks', { url: 'https://example.com' }, 'k3')
+    await h.runCheck(store, settlement, shots, id)
+    const { runner } = h.makeRunner()
+    const { base } = await h.serve(store, { ...h.makeCfg(shots), PAYMENT_MODE: 'test' }, runner, servers)
+    for (const header of [undefined, 'not-base64-json']) {
+      const res = await fetch(`${base}/v1/checks`, { method: 'POST', body: JSON.stringify({ url: 'https://example.com' }),
+        headers: { 'content-type': 'application/json', 'idempotency-key': 'k3', ...(header ? { 'payment-signature': header } : {}) } })
+      const body = await res.json() as Record<string, unknown>
+      expect(res.status, String(header)).toBe(409)
+      expect(body).not.toHaveProperty('id')
+    }
+  })
+
+  it('refuses an over-long key before any replay, even with the exact payment', async () => {
+    const { base, header } = await admitted('/v1/checks', { url: 'https://example.com' })
+    expect(await h.paid(base, header, { key: 'k'.repeat(129) })).toMatchObject({ status: 400, body: { code: 'key_too_long' } })
+  })
 })

@@ -208,6 +208,10 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   recover the paid job after DNS fails or the baseline expires. The answer
   comes from a single lookup: a request that matches no job at that moment
   goes through full validation, so no new job ever skips a check.
+- Test mode replays a job without payment only if that job was never paid. A
+  paid record (for example a production database opened in test mode) still
+  needs the exact payment that created it. An idempotency key over 128
+  characters is refused (`key_too_long`) before any replay lookup.
 - The bundled release-check client keeps polling while a failed check's
   payment is `releasing` and reports the final not-charged outcome.
 - The sweep also releases an authorized job still marked `running` once its

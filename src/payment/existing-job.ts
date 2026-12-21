@@ -32,7 +32,9 @@ export function keyReplayBody(existing: JobRecord, mode: string): Record<string,
  */
 export function answerExistingRequest(store: JobStore, req: Request, res: Response, cfg: Config, intent: JobIntent): boolean {
   const key = readIdempotencyKey(req)
-  const byKey = key && key.length <= 128 ? store.getJobByIdempotencyKey(key) : null
+  // An over-long key is refused by the preflight (key_too_long) before any replay.
+  if (key && key.length > 128) return false
+  const byKey = key ? store.getJobByIdempotencyKey(key) : null
   if (byKey) {
     if (canReplayJob(byKey, req, cfg, intent)) res.status(202).json(keyReplayBody(byKey, cfg.PAYMENT_MODE))
     else res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })

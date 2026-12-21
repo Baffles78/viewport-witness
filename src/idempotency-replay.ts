@@ -38,7 +38,10 @@ export function canReplayJob(
   intent: JobIntent,
 ): boolean {
   if (!sameJobIntent(existing, intent)) return false
-  if (cfg.PAYMENT_MODE === 'test') return true
+  // Test mode replays without payment only a job that was never paid: a paid
+  // record (for example a production database opened in test mode) still needs
+  // the exact payment that created it.
+  if (cfg.PAYMENT_MODE === 'test' && !existing.paymentId && !existing.settlementState) return true
   const fingerprint = paymentFingerprint(req)
   if (!fingerprint || !existing.paymentId) return false
   if (![fingerprint, ...paymentFingerprintAliases(req)].includes(existing.paymentId)) return false
