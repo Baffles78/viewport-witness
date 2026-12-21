@@ -152,19 +152,31 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   only, for good: a `settlement_receipts` table (EVM hashes lower-cased,
   Solana signatures kept as is) is written in the same transaction as the
   settlement and outlives job retention. Existing settled rows are backfilled
-  at start-up. Anything else is held
+  at start-up. Legacy settled rows that share one transaction are all moved to
+  `unknown` (`settle_transaction_conflict:<tx>`, the transaction kept in the
+  note) and withheld for the operator, who can assign it to one job.
+- Every admitted payment identity is kept in `payment_identities` after its
+  job is deleted. A payment already used for an earlier request, even one that
+  was released uncharged, gets 409 `payment_already_used`; the buyer retries
+  with a newly signed payment. Anything else is held
   as `unknown` (`settle_network_mismatch`, `settle_transaction_malformed`,
   `settle_payer_mismatch`, `settle_amount_mismatch`, `settle_transaction_reused`)
   and the report stays withheld. The reconcile CLI applies the same checks.
 - The settle deadline is part of the atomic `authorized -> settling` claim, and
-  the clock is read again after the claim; a claim that lapsed before anything
-  was sent is released unpaid.
-- Before a paid report is held for settlement it is read back with the same
-  size and structure checks used to serve it. A report that cannot be read is
-  a failed check (`report_unreadable`), released unpaid.
+  the clock is read again after the claim and once more by the facilitator
+  client after it prepares its auth headers, the last step before the request
+  leaves. A settle stopped there was provably never sent and is released
+  unpaid; any later failure stays `unknown`.
+- Right before every settle claim (worker and sweep) the report is read back
+  with the same size and structure checks used to serve it. A report that
+  cannot be read is released unpaid (`report_unreadable`).
 - `settlement_note` stores only locally defined reasons (`settle_timeout`,
-  `settle_exception`, `settle_not_success:<code>`). Facilitator messages are
-  never stored, because some echo the signed payment.
+  `settle_exception`, `settle_not_success:<code>` where `<code>` is a known x402
+  reason or `unspecified`). Facilitator text is never stored, because some
+  echoes the signed payment.
+- Known gap: if the database is locked while a successful settle is being
+  recorded, the row can stay `settling` until the next restart turns it into
+  `unknown`. It is never re-sent and its report stays withheld.
 - Storage cleanup (expiry and the storage ceiling) never deletes a job whose
   payment is `authorized`, `settling` or `unknown`, nor its screenshots, and
   `deleteJob` refuses such rows inside its transaction. The storage ceiling

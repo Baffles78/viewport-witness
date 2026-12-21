@@ -18,24 +18,40 @@ import { isSignature } from '@solana/kit'
 import { describePayment } from './identity.js'
 import { AUTHORIZATION_EXPIRED } from './delivery.js'
 import { readReportFile } from '../report-reader.js'
+import path from 'node:path'
 
 export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
 import type { JobRecord } from '../types.js'
 
 export interface Settler {
+  /** `guard.beforeSend` runs right before the request leaves; if it throws, nothing was sent. */
   settle(
     payload: PaymentPayload,
     requirements: PaymentRequirements,
+    guard?: { beforeSend(): void },
   ): Promise<{ success: boolean; transaction?: string; network?: string; errorReason?: string; payer?: string; amount?: string }>
 }
 
 export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'unknown' | 'busy'
 
 
-/** Only locally defined text is stored: facilitator messages can echo signed payment data. */
+/** Thrown by the send guard: the settle request was provably never sent. */
+export class SettleNotSentError extends Error {
+  constructor() {
+    super('settle_deadline_passed_unsent')
+  }
+}
+
+/** Facilitator reasons stored as-is; anything else (it can echo signed data) is stored generically. */
+const KNOWN_SETTLE_REASONS = new Set([
+  'insufficient_funds', 'invalid_network', 'invalid_payload', 'invalid_scheme', 'invalid_transaction_state',
+  'invalid_exact_evm_payload_signature', 'invalid_exact_evm_payload_authorization_valid_before',
+  'invalid_exact_evm_payload_authorization_valid_after', 'invalid_exact_evm_payload_authorization_value',
+  'invalid_exact_svm_payload_transaction', 'unexpected_settle_error',
+])
 function safeReason(reason: unknown): string {
-  return typeof reason === 'string' && /^[a-z0-9_.:-]{1,64}$/i.test(reason) ? reason : 'unspecified'
+  return typeof reason === 'string' && KNOWN_SETTLE_REASONS.has(reason) ? reason : 'unspecified'
 }
 
 /**
@@ -88,8 +104,11 @@ export interface JobSettlement {
 export function createJobSettlement(
   store: JobStore,
   settler: Settler | null,
-  { timeoutMs = 30_000, now = Date.now }: { timeoutMs?: number; now?: () => number } = {},
+  { timeoutMs = 30_000, now = Date.now, screenshotsDir }: { timeoutMs?: number; now?: () => number; screenshotsDir?: string } = {},
 ): JobSettlement {
+  // The report must read back exactly as it would be served, right before each claim.
+  const reportReadable = (job: JobRecord): Promise<boolean> =>
+    readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.'))).then(() => true, () => false)
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
     const job = store.getJob(jobId)
     if (!job || job.settlementState !== 'authorized') return 'none'
@@ -106,6 +125,10 @@ export function createJobSettlement(
     if (!authorization) {
       // This process no longer holds the signed payment, so it cannot be collected.
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
+    }
+    if (!(await reportReadable(job))) {
+      // Never charge for a report the buyer could not then read.
+      return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
     if (!store.settlement.beginSettlement(jobId, now())) {
       // The deadline is checked again inside the claim: a lapsed one is released.
@@ -126,6 +149,13 @@ export function createJobSettlement(
         settler.settle(
           authorization.payload as PaymentPayload,
           authorization.requirements as PaymentRequirements,
+          {
+            beforeSend: () => {
+              if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now())) {
+                throw new SettleNotSentError()
+              }
+            },
+          },
         ),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('settle_timeout')), timeoutMs)
@@ -153,6 +183,10 @@ export function createJobSettlement(
       store.settlement.markUnknown(jobId, `settle_not_success:${safeReason(result.errorReason)}`)
       return 'unknown'
     } catch (error) {
+      if (error instanceof SettleNotSentError) {
+        // Proven unsent: the deadline passed before the request left.
+        return store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'unknown'
+      }
       const note = error instanceof Error && error.message === 'settle_timeout' ? 'settle_timeout' : 'settle_exception'
       try {
         store.settlement.markUnknown(jobId, note)
@@ -208,14 +242,9 @@ export async function finishCheck(
   settlement: JobSettlement | null,
   job: JobRecord,
   reportPath: string,
-  screenshotsDir: string,
 ): Promise<boolean> {
   if (job.settlementState !== 'authorized') {
     store.updateJobStatus(job.id, 'complete', { completedAt: Date.now(), reportPath })
-  } else if (!(await readReportFile({ ...job, reportPath }, screenshotsDir).then(() => true, () => false))) {
-    // Never charge for a report the buyer could not then read.
-    store.updateJobStatus(job.id, 'failed', { completedAt: Date.now(), error: 'report_unreadable' })
-    await settlement?.settleFinishedJob(job.id)
   } else if (store.settlement.holdCompletedCheck(job.id, reportPath)) {
     await settlement?.settleFinishedJob(job.id)
   }

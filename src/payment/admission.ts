@@ -129,6 +129,16 @@ export function notAdmittedReply(reason: AdmissionRefusal | 'store_error'): {
       body: { error: 'payment_payer_busy', code: 'payment_payer_busy', retryAfterSeconds: 60, detail: PAYER_BUSY_DETAIL },
     }
   }
+  if (reason === 'payment_used') {
+    return {
+      status: 409,
+      body: {
+        error: 'payment_already_used', code: 'payment_already_used',
+        detail: 'This payment was already used for an earlier request. If that request was not charged, sign a new ' +
+          'payment to retry. Nothing was charged for this request.',
+      },
+    }
+  }
   if (reason === 'key_bound' || reason === 'payment_exists') {
     const code = reason === 'key_bound' ? 'idempotency_key_conflict' : 'payment_replay_conflict'
     return { status: 409, body: { error: code, code, detail: 'Nothing was charged for this request.' } }

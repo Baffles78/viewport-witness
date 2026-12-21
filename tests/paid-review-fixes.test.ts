@@ -42,6 +42,11 @@ const admit = (over: Partial<Parameters<typeof admitTestPayment>[1]> = {}) => {
   return { jobId, result }
 }
 const completed = (jobId: string) => {
+  // A real, readable report: settlement re-reads it before charging.
+  mkdirSync(path.join(dir, jobId), { recursive: true })
+  if (!existsSync(path.join(dir, jobId, 'report.json'))) {
+    writeFileSync(path.join(dir, jobId, 'report.json'), JSON.stringify(makeReport({ id: jobId })))
+  }
   store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
   store.settlement.holdCompletedCheck(jobId, path.join(dir, jobId, 'report.json'))
 }
@@ -332,7 +337,7 @@ describe('settle guard edges', () => {
     writeFileSync(reportPath, Buffer.alloc(2 * 1024 * 1024 + 10, 32))
     const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
     const settlement = createJobSettlement(store, { settle })
-    expect(await finishCheck(store, settlement, store.getJob(jobId)!, reportPath, shots)).toBe(false)
+    expect(await finishCheck(store, settlement, store.getJob(jobId)!, reportPath)).toBe(false)
     expect(settle).not.toHaveBeenCalled()
     expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
   })
@@ -359,5 +364,86 @@ describe('archive backlog', () => {
     await sweep()
     await sweep()
     expect(new Set(captured).size).toBe(52)
+  })
+})
+
+describe('fourth review', () => {
+  const settleOnce = (jobId: string, settler: Settler, now?: () => number) =>
+    createJobSettlement(store, settler, now ? { now } : {}).settleFinishedJob(jobId)
+  const writeReport = (jobId: string, body = JSON.stringify(makeReport({ id: jobId }))) => {
+    mkdirSync(path.join(dir, jobId), { recursive: true })
+    writeFileSync(path.join(dir, jobId, 'report.json'), body)
+  }
+
+  it('never admits a payment again once its job was released and deleted', () => {
+    const { jobId } = admit({ idempotencyKey: 'k-a', paymentId: 'pid_A' })
+    store.updateJobStatus(jobId, 'failed', { error: 'browser_crashed' })
+    expect(store.settlement.release(jobId, 'check_failed:browser_crashed')).toBe(true)
+    ;(store as unknown as { conn: { prepare(s: string): { run(...a: unknown[]): void } } }).conn
+      .prepare('UPDATE jobs SET expires_at = 0 WHERE id = ?').run(jobId)
+    expect(store.deleteJob(jobId)).toBe(true)
+    expect(admit({ paymentId: 'pid_A' }).result).toMatchObject({ admitted: false, reason: 'payment_used' })
+    expect(admit({ paymentId: 'pid_A', idempotencyKey: 'k-a' }).result).toMatchObject({ admitted: false, reason: 'payment_used' })
+    expect(admit({ paymentId: 'pid_B', idempotencyKey: 'k-a' }).result).toEqual({ admitted: true })
+  })
+
+  it('re-reads the report in the sweep and releases one that became unreadable', async () => {
+    const { jobId } = admit()
+    writeReport(jobId)
+    completed(jobId)
+    writeReport(jobId, '{not json')
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    expect(await createJobSettlement(store, { settle }).sweep()).toBe(1)
+    expect(settle).not.toHaveBeenCalled()
+    expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
+  })
+
+  it('releases a settle whose deadline passes while the request is being prepared', async () => {
+    const { jobId } = admit()
+    writeReport(jobId)
+    completed(jobId)
+    let clock = Date.now()
+    const deadline = store.getJob(jobId)!.settleDeadline!
+    const settler: Settler = {
+      settle: async (_p, _r, guard) => {
+        clock = deadline + 50 // slow authentication
+        guard?.beforeSend()
+        return { success: true, transaction: TX, network: NET }
+      },
+    }
+    expect(await settleOnce(jobId, settler, () => clock)).toBe('released')
+    expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', error: 'payment_authorization_expired' })
+  })
+
+  it('stores only known facilitator reasons', async () => {
+    const { jobId } = admit()
+    writeReport(jobId)
+    completed(jobId)
+    await settleOnce(jobId, { settle: async () => ({ success: false, errorReason: 'ECHO_foobar_12' }) })
+    expect(store.getJob(jobId)?.settlementNote).toBe('settle_not_success:unspecified')
+  })
+
+  it('withholds legacy jobs that share one transaction, once, keeping the evidence', () => {
+    const conn = (store as unknown as { conn: { prepare(s: string): { run(...a: unknown[]): void } } }).conn
+    const legacy = [id(), id()]
+    legacy.forEach((jobId, i) => {
+      store.createJob({ id: jobId, url: 'https://example.com', idempotencyKey: null, paymentId: `pid_l${i}`, expiresAt: Date.now() + 1e6 })
+      store.updateJobStatus(jobId, 'complete', { reportPath: path.join(dir, jobId, 'report.json') })
+      conn.prepare("UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ? WHERE id = ?")
+        .run(NET, i ? TX.toUpperCase().replace('0X', '0x') : TX, jobId)
+    })
+    const dbFile = path.join(dir, 'vw.db')
+    for (let reopen = 0; reopen < 2; reopen++) {
+      store.close()
+      store = new JobStore(dbFile)
+      store.init()
+      for (const jobId of legacy) {
+        expect(store.getJob(jobId)).toMatchObject({ settlementState: 'unknown', status: 'payment_pending', settlementTx: null })
+        expect(store.getJob(jobId)?.settlementNote?.toLowerCase()).toBe(`settle_transaction_conflict:${TX}`)
+      }
+    }
+    // The operator can assign the transaction to exactly one of them.
+    expect(store.recordSettlement(legacy[0]!, { network: NET, transaction: TX })).toBe(true)
+    expect(store.recordSettlement(legacy[1]!, { network: NET, transaction: TX })).toBe(false)
   })
 })

@@ -14,15 +14,22 @@ export function createSettler(cfg: Config): Settler | null {
   if (cfg.PAYMENT_MODE === 'test') return null
   if (cfg.PAYMENT_MODE === 'production' && !cfg.ENABLE_MAINNET_PAYMENTS) return null
   if (!cfg.CDP_API_KEY_ID || !cfg.CDP_API_KEY_SECRET) return null
-  return createCdpFacilitatorClient({
+  const credentials = {
     apiKeyId: cfg.CDP_API_KEY_ID,
     apiKeySecret: cfg.CDP_API_KEY_SECRET,
     ...(cfg.FACILITATOR_URL ? { baseUrl: cfg.FACILITATOR_URL } : {}),
-  })
+  }
+  // One client per settle, so its send guard checks this job's deadline.
+  return {
+    settle: (payload, requirements, guard) =>
+      createCdpFacilitatorClient({ ...credentials, ...(guard ? { beforeSend: () => guard.beforeSend() } : {}) })
+        .settle(payload, requirements),
+  }
 }
 
 export function createConfiguredSettlement(store: JobStore, cfg: Config): JobSettlement {
   return createJobSettlement(store, createSettler(cfg), {
+    screenshotsDir: cfg.SCREENSHOTS_DIR,
     ...(cfg.PAYMENT_SETTLE_TIMEOUT_MS ? { timeoutMs: cfg.PAYMENT_SETTLE_TIMEOUT_MS } : {}),
   })
 }

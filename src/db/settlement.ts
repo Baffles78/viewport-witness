@@ -22,7 +22,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { JobKind, JobRecord } from '../types.js'
 import type { GrowthEvent } from '../growth.js'
 
-export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'key_bound'
+export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'payment_used' | 'key_bound'
 
 export type AdmissionResult =
   | { admitted: true }
@@ -58,6 +58,8 @@ const UNRESOLVED = "('settling','unknown')"
 // Admission reserves capacity for every payment that may still be collected.
 const RESERVED = "('authorized','settling','unknown')"
 
+const CANONICAL_TX = "CASE WHEN settlement_network LIKE 'eip155:%' THEN lower(trim(settlement_tx)) ELSE trim(settlement_tx) END"
+
 /** EVM hashes are case-insensitive hex; Solana signatures are case-sensitive base58. */
 export function canonicalTransaction(network: string, transaction: string): string {
   const tx = transaction.trim().slice(0, 200)
@@ -78,9 +80,27 @@ export class SettlementStore {
     this.conn.exec(`CREATE TABLE IF NOT EXISTS settlement_receipts (
       transaction_id TEXT PRIMARY KEY, network TEXT NOT NULL, job_id TEXT NOT NULL, recorded_at INTEGER NOT NULL)`)
     this.conn.exec(`INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at)
-      SELECT CASE WHEN settlement_network LIKE 'eip155:%' THEN lower(trim(settlement_tx)) ELSE trim(settlement_tx) END,
+      SELECT ${CANONICAL_TX},
         COALESCE(settlement_network, ''), id, COALESCE(settlement_updated_at, created_at)
       FROM jobs WHERE settlement_tx IS NOT NULL ORDER BY created_at ASC`)
+    // Legacy rows that share one transaction: none of them is proven paid on
+    // its own, so all are withheld as unknown for an operator to reconcile.
+    // The transaction moves into the note (evidence kept, and the rows no
+    // longer conflict on the next start).
+    const conflicts = this.conn.prepare(`UPDATE jobs SET settlement_state = 'unknown',
+        settlement_note = 'settle_transaction_conflict:' || settlement_tx, settlement_tx = NULL, settlement_updated_at = ?,
+        status = CASE WHEN status = 'complete' THEN 'payment_pending' ELSE status END
+      WHERE settlement_state = 'settled' AND ${CANONICAL_TX} IN (
+        SELECT ${CANONICAL_TX} FROM jobs WHERE settlement_tx IS NOT NULL GROUP BY ${CANONICAL_TX} HAVING COUNT(*) > 1)`).run(Date.now())
+    if (Number(conflicts.changes) > 0) {
+      console.error(`[payment] ${Number(conflicts.changes)} settled job(s) share a transaction; held for reconciliation`)
+    }
+    // Every payment identity ever admitted, kept after its job is deleted, so
+    // a released (uncharged) payment can never be admitted and charged later.
+    this.conn.exec(`CREATE TABLE IF NOT EXISTS payment_identities (
+      payment_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, admitted_at INTEGER NOT NULL)`)
+    this.conn.exec(`INSERT OR IGNORE INTO payment_identities (payment_id, job_id, admitted_at)
+      SELECT payment_id, id, created_at FROM jobs WHERE payment_id IS NOT NULL`)
   }
 
   countUnresolved(customerId?: string, states = UNRESOLVED): number {
@@ -145,6 +165,8 @@ export class SettlementStore {
         result = { admitted: false, reason: 'payment_exists', existing: byPayment }
       } else if (byKey) {
         result = { admitted: false, reason: 'key_bound', existing: byKey }
+      } else if (this.paymentUsed([params.paymentId, ...(params.paymentAliases ?? [])])) {
+        result = { admitted: false, reason: 'payment_used' }
       } else if (
         params.customerId &&
         params.payerUnresolvedLimit !== undefined &&
@@ -182,6 +204,8 @@ export class SettlementStore {
             .prepare('INSERT INTO idempotency_keys (key, job_id, created_at) VALUES (?, ?, ?)')
             .run(params.idempotencyKey, params.id, now)
         }
+        const remember = this.conn.prepare('INSERT OR IGNORE INTO payment_identities (payment_id, job_id, admitted_at) VALUES (?, ?, ?)')
+        for (const id of [params.paymentId, ...(params.paymentAliases ?? [])]) remember.run(id, params.id, now)
         result = { admitted: true }
       }
       this.conn.exec('COMMIT')
@@ -296,7 +320,14 @@ export class SettlementStore {
       if (this.deps.getJob(id)?.status === 'complete') this.deps.recordJobGrowth(id, 'job_complete')
     }
     const job = changed ? null : this.deps.getJob(id)
-    return changed || (job?.settlementState === 'settled' && job.settlementTx === tx)
+    return changed || (job?.settlementState === 'settled' && canonicalTransaction(network, job.settlementTx ?? '') === tx)
+  }
+
+  private paymentUsed(ids: string[]): boolean {
+    const row = this.conn
+      .prepare('SELECT 1 AS used FROM payment_identities WHERE payment_id IN (SELECT value FROM json_each(?)) LIMIT 1')
+      .get(JSON.stringify(ids))
+    return row !== undefined
   }
 
   private transactionOwner(canonicalTx: string): string | null {

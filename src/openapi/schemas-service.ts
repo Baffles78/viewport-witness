@@ -218,7 +218,11 @@ export const serviceSchemas = {
       status: { type: 'string', enum: ['payment_pending', 'queued', 'running', 'retryable'] },
       jobStatus: { type: 'string', enum: ['payment_pending', 'queued', 'running', 'retryable'] },
       nextAction: { type: 'string', const: 'poll_same_job' },
-      retryAfterSeconds: { type: 'integer', const: 5 },
+      retryAfterSeconds: {
+        type: 'integer',
+        enum: [5, 60],
+        description: '5 while the check runs or settles; 60 while an unresolved payment awaits reconciliation.',
+      },
       createdAt: { type: 'string', format: 'date-time' },
       pollUrl: { type: 'string' },
       paymentOutcome: { type: 'string', enum: ['authorized', 'settling', 'unresolved'] },

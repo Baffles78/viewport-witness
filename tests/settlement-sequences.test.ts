@@ -13,6 +13,8 @@
  *  C7 Unresolved payments (authorized, settling, unknown) never expire, and
  *     storage cleanup never deletes them or their evidence.
  *  C8 A settle is never dispatched once the authorization's deadline passed.
+ *  C9 A payment is admitted once, ever: not again after its job was released
+ *     or deleted, with or without its original idempotency key.
  * Settle dispatches are recorded by the fake facilitator and asserted after
  * each event, so a production catch block cannot swallow a failed check.
  * A failing run prints its seed so it can be replayed with SEQUENCE_SEED.
@@ -43,14 +45,16 @@ function rng(seed: number): () => number {
 type SettleMode = 'success' | 'not_success' | 'throw' | 'timeout'
 const EVENTS = [
   'start', 'complete', 'fail', 'retryable', 'sweep', 'duplicate', 'concurrent', 'crash',
-  'crash_mid_settle', 'advance_time', 'operator', 'mode', 'cleanup',
+  'crash_mid_settle', 'advance_time', 'operator', 'mode', 'cleanup', 'readmit', 'corrupt',
 ] as const
 const HELD = ['authorized', 'settling', 'unknown']
 
 afterEach(() => vi.useRealTimers())
 
 /** How often the rarer branches ran, so the suite can prove it exercised them. */
-const coverage = { crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0 }
+const coverage = {
+  crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
+}
 
 function readable(file: string | null | undefined): boolean {
   try {
@@ -187,7 +191,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
           const reportPath = path.join(shots, id, 'report.json')
           // Occasionally the stored report is unreadable: it must never be charged.
           writeFileSync(reportPath, random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id })))
-          await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath, shots)
+          await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath)
         }
         break
       case 'fail':
@@ -234,6 +238,26 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
         break
       case 'mode':
         mode = pick(['success', 'success', 'not_success', 'throw', 'timeout'] as const)
+        break
+      case 'readmit': {
+        // A delayed duplicate of an earlier payment, maybe after its job is gone.
+        const i = Math.floor(random() * jobs)
+        const original = `${seed.toString(16).padStart(8, '0').slice(-8)}-0000-4000-8000-${i.toString().padStart(12, '0')}`
+        if (!store.getJob(original)) coverage.readmitAfterDelete++
+        const again = admitTestPayment(store, {
+          id: `${original.slice(0, 24)}9${original.slice(25)}`, url: 'https://example.com', kind: 'check', request: {},
+          paymentId: `pid_${seed}_${i}`, ...(random() < 0.5 ? { idempotencyKey: `key-${seed}-${i}` } : {}),
+          customerId: `payer-${i % 2}`, network: 'eip155:8453', expiresAt: Date.now() + 86_400_000, unresolvedLimit: 1000,
+        })
+        expect(again.admitted, `seed ${seed} after readmit of ${original}: C9`).toBe(false)
+        break
+      }
+      case 'corrupt':
+        // The held report is damaged before its settle: it must never be charged.
+        if (job.status === 'payment_pending' && job.settlementState === 'authorized' && job.reportPath) {
+          writeFileSync(job.reportPath, '{not json')
+          coverage.corruptedHeld++
+        }
         break
       case 'cleanup': {
         // Storage ceiling of zero: cleanup deletes every job it is allowed to.
