@@ -117,7 +117,10 @@ export async function createProductJob(params: {
       ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
       ...(params.baselineJobId ? { baselineJobId: params.baselineJobId } : {}),
       ...(params.visualExclusions ? { visualExclusions: params.visualExclusions } : {}),
-    }) && (!params.paymentId || job.paymentId === params.paymentId)
+    }) && (params.paymentId
+      ? job.paymentId === params.paymentId
+      // Without a payment only a never-paid job may be replayed.
+      : !job.paymentId && !job.settlementState)
   const existing =
     (params.idempotencyKey ? params.store.getJobByIdempotencyKey(params.idempotencyKey) : null) ??
     (params.paymentId ? params.store.getJobByPaymentId(params.paymentId) : null)

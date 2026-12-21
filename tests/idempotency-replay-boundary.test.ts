@@ -124,6 +124,20 @@ describe('paid idempotency replay boundary', () => {
     })
   }
 
+  it('never replays a paid job, found after preflight, to a request without payment', async () => {
+    const paidJob = job('verify')
+    const unpaidJob = { ...paidJob, paymentId: null }
+    const run = (existing: JobRecord) => createProductJob({
+      store: { getJobByIdempotencyKey: () => existing, getJobByPaymentId: () => null } as unknown as JobStore,
+      runner: { enqueue: vi.fn(), isHealthy: () => true },
+      cfg: { PAYMENT_MODE: 'test', RETENTION_DAYS: 7 } as Config,
+      kind: 'verify', url: existing.url, assertions: [{ type: 'noConsoleErrors' }], idempotencyKey: 'same-key',
+    })
+    await expect(run(paidJob)).rejects.toBeInstanceOf(JobReplayConflictError)
+    await expect(run({ ...unpaidJob, settlementState: 'settled' } as JobRecord)).rejects.toBeInstanceOf(JobReplayConflictError)
+    await expect(run(unpaidJob)).resolves.toMatchObject({ id })
+  })
+
   it('rejects a conflicting paid product replay discovered after preflight', async () => {
     const existing = job('verify')
     const store = {
