@@ -36,17 +36,33 @@ export function answerExistingRequest(store: JobStore, req: Request, res: Respon
   // An over-long key is refused by the preflight (key_too_long) before any replay.
   if (key && key.length > 128) return false
   const byKey = key ? store.getJobByIdempotencyKey(key) : null
-  if (byKey) {
-    if (canReplayJob(byKey, req, cfg, intent)) res.status(202).json(keyReplayBody(byKey, cfg.PAYMENT_MODE))
-    else res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
+  if (byKey && canReplayJob(byKey, req, cfg, intent)) {
+    res.status(202).json(keyReplayBody(byKey, cfg.PAYMENT_MODE))
     return true
   }
+  // A key held by a different job is not an answer yet: the exact signed
+  // payment may belong to an earlier job that released the key (a failed
+  // check), and that payment must still recover its own job.
+  if (answerByPayment(store, req, res, cfg, intent, byKey?.id)) return true
+  if (byKey) {
+    res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
+    return true
+  }
+  return false
+}
+
+/**
+ * Replays the job created by this exact signed payment, if one exists. The job
+ * that already holds the key (`keyJobId`) is left to the key-conflict answer.
+ */
+function answerByPayment(store: JobStore, req: Request, res: Response, cfg: Config, intent: JobIntent, keyJobId?: string): boolean {
   const header = req.header('payment-signature') ?? req.header('x-payment')
   const described = header ? describePayment(decodePaymentHeader(header)) : null
   if (!described || cfg.PAYMENT_MODE === 'test') return false
   for (const id of [described.id, ...paymentFingerprintAliases(req)]) {
     const byPayment = store.getJobByPaymentId(id)
     if (!byPayment) continue
+    if (byPayment.id === keyJobId) return false
     if (replayAllowed(byPayment, described) && sameJobIntent(byPayment, intent)) {
       res.status(202).json({ ...replayBody(byPayment, cfg.PAYMENT_MODE), paymentReplay: true })
     } else {
