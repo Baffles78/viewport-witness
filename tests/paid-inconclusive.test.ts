@@ -14,7 +14,7 @@ import { WorkerRunner } from '../src/worker/runner.js'
 import { runViewportCheck } from '../src/worker/browser.js'
 import { createJobSettlement, finishCheck, type Settler } from '../src/payment/settlement.js'
 import { INCONCLUSIVE_FREE_DETAIL, paymentFields, paymentHoldBody, reportDeliverable, reportReadFailure } from '../src/payment/delivery.js'
-import { readReportFile, readStoredReport } from '../src/report-reader.js'
+import { openReportHandles, readReportFile, readStoredReport } from '../src/report-reader.js'
 import { reportResponse } from '../src/api/browser-report-response.js'
 import { buildComparison } from '../src/worker/comparison.js'
 import { keyReplayBody } from '../src/payment/existing-job.js'
@@ -25,7 +25,7 @@ vi.mock('../src/worker/browser.js', () => ({ runViewportCheck: vi.fn() }))
 // Passes through to the real reader; a test can make one read fail (a transient I/O error).
 vi.mock('../src/report-reader.js', async (original) => {
   const real = await original<typeof import('../src/report-reader.js')>()
-  return { ...real, readReportFile: vi.fn(real.readReportFile) }
+  return { ...real, readReportFile: vi.fn(real.readReportFile), openReportHandles: vi.fn(real.openReportHandles) }
 })
 
 const NET = 'eip155:8453'
@@ -305,6 +305,19 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(vi.mocked(readReportFile)).toHaveBeenCalledTimes(2) // one verified read per attempt, none repeated before the claim
   })
 
+  it('the read cap counts handles whose close is still pending as well as reads in flight', async () => {
+    const settle = settleOk()
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir })
+    const id = admit()
+    await finish(id, null, inconclusive(id))
+    vi.mocked(readReportFile).mockClear()
+    vi.mocked(openReportHandles).mockReturnValue(8) // eight handles still closing
+    expect(await settlement.settleFinishedJob(id)).toBe('pending')
+    expect(vi.mocked(readReportFile)).not.toHaveBeenCalled()
+    vi.mocked(openReportHandles).mockReturnValue(0)
+    expect(await settlement.settleFinishedJob(id)).toBe('waived')
+  })
+
   it('a charged report is bound to the bytes it was charged for', async () => {
     const id = admit()
     await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), makeReport({ id, status: 'PASS' }))
@@ -330,6 +343,7 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(reportReadFailure(job, eio())).toMatchObject({
       status: 503, body: { error: 'report_temporarily_unavailable', nextAction: 'poll_same_job', paymentOutcome: 'not_charged' },
     })
+    expect(reportReadFailure(job, eio()).body).toMatchObject({ id })
     expect(reportReadFailure(job, new Error('report_unavailable'))).toMatchObject({
       status: 500, body: { error: 'report_unavailable', nextAction: 'stop', paymentOutcome: 'not_charged' },
     })

@@ -131,8 +131,8 @@ export function createJobSettlement(
   const readVerifiedReport = async (job: JobRecord, digest: string | undefined): Promise<StoredReport | 'transient' | null> => {
     let timer: NodeJS.Timeout | undefined
     // At most one read per job is outstanding (a stalled one is not repeated) and only a few overall.
-    // The cap counts handles whose close is still pending, too.
-    if (digest && (outstandingReads.has(job.id) || outstandingReads.size >= MAX_OUTSTANDING_READS || openReportHandles() >= MAX_OUTSTANDING_READS)) return 'transient'
+    // Reads in flight and handles whose close is still pending share one cap (an opened read is counted twice: conservative).
+    if (digest && (outstandingReads.has(job.id) || outstandingReads.size + openReportHandles() >= MAX_OUTSTANDING_READS)) return 'transient'
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.

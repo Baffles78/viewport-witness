@@ -8,6 +8,7 @@ import { buildReleaseCheck } from '../../release-brief.js'
 import { comparisonOffer } from '../../comparison-offer.js'
 import { usefulnessInvitation } from '../../demand.js'
 import { asyncHandler } from '../http-helpers.js'
+import { paymentFields, reportReadFailure } from '../../payment/delivery.js'
 
 export function createReleaseBriefRouter(store: JobStore, cfg: Config): Router {
   const router = Router()
@@ -76,10 +77,11 @@ export function createReleaseBriefRouter(store: JobStore, cfg: Config): Router {
                 ? 'available'
                 : 'baseline_unavailable',
           reportUrl: `/v1/checks/${job.id}`,
+          ...paymentFields(job), // a free INCONCLUSIVE report says so
           usefulnessFeedback: { ...usefulnessInvitation, jobId: job.id },
         })
-      } catch {
-        res.status(503).json({ error: 'report_unavailable', nextAction: 'stop' })
+      } catch (error) {
+        res.status(503).json(reportReadFailure(job, error).body)
       }
     }),
   )

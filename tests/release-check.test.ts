@@ -175,6 +175,24 @@ describe('same-job recovery conformance', () => {
     expect(fetchFn.mock.calls.filter(([url]) => String(url).endsWith('/v1/checks'))).toHaveLength(1)
   })
 
+  it('keeps polling the same job through a temporary report read error, and keeps the not-charged outcome if polling ends', async () => {
+    const unreadable = { id, error: 'report_temporarily_unavailable', nextAction: 'poll_same_job', paymentOutcome: 'not_charged' }
+    const recovered = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse(unreadable, 503))
+      .mockResolvedValueOnce(jsonResponse(terminalReport(id, 'https://example.com')))
+    expect((await runReleaseCheck(makeManifest(), options(recovered))).decision).toBe('PASS')
+    expect(recovered).toHaveBeenCalledTimes(3)
+    const stuck = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValue(jsonResponse(unreadable, 503))
+    const result = await runReleaseCheck(makeManifest(), options(stuck))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(result.pages[0]?.reasons.join(' ')).toContain('not charged')
+  })
+
   it('stops at a permanent job failure without resubmitting', async () => {
     const fetchFn = vi
       .fn()

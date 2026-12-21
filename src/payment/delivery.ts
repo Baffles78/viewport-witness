@@ -18,7 +18,7 @@ export function reportDeliverable(job: Pick<JobRecord, 'settlementState'>): bool
 
 export const INCONCLUSIVE_FREE_DETAIL =
   'The check completed but its result is INCONCLUSIVE, so you were not charged. The payment authorization was ' +
-  'released and never collected. The report is delivered free. You may run the check again with a new payment.'
+  'released and never collected. The report is free of charge. You may run the check again with a new payment.'
 
 export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
@@ -143,7 +143,7 @@ export function reportReadFailure(job: JobRecord, error: unknown): { status: num
     return {
       status: 503,
       body: {
-        error: 'report_temporarily_unavailable', code: 'report_temporarily_unavailable', nextAction: 'poll_same_job',
+        id: job.id, error: 'report_temporarily_unavailable', code: 'report_temporarily_unavailable', nextAction: 'poll_same_job',
         retryAfterSeconds: 5, detail: 'The report could not be read just now. Poll the same job again; do not pay again.',
         ...paymentFields(job),
       },
@@ -151,6 +151,6 @@ export function reportReadFailure(job: JobRecord, error: unknown): { status: num
   }
   return {
     status: 500,
-    body: { error: 'report_unavailable', code: 'report_unavailable', detail: 'Report file could not be read.', nextAction: 'stop', ...paymentFields(job) },
+    body: { id: job.id, error: 'report_unavailable', code: 'report_unavailable', detail: 'Report file could not be read.', nextAction: 'stop', ...paymentFields(job) },
   }
 }
