@@ -67,7 +67,7 @@ Tool: get_report
 Input: { "jobId": "UUID" }
 ```
 
-Poll every 5–10 seconds until `status` is `"complete"`, or `"failed"` with `nextAction: "stop"`. Keep polling while `status` is `"retryable"` or `"payment_pending"`, or `"failed"` with `paymentOutcome: "releasing"` or `nextAction: "poll_same_job"`. Typical check time: 15–90 seconds.
+Poll every 5–10 seconds until `status` (HTTP) or `jobStatus` (MCP) is `"complete"`, or `"failed"` with `nextAction: "stop"`. Keep polling while `status` is `"retryable"` or `"payment_pending"`, or `"failed"` with `paymentOutcome: "releasing"` or `nextAction: "poll_same_job"`. Typical check time: 15–90 seconds.
 
 ## Limits
 

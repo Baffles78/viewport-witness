@@ -57,7 +57,8 @@ export const RELEASING_DETAIL =
 export const VERIFYING_DETAIL =
   'The check finished and its report is being verified. If it could not reach a conclusion it is delivered at ' +
   'once, free of charge; otherwise (a definite answer: PASS, FAIL, or a security scan with findings) the payment is ' +
-  'collected while its authorization is still valid and the report is released once it settles.'
+  'collected if it can be sent for settlement before the settlement deadline, and the report is released once it ' +
+  'settles.'
 export const SETTLING_DETAIL =
   'The check finished and the payment is being collected. The report is released once the payment settles.'
 

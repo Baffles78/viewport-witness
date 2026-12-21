@@ -203,8 +203,8 @@ Storage ceiling:
 - `MAX_STORAGE_GB=10` (default) caps total screenshot storage.
 - When exceeded, oldest jobs are deleted first automatically, except paid jobs whose payment is
   still authorized, settling or unknown, or settled or waived and not yet expired: those keep their record,
-  key and screenshots. Released and rejected jobs keep their not-charged outcome record (and key) until
-  they expire even when their files are removed. If they alone keep storage over the ceiling, new paid requests get 503
+  key and screenshots. Released and rejected jobs keep their not-charged outcome record until they expire
+  even when their files are removed; their idempotency key is freed so a retry pays anew. If they alone keep storage over the ceiling, new paid requests get 503
   `payment_admission_paused` (nothing charged) until the hourly cleanup finds room. Free work
   is unaffected.
 
@@ -354,7 +354,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> 
 docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
 ```
 
-Find the transfer that belongs to this job: the exact price to the revenue address on the listed network from the payer of this job's verified authorization (its payer address and authorization nonce, not only price and recipient, because two jobs can share those). A deferred settlement can land any time up to the job's settle deadline, so it may be well after `createdAt`. `settled` releases the held report (legacy rows: queues the job) once. Use `unpaid` only with proof the payment
+Find the transfer that belongs to this job: the exact price to the revenue address on the listed network from the payer of this job's verified authorization (its payer address and authorization nonce, not only price and recipient, because two jobs can share those). A request sent just before the job's settle deadline can still land after it, and a deferred settlement may be well after `createdAt`, so do not limit the search to a time window. Record `settled` only with proof tied to the exact authorization (payer and authorization nonce on EVM, the exact signed transaction on Solana); if you cannot prove the match, leave the job unresolved. `settled` releases the held report (legacy rows: queues the job) once. Use `unpaid` only with proof the payment
 can no longer settle (unused EVM authorization past `validBefore`, expired Solana blockhash
 with no matching signature). A timeout or failed lookup is not proof. Details:
 `docs/PAID-ADMISSION-RECOVERY.md`.

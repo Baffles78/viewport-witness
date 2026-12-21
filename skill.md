@@ -97,7 +97,7 @@ Response (202 Accepted):
 
 1. Send POST with payment header — the payment is verified (nothing is charged yet) and the job
    is queued with `paymentOutcome: "authorized"`.
-2. On success: 202 with job object. The payment settles only when the check completes with a definite answer and before its settlement deadline; the report
+2. On success: 202 with job object. The payment settles only when the check completes with a definite answer and it can be sent for settlement before its settlement deadline; the report
    is released once settlement is confirmed (`payment_pending` with `paymentOutcome: "settling"`
    until then). A failed check is never settled: it ends `failed` with
    `paymentOutcome: "not_charged"`, and you may retry with a new payment. A check that completes with an
