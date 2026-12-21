@@ -309,8 +309,8 @@ export class SettlementStore {
    * The check completed with an INCONCLUSIVE verdict: never settle, drop the
    * signed payment and deliver the report free. Idempotent.
    */
-  waiveInconclusive(id: string): boolean {
-    const changed = waiveFinishedCheck(this.conn, id)
+  waiveInconclusive(id: string, reportDigest: string): boolean {
+    const changed = waiveFinishedCheck(this.conn, id, reportDigest)
     if (changed) {
       this.deps.authorizations.delete(id)
       this.deps.recordJobGrowth(id, 'job_complete')
@@ -409,8 +409,11 @@ export class SettlementStore {
    * before it could be collected. The job fails honestly, the stored payment
    * is discarded and the idempotency key is freed so the buyer may retry.
    * Like a settle, a late resolution gets a fresh retention period.
+   * `onlyFromStatus`: release only a job still in the status the caller
+   * observed, so a sweep that saw `running` cannot discard a report the
+   * worker held (and may be free to deliver) in the meantime.
    */
-  release(id: string, reason: string): boolean {
+  release(id: string, reason: string, onlyFromStatus?: string): boolean {
     this.conn.exec('BEGIN IMMEDIATE')
     try {
       const now = Date.now()
@@ -422,9 +425,10 @@ export class SettlementStore {
              completed_at = COALESCE(completed_at, ?), status = 'failed',
              expires_at = MAX(expires_at, ? + (expires_at - created_at))
            WHERE id = ? AND settlement_state = 'authorized'
-             AND status IN ('failed', 'payment_pending', 'queued', 'retryable', 'running')`,
+             AND status IN ('failed', 'payment_pending', 'queued', 'retryable', 'running')
+             AND (? IS NULL OR status = ?)`,
         )
-        .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, now, id)
+        .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, now, id, onlyFromStatus ?? null, onlyFromStatus ?? null)
       const changed = Number(result.changes) === 1
       if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
       this.conn.exec('COMMIT')

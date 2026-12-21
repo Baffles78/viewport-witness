@@ -20,11 +20,13 @@ These rules hold for every paid job, over HTTP and MCP:
    from `authorized` to `settling` in one compare-and-set update. One payment
    maps to one job, so a retried, duplicated or concurrent request never
    settles twice.
-4. **No report without settlement.** A paid job's report, screenshots, diffs,
-   annotations, release brief, history snapshot and use as a comparison
-   baseline are all withheld until its payment is `settled`.
-5. **Failure is free.** A failed check, or a check that cannot be settled
-   before the payment authorization lapses, is `released`: settle is never
+4. **No report without settlement, except a waived one.** A paid job's report,
+   screenshots, diffs, annotations, release brief, history snapshot and use as
+   a comparison baseline are all withheld until its payment is `settled`. The
+   one exception is rule 6: an INCONCLUSIVE result is never collected, so its
+   verified report is delivered free once the row is `waived`.
+5. **Failure is free.** A failed check, or a PASS or FAIL check that cannot be
+   settled before the payment authorization lapses, is `released`: settle is never
    called, the buyer is told `paymentOutcome: "not_charged"` and the
    idempotency key is freed so they may retry with a new payment.
 6. **Inconclusive is free, and delivered.** A completed check whose report
@@ -34,9 +36,15 @@ These rules hold for every paid job, over HTTP and MCP:
    retry recovers the same job and report. `released` and `waived` are
    mutually exclusive with `settling`: all three leave `authorized` through
    one compare-and-set, so one payment is never both waived and charged. The
-   decision reads only the digest-verified bytes the check wrote; a report
-   without an INCONCLUSIVE status is never waived (page text extraction is
-   always PASS, so it is always charged).
+   decision reads only the digest-verified bytes the check wrote, and the
+   digest is kept on the row: delivery, the release brief and the archive
+   serve only those exact bytes. A charge needs the same verified read to show
+   an explicit PASS or FAIL; a report that is unreadable, or has no PASS, FAIL
+   or INCONCLUSIVE status, is never charged and is released (withheld). Page
+   text extraction is always PASS, so it is always charged. Expiry never
+   discards a finished report: the expiry release applies only to the status
+   the sweep observed, and a held INCONCLUSIVE report is waived even after the
+   authorization deadline.
 7. **Uncertain is held, never guessed.** If a settle throws, times out or does
    not report success, the row becomes `unknown`: the report stays withheld,
    the buyer is told not to pay again, and only an operator with authoritative

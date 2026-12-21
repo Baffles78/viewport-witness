@@ -129,15 +129,16 @@ export function createJobSettlement(
     }
   }
   // Only a report the check wrote (digest-verified) can waive a charge, and
-  // only an explicit INCONCLUSIVE status does; every other report, and any
-  // unreadable one, follows the ordinary path.
+  // only an explicit INCONCLUSIVE status does. The waiver keeps that digest.
+  const waive = (job: JobRecord, report: StoredReport, digest: string | undefined): SettlementOutcome | null => {
+    if (!digest || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
+    return store.settlement.waiveInconclusive(job.id, digest) ? 'waived' : 'busy'
+  }
   const waiveIfInconclusive = async (job: JobRecord): Promise<SettlementOutcome | null> => {
     if (job.status !== 'payment_pending' || !job.reportPath) return null
     const held = store.settlement.getAuthorization(job.id)
-    if (!held) return null
-    const report = await readVerifiedReport(job, held.reportDigest)
-    if (!report || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
-    return store.settlement.waiveInconclusive(job.id) ? 'waived' : 'busy'
+    const report = held ? await readVerifiedReport(job, held.reportDigest) : null
+    return report ? waive(job, report, held?.reportDigest) : null
   }
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
     const job = store.getJob(jobId)
@@ -151,7 +152,8 @@ export function createJobSettlement(
     if (waived) return waived
     if (authorizationExpired(job, now())) {
       // Settling now would fail; never dispatch it. The buyer is not charged.
-      return store.settlement.release(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'pending'
+      // Only the status observed: a report the worker held meanwhile may be free to deliver (INCONCLUSIVE).
+      return store.settlement.release(jobId, AUTHORIZATION_EXPIRED, job.status) ? 'released' : 'pending'
     }
     if (job.status !== 'payment_pending' || !job.reportPath) return 'pending'
     if (!settler) return 'pending'
@@ -160,8 +162,13 @@ export function createJobSettlement(
       // This process no longer holds the signed payment, so it cannot be collected.
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
     }
-    if (!(await readVerifiedReport(job, authorization.reportDigest))) {
-      // Never charge for a report the buyer could not then read.
+    // One digest-verified read decides the payment: a charge needs an explicit
+    // PASS or FAIL; INCONCLUSIVE is waived (also if the first read failed
+    // transiently); anything else is never charged for.
+    const report = await readVerifiedReport(job, authorization.reportDigest)
+    const waivedNow = report ? waive(job, report, authorization.reportDigest) : null
+    if (waivedNow) return waivedNow
+    if (!report || !('status' in report) || (report.status !== 'PASS' && report.status !== 'FAIL')) {
       return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
     if (!store.settlement.beginSettlement(jobId, now())) {
