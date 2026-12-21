@@ -8,6 +8,7 @@ import { JobStore } from '../src/db.js'
 import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.js'
 import { growthContext, growthMiddleware, type GrowthSource } from '../src/growth.js'
 import { demandMiddleware } from '../src/demand.js'
+import { ga4Tag } from '../src/ga4.js'
 import { quickstartRunHash } from '../src/quickstart-attribution.js'
 import { acquisitionSource } from '../src/deployment-attribution.js'
 import { demandLimits } from '../src/config.js'
@@ -256,7 +257,9 @@ describe('issued guide to settled baseline to paid comparison', () => {
     expect(html.headers.get('content-security-policy')).toContain("default-src 'none'")
     const text = await html.text()
     expect(text).toContain('<html lang="en">')
-    expect(text).not.toContain('<script')
+    // The only scripts are the fixed GA4 tag; the query input is never reflected.
+    expect(text.replace(ga4Tag(), '')).not.toContain('<script')
+    expect(text).not.toContain('%3Cscript')
     expect(text).not.toContain('<iframe')
     expect(text).toContain('full setup and payment guide on GitHub')
     expect(acquisitionSource('https://glama.ai.evil.invalid/path', '<script>')).toEqual({

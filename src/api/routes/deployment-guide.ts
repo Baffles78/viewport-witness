@@ -6,15 +6,18 @@ import { acquisitionSource } from '../../deployment-attribution.js'
 import { deploymentGuide, deploymentGuideHtml } from '../../deployment-guide.js'
 import { quickstartRunHash } from '../../quickstart-attribution.js'
 import { growthSource } from '../../growth.js'
+import { ga4Allowed, ga4CspSources } from '../../ga4.js'
 
 export function createDeploymentGuideRouter(store: JobStore, cfg: Config): Router {
   const router = Router()
   router.get('/quickstart', (req, res) => {
+    const analytics = ga4Allowed(req)
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+        (analytics ? ga4CspSources() : ''),
     )
     res.vary('Accept')
     const journey = req.method === 'GET' && req.query.tracking === undefined ? randomUUID() : undefined
@@ -33,7 +36,7 @@ export function createDeploymentGuideRouter(store: JobStore, cfg: Config): Route
       }
     })
     if (req.accepts(['html', 'json']) === 'json') res.json(guide)
-    else res.type('html').send(deploymentGuideHtml(guide))
+    else res.type('html').send(deploymentGuideHtml(guide, analytics))
   })
   return router
 }

@@ -61,3 +61,36 @@ export async function startServer(cfg: Config): Promise<{ port: number; close: (
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   }
 }
+
+export interface HostReply {
+  status: number
+  csp: string
+  type: string
+  text: string
+}
+
+// fetch() cannot set Host, so this sends a GET through node:http with an explicit Host header.
+export function getWithHost(
+  port: number,
+  path: string,
+  host: string,
+  headers: Record<string, string> = {},
+): Promise<HostReply> {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path, headers: { ...headers, host } }, (res) => {
+        let text = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => (text += chunk))
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            csp: String(res.headers['content-security-policy'] ?? ''),
+            type: String(res.headers['content-type'] ?? ''),
+            text,
+          }),
+        )
+      })
+      .on('error', reject)
+  })
+}

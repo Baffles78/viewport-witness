@@ -7,6 +7,7 @@ import { createReportFeedbackRouter } from './routes/report-feedback.js'
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { createInfoRouter } from './routes/info.js'
+import { TRUSTED_PROXIES } from './trust-proxy.js'
 import { createFeedbackRouter } from './routes/feedback.js'
 import { feedbackDiscovery } from './feedback-discovery.js'
 import { createChecksRouter } from './routes/checks.js'
@@ -36,11 +37,8 @@ export function createApp(
   store.demand?.configure(demandLimits(cfg))
   const app = express()
 
-  // Nginx reaches the loopback-published Docker port through the fixed bridge
-  // gateway declared in deploy/docker-compose.vps.yml. Trust only those host
-  // peers so x402 binds requirements to HTTPS without accepting forwarded
-  // headers from the worker or other networks.
-  app.set('trust proxy', ['loopback', '172.31.250.1/32'])
+  // Trusted reverse-proxy peers; see src/api/trust-proxy.ts.
+  app.set('trust proxy', TRUSTED_PROXIES)
 
   app.use(demandMiddleware(store, cfg.PAYMENT_MODE))
   app.use(createReportFeedbackRouter(store))
