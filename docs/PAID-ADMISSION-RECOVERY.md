@@ -371,9 +371,28 @@ routes and payment-aware retention, applies the current charge rule and understa
 holds paid jobs (the live volume or a restored copy): its cleanup would delete unexpired paid
 reports and unresolved payment records, and moving files aside does not protect a job record.
 If no compatible build can start, keep paid traffic closed and fix forward (docs/RUNBOOK.md,
-Rollback). The automatic rollback controller (`deploy/vps/release_controller.py`) does not check
-paid-report retention and restores the image that was serving before, so a release of this change
-needs a managed release plan whose pinned rollback image is itself payment-aware. Rehearse this with the schema step before the release.
+Rollback and Closing paid ingress). The release controller enforces this: the plan records `rollbackPolicy`
+(`payment-aware`, or `pre-paid-window` for a previous build older than commit `981dd78`), a non-payment-aware
+build can be restored or started only while the volume holds no unresolved or unexpired paid record (including legacy ones), and a blocked
+rollback closes paid ingress at nginx and is reported as `rollback-blocked`.
+
+What the release itself needs (decisions for the release, not for this change):
+
+- Approve the schema hashes. The new `jobs.report_digest` column and the `settlement_receipts` and
+  `payment_identities` tables change the SQLite schema hash (the `waived` value of `settlement_state` is data in a
+  TEXT column and does not). The controller compares the volume's hash with the plan at preflight, before the
+  candidate has migrated it, and again at rollback, after it has. The plan therefore records both:
+  `schemaSha256` (before) and `migratedSchemaSha256` (after; required, equal when nothing changes), each taken from a rehearsed copy of the live volume
+  (commands in `deploy/vps/README.md`). Rehearse the rollback with both.
+- Install the paid-ingress switch on the host (nginx snippets, the state file, two vhost `include` lines and one log
+  map line, renewed route proof, the new `*.py` files, the `viewport-witness-paid-ingress@.service` unit) and confirm `paid_ingress.py close` then `open` against the public hostname.
+- Set `rollbackPolicy` in the plan. The first release from the pre-#148 image has no payment-aware rollback image, so it
+  is `pre-paid-window` and the controller refuses it unless `rollbackException` cites the decision recorded on #150. Decide when
+  to release: the controller queues the first release only after 7 days with no paid record, and the quick undo to the old
+  image lasts only until the first new paid record.
+- `src/release-check.ts` (the client) still needs a follow-up: handling of a permanent report-read error, and of a
+  settled report with no `paymentOutcome` field. Shipping it is a separate client release; the server does not depend on it.
+- Rehearse the rollback with the schema step (`deploy/vps/rehearse_release.py`).
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its

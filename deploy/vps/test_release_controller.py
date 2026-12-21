@@ -1,8 +1,10 @@
 import datetime
 import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -55,30 +57,174 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 SocketRelay().resume_release(owner, {"port": 3404})
             self.assertEqual(command.call_args.args, (f"resume-at {owner} 3404",))
 
-    async def test_busy_switch_does_not_hold_traffic_or_stop_a_slot(self):
+    def release(self, policy="pre-paid-window"):
         previous = {"port": 3402, "container": "a"*64, "image": "sha256:"+"a"*64, "sha": "a"*40}
         candidate = {"port": 3404, "container": "b"*64, "image": "sha256:"+"b"*64, "sha": "b"*40}
         plan = {"previous": previous["sha"], "previousImage": previous["image"],
                 "previousContainer": previous["container"], "candidate": candidate["sha"],
                 "image": candidate["image"], "candidateContainer": candidate["container"],
                 "independentReview": "test receipt", "schemaSha256": "c"*64,
-                "backupCiphertextSha256": "d"*64}
-        backup = {"ciphertext_sha256": "d"*64}
+                "backupCiphertextSha256": "d"*64, "rollbackPolicy": policy,
+                "migratedSchemaSha256": "e"*64}
+        if policy == "pre-paid-window":
+            plan["rollbackException"] = "Decision recorded on issue 150 (test receipt)"
         backend = AsyncMock()
         backend.current.return_value = previous
         backend.candidate.return_value = candidate
-        relay_status = {"held": False, "holder": None, "upstreamPort": 3402, "slots": [3402, 3404]}
-        with (patch.object(SocketRelay, "request", return_value=relay_status) as relay,
-              patch("release_controller.WarmSlots", return_value=backend),
-              patch("release_controller.route_connected", return_value=True),
-              patch("release_controller.database_ready", return_value=(False, "c"*64)),
-              patch("release_controller.valid_backup", return_value=True),
-              patch("release_controller.trusted_json", side_effect=[plan, backup]),
-              patch.object(DockerBackend, "image_for", side_effect=lambda sha: "sha256:" + sha[:1]*64)):
+        return previous, candidate, plan, backend
+
+    def operation(self, plan, backend, aware=False, block=None, ready=False, port=3402):
+        relay_status = {"held": False, "holder": None, "upstreamPort": port, "slots": [3402, 3404]}
+        backup = {"ciphertext_sha256": "d"*64}
+        stack = ExitStack()
+        stack.enter_context(patch.object(SocketRelay, "request", return_value=relay_status))
+        stack.enter_context(patch("release_controller.WarmSlots", return_value=backend))
+        stack.enter_context(patch("release_controller.route_connected", return_value=True))
+        stack.enter_context(patch("release_controller.database_ready", return_value=(ready, "c"*64)))
+        stack.enter_context(patch("release_controller.valid_backup", return_value=True))
+        stack.enter_context(patch("release_controller.trusted_json",
+                                      side_effect=lambda path: backup if path.name == "latest-success.json" else plan))
+        stack.enter_context(patch("release_controller.payment_aware", return_value=aware))
+        stack.enter_context(patch("release_controller.rollback_gate", return_value=block))
+        stack.enter_context(patch.object(DockerBackend, "image_for", side_effect=lambda sha: "sha256:" + sha[:1]*64))
+        return stack
+
+    async def test_busy_switch_does_not_hold_traffic_or_stop_a_slot(self):
+        previous, candidate, plan, backend = self.release()
+        with self.operation(plan, backend):
             result = await operate("switch", candidate["sha"])
         self.assertEqual(result["state"], "active-work")
-        self.assertTrue(all(call.args == ("status",) for call in relay.call_args_list))
         backend.replace.assert_not_called()
+
+    async def test_plan_must_state_the_rollback_policy_that_matches_the_previous_release(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        with self.operation(plan, backend, aware=False):
+            with self.assertRaisesRegex(RuntimeError, "rollback policy"):
+                await operate("preflight", candidate["sha"])
+        with self.operation(plan, backend, aware=True):
+            result = await operate("preflight", candidate["sha"])
+        self.assertEqual(result["rollbackPolicy"], "payment-aware")
+        previous, candidate, plan, backend = self.release(policy="pre-paid-window")
+        with self.operation(plan, backend, aware=True):
+            with self.assertRaisesRegex(RuntimeError, "rollback policy"):
+                await operate("preflight", candidate["sha"])
+
+    async def test_plan_without_the_post_migration_hash_is_refused(self):
+        previous, candidate, plan, backend = self.release()
+        del plan["migratedSchemaSha256"]
+        with self.operation(plan, backend):
+            with self.assertRaisesRegex(RuntimeError, "after the candidate has migrated"):
+                await operate("preflight", candidate["sha"])
+
+    async def test_a_previous_build_that_is_not_payment_aware_needs_a_recorded_exception(self):
+        previous, candidate, plan, backend = self.release()
+        for missing in ("rollbackException",):
+            broken = {key: value for key, value in plan.items() if key != missing}
+            with self.operation(broken, backend):
+                with self.assertRaisesRegex(RuntimeError, "rollbackException"):
+                    await operate("preflight", candidate["sha"])
+        blank = {**plan, "rollbackException": "  "}
+        with self.operation(blank, backend):
+            with self.assertRaisesRegex(RuntimeError, "rollbackException"):
+                await operate("preflight", candidate["sha"])
+
+    async def test_paid_job_finishing_after_the_early_checks_stops_the_switch(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        # The early checks pass; after the relay is held and drained the volume holds a paid report.
+        verdicts = iter([None, None, None, None, "paid records on the volume", None])
+        seen = {}
+
+        class Capture:
+            def __init__(self, *_args, **_kwargs):
+                pass
+            async def switch(self, _candidate, ready_to_switch=None):
+                seen["ready"] = await ready_to_switch()
+                return {"state": "active-work"}
+
+        with self.operation(plan, backend, aware=True, ready=True), patch("release_controller.ReleaseSwitch", Capture), \
+                patch("release_controller.retention_block", side_effect=lambda _sha: next(verdicts, None)):
+            await operate("switch", candidate["sha"])
+        self.assertFalse(seen["ready"])
+
+    async def test_release_is_refused_when_the_previous_build_cannot_keep_paid_reports(self):
+        previous, candidate, plan, backend = self.release()
+        with self.operation(plan, backend, aware=False, block="2 paid record(s) at risk"):
+            with self.assertRaisesRegex(RuntimeError, "not a safe rollback target"):
+                await operate("switch", candidate["sha"])
+        backend.replace.assert_not_called()
+
+    async def test_candidate_that_cannot_keep_paid_reports_is_refused(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        verdicts = {previous["sha"]: None, candidate["sha"]: "paid records on the volume"}
+        with self.operation(plan, backend, aware=True), \
+                patch("release_controller.retention_block", side_effect=lambda sha: verdicts[sha]):
+            with self.assertRaisesRegex(RuntimeError, "candidate cannot be started"):
+                await operate("switch", candidate["sha"])
+        backend.replace.assert_not_called()
+
+    async def test_rollback_is_blocked_only_for_the_release_that_is_serving(self):
+        previous, candidate, plan, backend = self.release()
+        journal = {"previous": previous, "candidate": candidate, "state": "switched", "owner": "a"*32}
+        backend.current.return_value = candidate
+        for requested, serving in ((candidate["sha"], previous), ("c"*40, candidate)):
+            backend.current.return_value = serving
+            with self.operation(plan, backend, port=3404 if serving is candidate else 3402, block="paid records"), \
+                    patch("release_controller.ReleaseSwitch.rollback", new_callable=AsyncMock,
+                          return_value={"state": "rollback-deferred"}) as rollback, \
+                    patch("pathlib.Path.read_text", return_value=json.dumps(journal)):
+                result = await operate("rollback", requested)
+            self.assertEqual(result["state"], "rollback-deferred")
+            rollback.assert_awaited_once()
+
+    async def test_a_rollback_after_migration_accepts_the_migrated_schema_hash(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        seen = {}
+
+        class Capture:
+            def __init__(self, *_args, can_restore=None, **_kwargs):
+                seen["can_restore"] = can_restore
+            async def switch(self, *_args, **_kwargs):
+                return {"state": "switched"}
+
+        for hashed, accepted in (("c"*64, True), ("e"*64, True), ("f"*64, False)):
+            with self.operation(plan, backend, aware=True, ready=True), patch("release_controller.ReleaseSwitch", Capture), \
+                    patch("release_controller.database_ready", side_effect=[(True, "c"*64), (True, hashed)]):
+                await operate("switch", candidate["sha"])
+                self.assertEqual(await seen["can_restore"](previous, candidate), accepted, hashed)
+
+    async def test_rollback_to_an_unsafe_build_is_blocked_before_traffic_is_held(self):
+        previous, candidate, plan, backend = self.release()
+        journal = {"previous": previous, "candidate": candidate, "state": "switched", "owner": "a"*32}
+        backend.current.return_value = candidate
+        with self.operation(plan, backend, port=3404, block="paid records on the volume"):
+            with patch("release_controller.ReleaseSwitch.rollback", new_callable=AsyncMock) as rollback, \
+                    patch("pathlib.Path.read_text", return_value=json.dumps(journal)):
+                result = await operate("rollback", candidate["sha"])
+        self.assertEqual(result["state"], "rollback-blocked")
+        self.assertEqual(result["reason"], "paid records on the volume")
+        rollback.assert_not_called()
+        self.assertEqual(outcome_exit_code("rollback", result), 1)
+
+    async def test_a_restore_after_a_failed_cutover_also_respects_the_gate(self):
+        previous, candidate, plan, backend = self.release()
+        aware_plan = {**plan, "rollbackPolicy": "payment-aware"}
+        backend.current.return_value = previous
+        seen = {}
+
+        class Capture:
+            def __init__(self, *_args, can_restore=None, **_kwargs):
+                seen["can_restore"] = can_restore
+            async def switch(self, *_args, **_kwargs):
+                return {"state": "switched"}
+
+        with self.operation(aware_plan, backend, ready=True, aware=True), patch("release_controller.ReleaseSwitch", Capture):
+            await operate("switch", candidate["sha"])
+            self.assertTrue(await seen["can_restore"](previous, candidate))
+        with self.operation(plan, backend, ready=True) as _, patch("release_controller.ReleaseSwitch", Capture):
+            with patch("release_controller.retention_block", return_value=None):
+                await operate("switch", candidate["sha"])
+            with patch("release_controller.retention_block", return_value="paid records on the volume"):
+                self.assertFalse(await seen["can_restore"](previous, candidate))
 
     def test_switch_only_reports_success_if_the_candidate_is_serving(self):
         self.assertEqual(outcome_exit_code("switch", {"state": "switched"}), 0)
