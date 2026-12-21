@@ -12,13 +12,20 @@ export async function readBrowserReport(job: JobRecord, screenshotsDir: string):
   return report
 }
 
+/**
+ * A paid report is served only if it is the exact one the payment decision was
+ * made on: the digest stored when the check was held. A waived row without one
+ * fails closed (the empty string matches nothing). Free and legacy rows: none.
+ */
+export function expectedReportDigest(job: Pick<JobRecord, 'settlementState' | 'reportDigest'>): string | undefined {
+  if (job.settlementState === 'waived') return job.reportDigest ?? ''
+  return job.settlementState === 'settled' ? job.reportDigest ?? undefined : undefined
+}
+
 export async function readStoredReport(job: JobRecord, screenshotsDir: string): Promise<StoredReport> {
   // Defense in depth: a paid report is never read for delivery before settlement.
   if (!reportDeliverable(job)) throw Error('report_unavailable')
-  // A paid report is served only if it is the exact one the payment decision was made on:
-  // the digest stored when the check was held. A waived row without one fails closed.
-  const expected = job.settlementState === 'waived' ? (job.reportDigest ?? '') : job.settlementState === 'settled' ? job.reportDigest ?? undefined : undefined
-  return deliveredExpiry(job, await readReportFile(job, screenshotsDir, expected))
+  return deliveredExpiry(job, await readReportFile(job, screenshotsDir, expectedReportDigest(job)))
 }
 
 /**

@@ -30,6 +30,8 @@ export function createSettler(cfg: Config): Settler | null {
 export function createConfiguredSettlement(store: JobStore, cfg: Config): JobSettlement {
   return createJobSettlement(store, createSettler(cfg), {
     screenshotsDir: cfg.SCREENSHOTS_DIR,
+    // A running check may still finish after its deadline (a late INCONCLUSIVE report is free): wait out its timeout.
+    runningGraceMs: cfg.WORKER_TIMEOUT_MS + 60_000,
     ...(cfg.PAYMENT_SETTLE_TIMEOUT_MS ? { timeoutMs: cfg.PAYMENT_SETTLE_TIMEOUT_MS } : {}),
   })
 }

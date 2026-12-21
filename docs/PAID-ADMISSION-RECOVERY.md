@@ -44,8 +44,14 @@ These rules hold for every paid job, over HTTP and MCP:
    or INCONCLUSIVE status, is never charged and is released (withheld). Page
    text extraction is always PASS, so it is always charged. Expiry never
    discards a finished report: the expiry release applies only to the status
-   the sweep observed, a held report that cannot be read this time stays
-   pending for up to two more sweeps before it is released, and a held
+   the sweep observed, and a check the worker is still running is left alone
+   past its deadline until the worker's timeout (`WORKER_TIMEOUT_MS` plus a
+   minute) has passed, so a late INCONCLUSIVE report is free while a late
+   PASS or FAIL report is released unpaid. A held report that cannot be read
+   because of an I/O error that may pass (EIO, EBUSY, EMFILE and similar) is
+   never discarded on it: one attempt per job at a time, retried at least five
+   seconds apart, and only the third failed read lets the ordinary release
+   apply. A tampered, missing or unparseable report is final at once. A held
    INCONCLUSIVE report is waived even after the authorization deadline.
 7. **Uncertain is held, never guessed.** If a settle throws, times out or does
    not report success, the row becomes `unknown`: the report stays withheld,

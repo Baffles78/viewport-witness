@@ -134,7 +134,9 @@ describe('ninth review', () => {
     const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
     const deadline = store.getJob(id)!.settleDeadline!
     expect(await createJobSettlement(store, { settle }, { now: () => deadline - 1 }).sweep()).toBe(0)
-    expect(await createJobSettlement(store, { settle }, { now: () => deadline }).sweep()).toBe(1)
+    // The worker may still finish a running check (its late INCONCLUSIVE report is free): wait out its timeout first.
+    expect(await createJobSettlement(store, { settle }, { now: () => deadline }).sweep()).toBe(0)
+    expect(await createJobSettlement(store, { settle }, { now: () => deadline + 5 * 60_000 }).sweep()).toBe(1)
     expect(settle).not.toHaveBeenCalled()
     expect(store.getJob(id)).toMatchObject({ status: 'failed', settlementState: 'released', error: 'payment_authorization_expired' })
     // A worker finishing it afterwards delivers nothing and charges nothing.
@@ -168,7 +170,7 @@ describe('tenth review', () => {
     const id = 'cccccccc-0000-4000-8000-000000000021'
     admitRunning(id)
     const deadline = store.getJob(id)!.settleDeadline!
-    expect(await createJobSettlement(store, { settle: vi.fn() }, { now: () => deadline }).sweep()).toBe(1)
+    expect(await createJobSettlement(store, { settle: vi.fn() }, { now: () => deadline + 5 * 60_000 }).sweep()).toBe(1)
     mkdirSync(path.join(dir, id), { recursive: true })
     writeFileSync(path.join(dir, id, 'shot.png'), Buffer.alloc(64))
     await new RetentionManager(store, dir, 0).runCleanup()

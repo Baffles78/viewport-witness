@@ -4,6 +4,7 @@ import { FeedbackStore, initializeFeedback } from './db/feedback.js'
 import { QuickstartStore } from './db/quickstart.js'
 import { initializeGrowth } from './db/growth-schema.js'
 import { SETTLEMENT_COLUMNS, SettlementStore, type AdmissionResult, type HeldAuthorization } from './db/settlement.js'
+import { settlementRecordFields, type SettlementRow } from './db/settlement-row.js'
 import type { JobKind, JobRecord, JobStatus } from './types.js'
 import {
   growthContext,
@@ -773,7 +774,7 @@ function rowToArchive(row: RawArchiveRow): ArchiveSnapshotRecord {
   }
 }
 
-interface RawJobRow {
+interface RawJobRow extends SettlementRow {
   id: string
   url: string
   status: string
@@ -790,12 +791,6 @@ interface RawJobRow {
   kind: string
   request_json: string
   baseline_job_id: string | null
-  settlement_state?: string | null
-  settlement_network?: string | null
-  settlement_tx?: string | null
-  settlement_note?: string | null
-  payment_proof?: string | null
-  settle_deadline?: number | null; report_digest?: string | null
 }
 
 function rowToRecord(row: RawJobRow): JobRecord {
@@ -822,12 +817,7 @@ function rowToRecord(row: RawJobRow): JobRecord {
     kind: (row.kind ?? 'check') as JobKind,
     request,
     baselineJobId: row.baseline_job_id ?? null,
-    settlementState: (row.settlement_state ?? null) as JobRecord['settlementState'],
-    settlementNetwork: row.settlement_network ?? null,
-    settlementTx: row.settlement_tx ?? null,
-    settlementNote: row.settlement_note ?? null,
-    paymentProof: row.payment_proof ?? null,
-    settleDeadline: row.settle_deadline ?? null, reportDigest: row.report_digest ?? null,
+    ...settlementRecordFields(row),
   }
 }
 

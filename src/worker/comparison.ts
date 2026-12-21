@@ -2,6 +2,7 @@ import { hasLimitedScan, renderedOrigin } from '../report-coverage.js'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { createHash } from 'node:crypto'
+import { expectedReportDigest } from '../report-reader.js'
 import { PNG } from 'pngjs'
 import pixelmatch from 'pixelmatch'
 import type { JobStore } from '../db.js'
@@ -29,7 +30,8 @@ export async function buildComparison(
   }
   // A paid baseline must be the exact report its payment decision was made on.
   const raw = await fs.readFile(baselineJob.reportPath)
-  if (baselineJob.reportDigest && createHash('sha256').update(raw).digest('hex') !== baselineJob.reportDigest) {
+  const expected = expectedReportDigest(baselineJob)
+  if (expected !== undefined && createHash('sha256').update(raw).digest('hex') !== expected) {
     throw new Error('baseline_unavailable')
   }
   const baseline = JSON.parse(raw.toString('utf8')) as QAReport
