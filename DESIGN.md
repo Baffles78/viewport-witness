@@ -49,7 +49,7 @@ Rules:
 | h3 | Archivo 600 | 1.1875rem | Sentence case |
 | Body | Archivo 400 | 1.0625rem, line-height 1.55 | Max 68ch |
 | Stamps | Archivo 800, width 125, uppercase | 1.5rem to 3rem | Only the verdict word from the report (PASS or FAIL) |
-| Evidence | IBM Plex Mono 400/500 | 0.875rem to 0.9375rem | Viewport sizes (`390x844`), selectors, axe rule IDs, timings, prices in USDC, commands |
+| Evidence | IBM Plex Mono 400/500 | 0.875rem to 0.9375rem | Viewport sizes (`375x812`), selectors, axe rule IDs, timings, prices in USDC, commands |
 
 - Archivo (variable width and weight) and IBM Plex Mono are SIL OFL; self-host woff2 subsets. Preload Archivo only.
 - Define a measured fallback `@font-face` (`size-adjust`, `ascent-override`, `descent-override`) and verify with a blocked-font test; `font-size-adjust: from-font` on body helps but isn't enough alone; `text-wrap: balance` on headings. Sizes in `rem`.
@@ -64,7 +64,7 @@ Rules:
 
 ## Layout
 
-- Mobile first. Design breakpoints are 375, 768 and 1280px. These are separate from capture sizes: the release demo captures 375x812, 812x375 and 1440x900, and frame captions show whatever the report actually used. Max width 1200px.
+- Mobile first. Validate every page at the product's own three viewports from `VIEWPORTS` in `src/types.ts`: phone portrait 375x812, phone landscape 812x375, desktop 1440x900. Add 768px as an extra layout breakpoint for tablets; it doesn't replace any of the three. Frame captions show whatever size the report actually used. Max width 1200px.
 - **Contact strip.** Three frames in a row on desktop, sized to their real aspect ratios so they line up on the bottom edge. On phones they become a native horizontal scroll-snap strip with visible frame numbers, which works with no script. Next/previous buttons are added by script only when scripting is allowed; until then, frame numbers are in-page links (`#frame-1` …) that jump to each frame.
 - `/agents` order: hero (h1, one sentence, contact strip, "Run the free preview" + "Read the quickstart") → what a run returns (an annotated sample report) → choose a tool by intent (a table of the six tools: what it answers, price, sample call) → install for Claude Code / Codex / Cursor (tabs) → machine-readable discovery links → footer.
 - `/quickstart`: numbered steps (it is a real sequence), each with one command block and the expected output under it.
@@ -105,7 +105,7 @@ The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is 
 
 - Real captures only, made by Viewport Witness itself from `examples/release-demo/broken.html` and `fixed.html`. Regenerate them when the product's output changes; label them as sample pages.
 - No illustrations, robots, eyes, magnifying glasses, or AI sparkle icons.
-- Formats: AVIF/WebP via `<picture>`, explicit `width`/`height`. Measure the LCP element at 375px and 1280px; give `fetchpriority="high"` to that frame only if a frame is the LCP (the h1 may be on phones); other visible frames load normally; samples below the fold use `loading="lazy"`.
+- Formats: AVIF/WebP via `<picture>`, explicit `width`/`height`. Measure the LCP element at 375x812 and 1440x900; give `fetchpriority="high"` to that frame only if a frame is the LCP (the h1 may be on phones); other visible frames load normally; samples below the fold use `loading="lazy"`.
 
 ## Never do
 
@@ -122,7 +122,7 @@ The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is 
 
 ## Performance and accessibility budget
 
-The product checks other people's pages for these things, so its own pages must pass them, and the refresh should be verified with Viewport Witness itself.
+The product checks other people's pages for these things, so its own pages must pass them, and the refresh should be verified with Viewport Witness itself at 375x812, 812x375 and 1440x900.
 
 Targets at the 75th percentile, mid-range phone on 4G:
 - LCP under 2.0s on the measured LCP element; each contact-strip frame under 90 KB AVIF.
