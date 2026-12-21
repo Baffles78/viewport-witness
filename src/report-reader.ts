@@ -1,5 +1,6 @@
 import { open, realpath, lstat } from 'node:fs/promises'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import type { JobRecord, QAReport, StoredReport } from './types.js'
 import { reportDeliverable } from './payment/delivery.js'
 const REPORT_BASENAME = /^report(?:-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?\.json$/
@@ -14,6 +15,29 @@ export async function readBrowserReport(job: JobRecord, screenshotsDir: string):
 export async function readStoredReport(job: JobRecord, screenshotsDir: string): Promise<StoredReport> {
   // Defense in depth: a paid report is never read for delivery before settlement.
   if (!reportDeliverable(job)) throw Error('report_unavailable')
+  return deliveredExpiry(job, await readReportFile(job, screenshotsDir))
+}
+
+/**
+ * A late-settled paid report is kept as long as its job, so it states that
+ * expiry. A browser report's content hash covers expiresAt, so it is
+ * recomputed, but only when the stored hash was intact.
+ */
+function deliveredExpiry(job: JobRecord, report: StoredReport): StoredReport {
+  if (job.settlementState !== 'settled' || typeof report.expiresAt !== 'string') return report
+  if (!(job.expiresAt > Date.parse(report.expiresAt))) return report
+  const expiresAt = new Date(job.expiresAt).toISOString()
+  if (report.kind === 'extract' || report.kind === 'security') return { ...report, expiresAt }
+  const { contentHash, ...body } = report
+  if (sha256(JSON.stringify(body)) !== contentHash) return report
+  const updated = { ...body, expiresAt }
+  return { ...updated, contentHash: sha256(JSON.stringify(updated)) } as StoredReport
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/** The bounded, validated report file, with no delivery check (also used before settling). */
+export async function readReportFile(job: JobRecord, screenshotsDir: string): Promise<StoredReport> {
   const root = path.resolve(screenshotsDir),
     jobRoot = path.resolve(root, job.id)
   if (
@@ -51,10 +75,6 @@ export async function readStoredReport(job: JobRecord, screenshotsDir: string): 
       !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind)
     )
       throw Error('report_unavailable')
-    // A late-settled paid report is kept as long as its job: say so, not the original expiry.
-    if (job.settlementState === 'settled' && typeof report.expiresAt === 'string' && job.expiresAt > Date.parse(report.expiresAt)) {
-      report.expiresAt = new Date(job.expiresAt).toISOString()
-    }
     return report as StoredReport
   } finally {
     await file.close()

@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { PaymentPayload, PaymentRequirements } from '@x402/core/types'
 import { JobStore } from '../src/db.js'
@@ -16,7 +17,7 @@ import { settleDeadlineFor } from '../src/payment/admission.js'
 import { createJobSettlement, settlementEvidenceProblem, type Settler } from '../src/payment/settlement.js'
 import { runReconcile } from '../src/payment-reconcile-cli.js'
 import { admissionPausedBody } from '../src/payment/admission.js'
-import { paymentHoldBody, EXPIRED_BEFORE_START_DETAIL, NOT_SETTLED_DETAIL, RESTART_DETAIL } from '../src/payment/delivery.js'
+import { paymentHoldBody, EXPIRED_BEFORE_FINISH_DETAIL, EXPIRED_BEFORE_START_DETAIL, NOT_SETTLED_DETAIL, RESTART_DETAIL } from '../src/payment/delivery.js'
 import { readStoredReport } from '../src/report-reader.js'
 import { createDeliveredArchiver } from '../src/payment/archive-delivered.js'
 import type { ArchiveManager } from '../src/archive.js'
@@ -234,14 +235,19 @@ describe('late reconciliation', () => {
     mkdirSync(path.join(shots, jobId), { recursive: true })
     const reportPath = path.join(shots, jobId, 'report.json')
     const original = new Date(Date.now() - 86_400_000).toISOString()
-    writeFileSync(reportPath, JSON.stringify(makeReport({ id: jobId, expiresAt: original })))
+    const body: Partial<ReturnType<typeof makeReport>> = makeReport({ id: jobId, expiresAt: original })
+    delete body.contentHash
+    const hash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+    writeFileSync(reportPath, JSON.stringify({ ...body, contentHash: hash(body) }))
     store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
     store.settlement.holdCompletedCheck(jobId, reportPath)
     store.settlement.beginSettlement(jobId)
     store.markSettlementUnknown(jobId, 'settle_timeout')
     expect(store.recordSettlement(jobId, { network: NET, transaction: TX })).toBe(true)
     const job = store.getJob(jobId)!
-    expect((await readStoredReport(job, shots)).expiresAt).toBe(new Date(job.expiresAt).toISOString())
+    const { contentHash, ...served } = await readStoredReport(job, shots)
+    expect(served.expiresAt).toBe(new Date(job.expiresAt).toISOString())
+    expect(contentHash).toBe(hash(served)) // integrity hash still matches what is served
     const capture = vi.fn(async () => null)
     await createDeliveredArchiver(store, { capture } as unknown as ArchiveManager, shots)()
     expect(capture).toHaveBeenCalledTimes(1)
@@ -255,5 +261,103 @@ describe('released payment explanations', () => {
     expect(view({ settlementState: 'released', error: 'payment_authorization_expired' })?.['detail']).toBe(EXPIRED_BEFORE_START_DETAIL)
     expect(view({ settlementState: 'released', error: 'payment_authorization_lost_on_restart' })?.['detail']).toBe(RESTART_DETAIL)
     expect(view({ settlementState: 'rejected', error: 'payment_not_settled', reportPath: '/r.json' })?.['detail']).toBe(NOT_SETTLED_DETAIL)
+  })
+})
+
+describe('settlement receipts (third review)', () => {
+  const pay = async (transaction: string) => {
+    const { jobId } = admit()
+    completed(jobId)
+    await createJobSettlement(store, { settle: async () => ({ success: true, transaction, network: NET }) }).settleFinishedJob(jobId)
+    return store.getJob(jobId)!
+  }
+
+  it('treats EVM hashes case-insensitively, and the receipt outlives the job', async () => {
+    const first = await pay(TX)
+    expect(first.status).toBe('complete')
+    expect((await pay(TX.toUpperCase().replace('0X', '0x'))).settlementNote).toBe('settle_transaction_reused')
+    // Delete the first job the way expiry cleanup does, then try its transaction again.
+    store.updateJobStatus(first.id, 'complete', {})
+    ;(store as unknown as { conn: { prepare(s: string): { run(...a: unknown[]): void } } }).conn
+      .prepare('UPDATE jobs SET expires_at = 0 WHERE id = ?').run(first.id)
+    expect(store.deleteJob(first.id)).toBe(true)
+    const { jobId } = admit()
+    makeUnknown(store, jobId)
+    const out: string[] = []
+    expect(runReconcile(['settled', jobId, '--tx', TX], store, (l) => out.push(l))).toBe(2)
+    expect(store.recordSettlement(jobId, { network: NET, transaction: TX })).toBe(false)
+  })
+
+  it('refuses undecodable Solana evidence without throwing', () => {
+    expect(settlementEvidenceProblem('solana:x', 'solana:x', '0OIl'.repeat(22))).toBe('settle_transaction_malformed')
+    const { jobId } = admit({ network: 'solana:x' })
+    makeUnknown(store, jobId)
+    expect(runReconcile(['settled', jobId, '--tx', '0OIl'.repeat(22)], store, () => {})).toBe(2)
+  })
+})
+
+describe('legacy paid rows and storage', () => {
+  it('keeps an unexpired legacy paid job and its key through storage cleanup', async () => {
+    const shots = path.join(dir, 'shots')
+    const jobId = id()
+    store.createJob({ id: jobId, url: 'https://example.com', idempotencyKey: 'legacy-key', paymentId: 'pid_legacy', expiresAt: Date.now() + 1e6 })
+    store.updateJobStatus(jobId, 'complete', {})
+    mkdirSync(path.join(shots, jobId), { recursive: true })
+    writeFileSync(path.join(shots, jobId, 'shot.png'), Buffer.alloc(64))
+    await new RetentionManager(store, shots, 0).runCleanup()
+    expect(store.getJobByIdempotencyKey('legacy-key')?.id).toBe(jobId)
+    expect(store.deleteJob(jobId)).toBe(false)
+  })
+})
+
+describe('settle guard edges', () => {
+  it('releases a claim the clock passed before it was sent', async () => {
+    const { jobId } = admit()
+    completed(jobId)
+    const deadline = store.getJob(jobId)!.settleDeadline!
+    const times = [deadline - 2, deadline - 1] // first check, claim; then the clock has moved on
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    expect(await createJobSettlement(store, { settle }, { now: () => times.shift() ?? deadline }).settleFinishedJob(jobId)).toBe('released')
+    expect(settle).not.toHaveBeenCalled()
+    expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', status: 'failed' })
+  })
+
+  it('never charges for a report that cannot be read back', async () => {
+    const { finishCheck } = await import('../src/payment/settlement.js')
+    const shots = path.join(dir, 'shots')
+    const { jobId } = admit()
+    store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
+    mkdirSync(path.join(shots, jobId), { recursive: true })
+    const reportPath = path.join(shots, jobId, 'report.json')
+    writeFileSync(reportPath, Buffer.alloc(2 * 1024 * 1024 + 10, 32))
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    const settlement = createJobSettlement(store, { settle })
+    expect(await finishCheck(store, settlement, store.getJob(jobId)!, reportPath, shots)).toBe(false)
+    expect(settle).not.toHaveBeenCalled()
+    expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
+  })
+
+  it('explains an expiry during a retried attempt', () => {
+    expect(paymentHoldBody({ id: 'j', createdAt: Date.now(), status: 'failed', reportPath: null, startedAt: Date.now(), retryCount: 1,
+      settlementState: 'released', error: 'payment_authorization_expired' } as never, 'production')?.['detail']).toBe(EXPIRED_BEFORE_FINISH_DETAIL)
+  })
+})
+
+describe('archive backlog', () => {
+  it('skips jobs it already tried, so older reconciled reports still get captured', async () => {
+    const ids = Array.from({ length: 52 }, () => admit().jobId)
+    ids.forEach((jobId, i) => {
+      mkdirSync(path.join(dir, jobId), { recursive: true })
+      writeFileSync(path.join(dir, jobId, 'report.json'), JSON.stringify(makeReport({ id: jobId })))
+      completed(jobId)
+      store.settlement.beginSettlement(jobId)
+      store.recordSettlement(jobId, { network: NET, transaction: '0x' + i.toString(16).padStart(64, '0') })
+    })
+    const captured: string[] = []
+    const archive = { capture: async (job: { id: string }) => { captured.push(job.id); return null } } as unknown as ArchiveManager
+    const sweep = createDeliveredArchiver(store, archive, dir)
+    await sweep()
+    await sweep()
+    expect(new Set(captured).size).toBe(52)
   })
 })

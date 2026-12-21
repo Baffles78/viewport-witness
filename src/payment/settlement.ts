@@ -16,6 +16,10 @@
 import type { PaymentPayload, PaymentRequirements } from '@x402/core/types'
 import { isSignature } from '@solana/kit'
 import { describePayment } from './identity.js'
+import { AUTHORIZATION_EXPIRED } from './delivery.js'
+import { readReportFile } from '../report-reader.js'
+
+export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
 import type { JobRecord } from '../types.js'
 
@@ -28,7 +32,6 @@ export interface Settler {
 
 export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'unknown' | 'busy'
 
-export const AUTHORIZATION_EXPIRED = 'payment_authorization_expired'
 
 /** Only locally defined text is stored: facilitator messages can echo signed payment data. */
 function safeReason(reason: unknown): string {
@@ -43,8 +46,16 @@ export function settlementEvidenceProblem(expectedNetwork: string, network: stri
   if (network !== expectedNetwork) return 'settle_network_mismatch'
   const valid = network.startsWith('eip155:')
     ? /^0x[0-9a-fA-F]{64}$/.test(transaction)
-    : network.startsWith('solana:') && isSignature(transaction)
+    : network.startsWith('solana:') && solanaSignature(transaction)
   return valid ? null : 'settle_transaction_malformed'
+}
+
+function solanaSignature(value: string): boolean {
+  try {
+    return isSignature(value)
+  } catch {
+    return false // undecodable base58 is malformed evidence, not a crash
+  }
 }
 
 /** A facilitator response that names a different payer or amount than the authorized payment. */
@@ -104,6 +115,11 @@ export function createJobSettlement(
       }
       return 'busy'
     }
+    // Re-read the clock after the claim: a slow store can push it past the
+    // deadline. Nothing was sent yet, so the claim is released unpaid.
+    if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now())) {
+      return store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'busy'
+    }
     let timer: NodeJS.Timeout | undefined
     try {
       const result = await Promise.race([
@@ -121,7 +137,7 @@ export function createJobSettlement(
         const problem =
           settlementEvidenceProblem(expected, network, String(result.transaction)) ??
           responseContradicts(result, authorization.payload, authorization.requirements as { amount?: unknown }) ??
-          (store.settlement.transactionUsedBy(String(result.transaction), jobId) ? 'settle_transaction_reused' : null)
+          (store.settlement.transactionUsedBy(network, String(result.transaction), jobId) ? 'settle_transaction_reused' : null)
         if (problem) {
           // Contradictory evidence is held for an operator, never delivered on.
           store.settlement.markUnknown(jobId, problem)
@@ -192,9 +208,14 @@ export async function finishCheck(
   settlement: JobSettlement | null,
   job: JobRecord,
   reportPath: string,
+  screenshotsDir: string,
 ): Promise<boolean> {
   if (job.settlementState !== 'authorized') {
     store.updateJobStatus(job.id, 'complete', { completedAt: Date.now(), reportPath })
+  } else if (!(await readReportFile({ ...job, reportPath }, screenshotsDir).then(() => true, () => false))) {
+    // Never charge for a report the buyer could not then read.
+    store.updateJobStatus(job.id, 'failed', { completedAt: Date.now(), error: 'report_unreadable' })
+    await settlement?.settleFinishedJob(job.id)
   } else if (store.settlement.holdCompletedCheck(job.id, reportPath)) {
     await settlement?.settleFinishedJob(job.id)
   }

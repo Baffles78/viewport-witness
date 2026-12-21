@@ -58,11 +58,30 @@ const UNRESOLVED = "('settling','unknown')"
 // Admission reserves capacity for every payment that may still be collected.
 const RESERVED = "('authorized','settling','unknown')"
 
+/** EVM hashes are case-insensitive hex; Solana signatures are case-sensitive base58. */
+export function canonicalTransaction(network: string, transaction: string): string {
+  const tx = transaction.trim().slice(0, 200)
+  return network.startsWith('eip155:') ? tx.toLowerCase() : tx
+}
+
 export class SettlementStore {
   constructor(
     private readonly conn: DatabaseSync,
     private readonly deps: SettlementDeps,
   ) {}
+
+  /**
+   * One transaction pays for one job, for good: receipts outlive job
+   * retention. Existing settled rows are backfilled (first job wins).
+   */
+  migrate(): void {
+    this.conn.exec(`CREATE TABLE IF NOT EXISTS settlement_receipts (
+      transaction_id TEXT PRIMARY KEY, network TEXT NOT NULL, job_id TEXT NOT NULL, recorded_at INTEGER NOT NULL)`)
+    this.conn.exec(`INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at)
+      SELECT CASE WHEN settlement_network LIKE 'eip155:%' THEN lower(trim(settlement_tx)) ELSE trim(settlement_tx) END,
+        COALESCE(settlement_network, ''), id, COALESCE(settlement_updated_at, created_at)
+      FROM jobs WHERE settlement_tx IS NOT NULL ORDER BY created_at ASC`)
+  }
 
   countUnresolved(customerId?: string, states = UNRESOLVED): number {
     const row = (customerId
@@ -239,36 +258,66 @@ export class SettlementStore {
    * a legacy row admitted before its work ran is queued. Idempotent.
    */
   recordSettlement(id: string, settlement: { network: string; transaction: string }): boolean {
-    const result = this.conn
-      .prepare(
-        `UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ?,
-           settlement_updated_at = ?,
-           expires_at = MAX(expires_at, ? + (expires_at - created_at)),
-           status = CASE
-             WHEN status = 'payment_pending' AND report_path IS NOT NULL THEN 'complete'
-             WHEN status = 'payment_pending' THEN 'queued'
-             ELSE status END
-         WHERE id = ? AND settlement_state IN ${UNRESOLVED}
-           AND NOT EXISTS (SELECT 1 FROM jobs other WHERE other.settlement_tx = ? AND other.id <> ?)`,
-      )
-      .run(settlement.network.slice(0, 100), settlement.transaction.slice(0, 200), Date.now(), Date.now(), id,
-        settlement.transaction.slice(0, 200), id)
-    const changed = Number(result.changes) === 1
+    const network = settlement.network.slice(0, 100)
+    const tx = canonicalTransaction(network, settlement.transaction)
+    let changed = false
+    this.conn.exec('BEGIN IMMEDIATE')
+    try {
+      const owner = this.transactionOwner(tx)
+      if (owner === null || owner === id) {
+        const now = Date.now()
+        const result = this.conn
+          .prepare(
+            `UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ?,
+               settlement_updated_at = ?,
+               expires_at = MAX(expires_at, ? + (expires_at - created_at)),
+               status = CASE
+                 WHEN status = 'payment_pending' AND report_path IS NOT NULL THEN 'complete'
+                 WHEN status = 'payment_pending' THEN 'queued'
+                 ELSE status END
+             WHERE id = ? AND settlement_state IN ${UNRESOLVED}`,
+          )
+          .run(network, tx, now, now, id)
+        changed = Number(result.changes) === 1
+        if (changed) {
+          this.conn
+            .prepare('INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at) VALUES (?, ?, ?, ?)')
+            .run(tx, network, id, now)
+        }
+      }
+      this.conn.exec('COMMIT')
+    } catch (error) {
+      this.conn.exec('ROLLBACK')
+      throw error
+    }
     this.deps.authorizations.delete(id)
     if (changed) {
       this.deps.recordJobGrowth(id, 'accepted_paid_job')
       if (this.deps.getJob(id)?.status === 'complete') this.deps.recordJobGrowth(id, 'job_complete')
     }
     const job = changed ? null : this.deps.getJob(id)
-    return changed || (job?.settlementState === 'settled' && job.settlementTx === settlement.transaction.slice(0, 200))
+    return changed || (job?.settlementState === 'settled' && job.settlementTx === tx)
   }
 
-  /** The other job already settled by this transaction, if any: one transaction pays for one job. */
-  transactionUsedBy(transaction: string, exceptId: string): string | null {
+  private transactionOwner(canonicalTx: string): string | null {
     const row = this.conn
-      .prepare('SELECT id FROM jobs WHERE settlement_tx = ? AND id <> ? LIMIT 1')
-      .get(transaction.slice(0, 200), exceptId) as { id: string } | undefined
-    return row?.id ?? null
+      .prepare('SELECT job_id FROM settlement_receipts WHERE transaction_id = ?')
+      .get(canonicalTx) as { job_id: string } | undefined
+    return row?.job_id ?? null
+  }
+
+  /** The other job (even a deleted one) already settled by this transaction: one transaction pays for one job. */
+  transactionUsedBy(network: string, transaction: string, exceptId: string): string | null {
+    const owner = this.transactionOwner(canonicalTransaction(network, transaction))
+    return owner !== null && owner !== exceptId ? owner : null
+  }
+
+  /** A claimed settle that was never sent (its deadline passed first) goes back to be released. */
+  releaseUnsentClaim(id: string, reason: string): boolean {
+    this.conn
+      .prepare(`UPDATE jobs SET settlement_state = 'authorized' WHERE id = ? AND settlement_state = 'settling'`)
+      .run(id)
+    return this.release(id, reason)
   }
 
   /**
@@ -280,22 +329,24 @@ export class SettlementStore {
     const row = this.conn
       .prepare(
         `SELECT 1 AS kept FROM jobs WHERE id = ? AND (settlement_state IN ${RESERVED}
-           OR (settlement_state = 'settled' AND expires_at > ?))`,
+           OR (settlement_state = 'settled' AND expires_at > ?)
+           OR (settlement_state IS NULL AND payment_id IS NOT NULL AND expires_at > ?))`,
       )
-      .get(id, now)
+      .get(id, now, now)
     return row !== undefined
   }
 
   /** Settled browser reports from the last week that have no archive copy yet. */
-  listDeliveredWithoutArchive(now = Date.now()): string[] {
+  listDeliveredWithoutArchive(now = Date.now(), skip: string[] = []): string[] {
     const rows = this.conn
       .prepare(
         `SELECT id FROM jobs j WHERE settlement_state = 'settled' AND status = 'complete' AND settlement_updated_at > ?
            AND kind IN ('check', 'verify', 'compare')
            AND NOT EXISTS (SELECT 1 FROM archive_snapshots a WHERE a.source_job_id = j.id)
+           AND id NOT IN (SELECT value FROM json_each(?))
          ORDER BY settlement_updated_at DESC LIMIT 50`,
       )
-      .all(now - 7 * 86_400_000) as Array<{ id: string }>
+      .all(now - 7 * 86_400_000, JSON.stringify(skip)) as Array<{ id: string }>
     return rows.map((row) => row.id)
   }
 

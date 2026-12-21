@@ -149,29 +149,39 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   network and be a well-formed transaction id (EVM `0x` + 64 hex; a Solana
   signature as the Solana SDK validates it); a payer or amount the facilitator
   reports must match the authorization; and one transaction settles one job
-  only (checked in the same SQL update that records it). Anything else is held
+  only, for good: a `settlement_receipts` table (EVM hashes lower-cased,
+  Solana signatures kept as is) is written in the same transaction as the
+  settlement and outlives job retention. Existing settled rows are backfilled
+  at start-up. Anything else is held
   as `unknown` (`settle_network_mismatch`, `settle_transaction_malformed`,
   `settle_payer_mismatch`, `settle_amount_mismatch`, `settle_transaction_reused`)
   and the report stays withheld. The reconcile CLI applies the same checks.
-- The settle deadline is part of the atomic `authorized -> settling` claim, so
-  a settle is never dispatched after it; a lapsed claim is released unpaid.
+- The settle deadline is part of the atomic `authorized -> settling` claim, and
+  the clock is read again after the claim; a claim that lapsed before anything
+  was sent is released unpaid.
+- Before a paid report is held for settlement it is read back with the same
+  size and structure checks used to serve it. A report that cannot be read is
+  a failed check (`report_unreadable`), released unpaid.
 - `settlement_note` stores only locally defined reasons (`settle_timeout`,
   `settle_exception`, `settle_not_success:<code>`). Facilitator messages are
   never stored, because some echo the signed payment.
 - Storage cleanup (expiry and the storage ceiling) never deletes a job whose
   payment is `authorized`, `settling` or `unknown`, nor its screenshots, and
   `deleteJob` refuses such rows inside its transaction. The storage ceiling
-  also keeps settled paid jobs until they expire, so their idempotency keys
+  also keeps settled paid jobs (and legacy paid rows with a payment id) until
+  they expire, and `deleteJob` refuses them, so their idempotency keys
   keep stopping a buyer from paying twice. When kept paid jobs leave storage
   over `MAX_STORAGE_GB`, new paid work gets 503 `payment_admission_paused`
   before any facilitator call (nothing charged) until a cleanup run finds
   storage back under the ceiling. Cleanup runs at start-up and hourly, so the
   pause can lag storage by up to an hour.
 - A report released late (by the sweep or operator reconciliation) is served
-  with the job's extended expiry, and the server's minute sweep gives it the
-  archive copy the worker would have made.
+  with the job's extended expiry. A browser report's `contentHash` covers
+  `expiresAt`, so it is recomputed when the stored hash is intact (otherwise
+  the report is served unchanged). The server's minute sweep gives it the
+  archive copy the worker would have made, trying each job once per process.
 - Released payments explain what happened: authorization expired before the
-  check started, expired after it finished, lost on restart, check failed, or
-  confirmed not collected.
+  check started, before it could finish, or after it finished; lost on
+  restart; check failed; or confirmed not collected.
 - The settle deadline uses the earliest expiry of every authorization in the
   envelope (Permit2 `deadline` and EIP-3009 `validBefore`).

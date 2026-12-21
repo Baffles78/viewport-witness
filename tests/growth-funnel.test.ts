@@ -190,7 +190,9 @@ describe('anonymous unique job lifecycle', () => {
     try {
       create(store, 'delete')
       store.updateJobStatus('delete', 'complete')
-      store.deleteJob('delete')
+      // Paid rows are deleted only once expired (storage keeps their retry keys until then).
+      ;(store as unknown as { db: DatabaseSync }).db.prepare("UPDATE jobs SET expires_at = 0 WHERE id = 'delete'").run()
+      expect(store.deleteJob('delete')).toBe(true)
       expect(store.getJob('delete')).toBeNull()
       expect(count(store, 'job_complete')).toBe(1)
       const later = Date.now() + 30 * 86400000

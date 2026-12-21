@@ -67,7 +67,7 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
       out(`Refused: ${problem === 'settle_network_mismatch' ? `the payment was authorized on ${job.settlementNetwork}, not ${network}` : 'the transaction id is not valid for that network'}.`)
       return 2
     }
-    const usedBy = store.settlement.transactionUsedBy(tx, jobId)
+    const usedBy = store.settlement.transactionUsedBy(network, tx, jobId)
     if (usedBy) {
       out(`Refused: transaction ${tx} already settled job ${usedBy}; one transaction pays for one job.`)
       return 2

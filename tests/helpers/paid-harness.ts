@@ -206,5 +206,5 @@ export async function runCheck(
     ? { id, kind: job.kind, status: 'PASS', markdown: 'paid report body' }
     : makeReport({ id, kind: job.kind, url: 'https://example.com/paid-report-body' } as never)
   writeFileSync(reportPath, JSON.stringify(report))
-  return finishCheck(store, settlement, store.getJob(id)!, reportPath)
+  return finishCheck(store, settlement, store.getJob(id)!, reportPath, screenshotsDir)
 }

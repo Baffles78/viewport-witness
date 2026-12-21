@@ -14,12 +14,14 @@ export function createDeliveredArchiver(
   archive: ArchiveManager | null,
   screenshotsDir: string,
 ): () => Promise<void> {
+  // One attempt per job per process; tried jobs are skipped in the query, so a
+  // backlog of uncapturable or evicted snapshots cannot starve newer ones.
   const tried = new Set<string>()
   return async () => {
     if (!archive) return
     let ids: string[] = []
     try {
-      ids = store.settlement.listDeliveredWithoutArchive().filter((id) => !tried.has(id))
+      ids = store.settlement.listDeliveredWithoutArchive(Date.now(), [...tried])
     } catch {
       return
     }

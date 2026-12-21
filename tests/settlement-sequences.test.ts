@@ -4,7 +4,8 @@
  *
  * Contract checked after every event (docs/PAID-ADMISSION-RECOVERY.md):
  *  C1 A settle is dispatched at most once per paid job (no double charge).
- *  C2 A settle is dispatched only for a completed check whose report is held.
+ *  C2 A settle is dispatched only for a completed check whose report is held
+ *     and readable.
  *  C3 A failed check, or an expired authorization, is never settled.
  *  C4 A report is deliverable only once its payment is settled.
  *  C5 settled, released and rejected are terminal; a settled job stays complete.
@@ -19,13 +20,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { JobStore } from '../src/db.js'
 import { RetentionManager } from '../src/retention.js'
 import { createJobSettlement, finishCheck, refuseExpiredStart, type JobSettlement, type Settler } from '../src/payment/settlement.js'
 import { reportDeliverable } from '../src/payment/delivery.js'
 import type { JobRecord } from '../src/types.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
+import { makeReport } from './helpers/qa-report-fixtures.js'
 
 function rng(seed: number): () => number {
   let a = seed >>> 0
@@ -49,6 +51,14 @@ afterEach(() => vi.useRealTimers())
 
 /** How often the rarer branches ran, so the suite can prove it exercised them. */
 const coverage = { crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0 }
+
+function readable(file: string | null | undefined): boolean {
+  try {
+    return Boolean(file) && Boolean(JSON.parse(readFileSync(file!, 'utf8')))
+  } catch {
+    return false
+  }
+}
 
 interface Dispatch { id: string; state?: string | null; status?: string; report: boolean; expired: boolean }
 
@@ -83,7 +93,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       const job = store.getJob(id)
       // Observed here, asserted in check(): a throw here would be swallowed as a settle error.
       dispatches.push({
-        id, state: job?.settlementState, status: job?.status, report: Boolean(job?.reportPath),
+        id, state: job?.settlementState, status: job?.status, report: readable(job?.reportPath),
         expired: typeof job?.settleDeadline === 'number' && Date.now() >= job.settleDeadline,
       })
       dispatched.set(id, (dispatched.get(id) ?? 0) + 1)
@@ -174,7 +184,10 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       case 'complete':
         // Sometimes the process stops between holding the report and settling it.
         if (job.status === 'running') {
-          await finishCheck(store, random() < 0.3 ? null : settlement, job, path.join(dir, id, 'report.json'))
+          const reportPath = path.join(shots, id, 'report.json')
+          // Occasionally the stored report is unreadable: it must never be charged.
+          writeFileSync(reportPath, random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id })))
+          await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath, shots)
         }
         break
       case 'fail':

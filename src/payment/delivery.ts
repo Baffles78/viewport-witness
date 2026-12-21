@@ -7,8 +7,9 @@
  */
 
 import type { JobRecord } from '../types.js'
-import { AUTHORIZATION_EXPIRED } from './settlement.js'
 import { AUTHORIZED_PAYMENT_DETAIL, unresolvedPaymentBody } from './admission.js'
+
+export const AUTHORIZATION_EXPIRED = 'payment_authorization_expired'
 
 export function reportDeliverable(job: Pick<JobRecord, 'settlementState'>): boolean {
   return job.settlementState == null || job.settlementState === 'settled'
@@ -23,6 +24,9 @@ export const EXPIRED_DETAIL =
 export const EXPIRED_BEFORE_START_DETAIL =
   'The payment authorization expired before the check could start, so the check was not run and the payment was ' +
   'not collected. You were not charged. You may retry with a new payment.'
+export const EXPIRED_BEFORE_FINISH_DETAIL =
+  'The payment authorization expired before the check could finish, so no report is delivered and the payment was ' +
+  'not collected. You were not charged. You may retry with a new payment.'
 export const RESTART_DETAIL =
   'The service restarted before your payment could be collected, so it was released and no report is delivered. ' +
   'You were not charged. You may retry with a new payment.'
@@ -32,7 +36,10 @@ export const NOT_SETTLED_DETAIL =
 
 function releasedDetail(job: JobRecord): string {
   if (job.settlementState === 'rejected') return NOT_SETTLED_DETAIL
-  if (job.error === AUTHORIZATION_EXPIRED) return job.reportPath ? EXPIRED_DETAIL : EXPIRED_BEFORE_START_DETAIL
+  if (job.error === AUTHORIZATION_EXPIRED) {
+    if (job.reportPath) return EXPIRED_DETAIL
+    return job.startedAt || job.retryCount > 0 ? EXPIRED_BEFORE_FINISH_DETAIL : EXPIRED_BEFORE_START_DETAIL
+  }
   if (job.error === 'payment_authorization_lost_on_restart' || job.error === 'payment_authorization_unavailable') {
     return RESTART_DETAIL
   }

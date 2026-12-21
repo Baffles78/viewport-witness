@@ -228,7 +228,7 @@ export class WorkerRunner {
       controller.signal.throwIfAborted()
       clearTimeout(timeoutHandle)
       // A paid report is held until its payment settles (charge on success).
-      const delivered = await finishCheck(this.store, this.settlement, job, reportPath)
+      const delivered = await finishCheck(this.store, this.settlement, job, reportPath, this.screenshotsDir)
       if (delivered && report.kind !== 'extract' && report.kind !== 'security') {
         await this.secondaryArchive.capture(job, report as QAReport)
       }

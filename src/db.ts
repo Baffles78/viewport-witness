@@ -113,12 +113,12 @@ export class JobStore {
     if (!columns.some((column) => column.name === 'baseline_job_id')) {
       this.conn.exec('ALTER TABLE jobs ADD COLUMN baseline_job_id TEXT')
     }
-    // Paid settlement record. NULL for test-mode and legacy rows.
-    for (const [name, type] of SETTLEMENT_COLUMNS) {
+    for (const [name, type] of SETTLEMENT_COLUMNS) { // paid settlement record; NULL for test-mode and legacy rows
       if (!columns.some((column) => column.name === name)) {
         this.conn.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`)
       }
     }
+    this.settlement.migrate()
     this.conn.exec(
       'CREATE INDEX IF NOT EXISTS idx_jobs_settlement_state ON jobs(settlement_state) WHERE settlement_state IS NOT NULL',
     )
@@ -566,11 +566,11 @@ export class JobStore {
     return rows.map(rowToRecord)
   }
 
-  /** Deletes a job unless its payment may still be collected; returns whether it was deleted. */
+  /** Deletes a job unless it is a paid job storage may not evict yet; returns whether it was deleted. */
   deleteJob(id: string): boolean {
     this.conn.exec('BEGIN IMMEDIATE')
     try {
-      const held = this.settlement.isHeld(id)
+      const held = this.settlement.protectedFromEviction(id)
       if (!held) for (const table of ['screenshots WHERE job_id', 'idempotency_keys WHERE job_id', 'jobs WHERE id'])
         this.conn.prepare(`DELETE FROM ${table} = ?`).run(id)
       this.conn.exec('COMMIT')
