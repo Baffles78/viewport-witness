@@ -15,6 +15,7 @@ import { fetchBoundedHtml, WEB_JOB_BUDGET_MS } from '../web-products.js'
 import { runBoundedWebAnalysis } from '../web-analysis-runner.js'
 import { persistReport } from './report-file.js'
 import { SecondaryArchive } from './secondary-archive.js'
+import { finishCheck, refuseExpiredStart, type JobSettlement } from '../payment/settlement.js'
 
 interface QueueItem {
   jobId: string
@@ -37,6 +38,7 @@ export class WorkerRunner {
     private readonly timeoutMs: number,
     private readonly paymentMode: string,
     archive: ArchiveManager | null = null,
+    private readonly settlement: JobSettlement | null = null,
   ) {
     this.secondaryArchive = new SecondaryArchive(archive)
   }
@@ -166,6 +168,7 @@ export class WorkerRunner {
         // ignore db errors during error handling
       }
     } finally {
+      void this.settlement?.settleFinishedJob(item.jobId) // releases a failed paid job unpaid
       this.currentJobId = null
       this.currentAbortController = null
       this.processing = false
@@ -200,6 +203,7 @@ export class WorkerRunner {
     // Only queued or retryable work may start. This prevents a duplicate queue
     // entry from rerunning finished work or starting an unpaid attempt.
     if (job.status !== 'queued' && job.status !== 'retryable') return
+    if (refuseExpiredStart(this.store, job)) return
 
     this.store.updateJobStatus(item.jobId, 'running', { startedAt: Date.now() })
 
@@ -223,11 +227,9 @@ export class WorkerRunner {
       const { report, reportPath } = await Promise.race([workPromise, timeoutPromise])
       controller.signal.throwIfAborted()
       clearTimeout(timeoutHandle)
-      this.store.updateJobStatus(item.jobId, 'complete', {
-        completedAt: Date.now(),
-        reportPath,
-      })
-      if (report.kind !== 'extract' && report.kind !== 'security') {
+      // A paid report is held until its payment settles (charge on success).
+      const delivered = await finishCheck(this.store, this.settlement, job, reportPath)
+      if (delivered && report.kind !== 'extract' && report.kind !== 'security') {
         await this.secondaryArchive.capture(job, report as QAReport)
       }
     } catch (err: unknown) {

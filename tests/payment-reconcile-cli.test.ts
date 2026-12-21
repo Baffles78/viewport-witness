@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { JobStore } from '../src/db.js'
 import { runReconcile } from '../src/payment-reconcile-cli.js'
+import { admitTestPayment, makeUnknown, startSettlement } from './helpers/paid-rows.js'
 
 let dir: string
 let store: JobStore
@@ -13,12 +14,12 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), 'vw-reconcile-'))
   store = new JobStore(path.join(dir, 'vw.db'))
   store.init()
-  store.admitPaymentAttempt({
+  admitTestPayment(store, {
     id: ID, url: 'https://example.com', kind: 'check', request: {},
     idempotencyKey: 'cli-key', paymentId: 'cli-p', network: 'eip155:8453',
     expiresAt: Date.now() + 60_000, unresolvedLimit: 5,
   })
-  store.markSettlementUnknown(ID, 'timeout')
+  makeUnknown(store, ID)
 })
 
 afterEach(() => {
@@ -42,11 +43,11 @@ describe('payment reconcile CLI', () => {
     expect(lines[0]).not.toContain('cli-p')
   })
 
-  it('records a settlement once and queues the original job', () => {
+  it('records a settlement once and releases the held report', () => {
     expect(run(['settled', ID, '--tx', 'short']).code).toBe(2)
     const ok = run(['settled', ID, '--tx', '0x' + 'a'.repeat(64)])
     expect(ok.code).toBe(0)
-    expect(store.getJob(ID)).toMatchObject({ status: 'queued', settlementState: 'settled' })
+    expect(store.getJob(ID)).toMatchObject({ status: 'complete', settlementState: 'settled' })
     expect(run(['settled', ID, '--tx', '0x' + 'a'.repeat(64)]).code).toBe(1)
     expect(run(['list']).lines).toEqual(['No unresolved payments.'])
   })
@@ -67,10 +68,11 @@ describe('payment reconcile CLI', () => {
   })
   it('refuses to act on a payment that is still settling', () => {
     const id = '12121212-1212-4121-8121-121212121212'
-    store.admitPaymentAttempt({
+    admitTestPayment(store, {
       id, url: 'https://example.com', kind: 'check', request: {},
       paymentId: 'cli-settling', network: 'eip155:8453', expiresAt: Date.now() + 60_000, unresolvedLimit: 5,
     })
+    startSettlement(store, id)
     expect(run(['unpaid', id, '--evidence', 'authorizationState unused after validBefore']).code).toBe(1)
     expect(run(['settled', id, '--tx', '0x' + 'c'.repeat(64)]).code).toBe(1)
     expect(store.getJob(id)).toMatchObject({ status: 'payment_pending', settlementState: 'settling' })

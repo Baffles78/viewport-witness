@@ -194,10 +194,11 @@ export const serviceSchemas = {
       paymentMode: { type: 'string', enum: ['test', 'testnet', 'production'] },
       paymentOutcome: {
         type: 'string',
-        enum: ['unresolved'],
+        enum: ['authorized', 'settling', 'unresolved', 'not_charged'],
         description:
-          'Present while settlement is not yet proven. Do not send another payment; poll pollUrl or repeat the request with the same payment.',
+          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is released once the payment settles. unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. not_charged: the check did not complete and the payment was never collected.',
       },
+      paymentDetail: { type: 'string' },
       detail: { type: 'string' },
     },
   },
@@ -220,7 +221,8 @@ export const serviceSchemas = {
       retryAfterSeconds: { type: 'integer', const: 5 },
       createdAt: { type: 'string', format: 'date-time' },
       pollUrl: { type: 'string' },
-      paymentOutcome: { type: 'string', enum: ['unresolved'] },
+      paymentOutcome: { type: 'string', enum: ['authorized', 'settling', 'unresolved'] },
+      paymentDetail: { type: 'string' },
       detail: { type: 'string' },
     },
   },
@@ -233,6 +235,8 @@ export const serviceSchemas = {
       nextAction: { type: 'string', const: 'stop' },
       createdAt: { type: 'string', format: 'date-time' },
       error: { type: 'string' },
+      paymentOutcome: { type: 'string', enum: ['not_charged'], description: 'A paid check that did not complete; the payment was never collected.' },
+      detail: { type: 'string' },
     },
   },
 } as const

@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Router } from 'express'
-import { unresolvedReplayBody } from '../../payment/admission.js'
+import { unresolvedReplayBody } from '../../payment/delivery.js'
+import { paymentAccepted } from '../../payment/index.js'
 import { Router as createRouter } from 'express'
 import { z } from 'zod'
 import type { Config } from '../../config.js'
@@ -124,7 +125,7 @@ export function createWebProductsRouter(
           req as Request & { webProductInput: { url: string; maxOutputTokens?: number } }
         ).webProductInput
         const settled = req.paymentResult
-        if (cfg.PAYMENT_MODE !== 'test' && (!settled?.settled || !settled.paymentId)) {
+        if (cfg.PAYMENT_MODE !== 'test' && (!paymentAccepted(settled) || !settled?.paymentId)) {
           res.status(402).json({ error: 'payment_required', code: 'payment_required' })
           return
         }
@@ -137,9 +138,9 @@ export function createWebProductsRouter(
           url: input.url,
           ...(input.maxOutputTokens ? { maxOutputTokens: input.maxOutputTokens } : {}),
           ...(key ? { idempotencyKey: key } : {}),
-          ...(settled?.settled && settled.paymentId ? { paymentId: settled.paymentId } : {}),
-          ...(settled?.settled && settled.customerId ? { customerId: settled.customerId } : {}),
-          ...(settled?.settled && settled.admittedJobId ? { admittedJobId: settled.admittedJobId } : {}),
+          ...(paymentAccepted(settled) && settled?.paymentId ? { paymentId: settled.paymentId } : {}),
+          ...(paymentAccepted(settled) && settled?.customerId ? { customerId: settled.customerId } : {}),
+          ...(settled?.admittedJobId ? { admittedJobId: settled.admittedJobId } : {}),
         }))
       }),
     )

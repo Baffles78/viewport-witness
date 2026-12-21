@@ -62,7 +62,7 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
       return 2
     }
     store.recordSettlement(jobId, { network, transaction: tx })
-    out(`Recorded settlement for ${jobId}; the original job is queued.`)
+    out(`Recorded settlement for ${jobId}; the job is now ${store.getJob(jobId)?.status ?? 'unknown'}.`)
     return 0
   }
   const evidence = arg(rest, '--evidence')

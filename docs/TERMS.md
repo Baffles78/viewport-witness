@@ -22,7 +22,9 @@ Reports are retained on the active service for seven days. After that period the
 
 ## Paid use
 
-Standard checks cost $0.08 USDC, assertion checks cost $0.10 USDC, and comparison checks cost $0.12 USDC on the live service. Payment is made in advance via the x402 protocol before browser work is started. Once a payment is verified and settled by the x402 facilitator, it is not refunded regardless of whether the check completes successfully.
+Standard checks cost $0.08 USDC, assertion checks cost $0.10 USDC, and comparison checks cost $0.12 USDC on the live service. You authorise payment via the x402 protocol when you submit a check. The service verifies the authorisation before browser work starts but collects (settles) it only after the check completes and its report is stored. You are charged only for a completed check, and its report is released once the payment has settled.
+
+If a check fails, or cannot finish before your payment authorisation expires, the payment is never collected, no report is delivered, and you are not charged; you may retry with a new payment. If the service cannot confirm whether a payment settled, the report is held and you should not pay again until the outcome is confirmed. A "completed" check means the service produced its report; a report whose verdict is FAIL or INCONCLUSIVE is still a completed check.
 
 **Crypto payment finality.** Payments are on-chain. Blockchain transactions are irreversible once confirmed. The service does not process refunds for settled payments.
 

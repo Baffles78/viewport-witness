@@ -14,7 +14,7 @@ import { createHash, createHmac } from 'node:crypto'
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { createCdpFacilitatorClient } from '../cdp/facilitator.js'
 import { paymentMiddleware } from '@x402/express'
-import { x402ResourceServer } from '@x402/core/server'
+import { x402HTTPResourceServer, x402ResourceServer } from '@x402/core/server'
 import type { PaymentOption } from '@x402/core/http'
 import type { Network } from '@x402/core/types'
 import { ExactEvmScheme } from '@x402/evm/exact/server'
@@ -25,40 +25,33 @@ import {
   validateSvmAddress,
 } from '@x402/svm'
 import { bazaarResourceServerExtension } from '@x402/extensions/bazaar'
-import { randomUUID } from 'node:crypto'
 import { createBazaarDiscovery } from './bazaar-discovery.js'
 export { createBazaarDiscovery } from './bazaar-discovery.js'
-import {
-  replayAllowed,
-  type PaymentDescription,
-  describePayment,
-  payerCustomerId,
-  decodePaymentHeader,
-  legacyHeaderPaymentId,
-  legacyMcpPaymentId,
-  paymentIdentity,
-} from './identity.js'
-import type { JobRecord, PaymentMode } from '../types.js'
+import { decodePaymentHeader, legacyHeaderPaymentId, legacyMcpPaymentId, paymentIdentity } from './identity.js'
+import type { PaymentMode } from '../types.js'
 import type { JobStore } from '../db.js'
-import { sameJobIntent, type JobIntent } from '../idempotency-replay.js'
-import { reconcileJobStatus } from '../job-reconciliation.js'
-import {
-  admissionStorage,
-  finalizeAdmission,
-  installAdmissionHooks,
-  PAYER_BUSY_DETAIL,
-  unresolvedPaymentBody,
-  type AdmissionContext,
-} from './admission.js'
+import type { JobIntent } from '../idempotency-replay.js'
+import { createHttpAdmission } from './http-admission.js'
 
 export interface PaymentResult {
+  /** True only when x402 settled before the handler (routes without admission). */
   settled: boolean
   paymentId?: string
   customerId?: string
   mode: PaymentMode
-  /** Durable job admitted before settlement and queued after it settled. */
+  /**
+   * Durable job admitted after the facilitator verified the payment. Nothing
+   * is charged yet: the payment settles only if the job's check completes.
+   */
   admittedJobId?: string
 }
+
+/** A paid request may proceed: settled up front, or verified and admitted. */
+export function paymentAccepted(result: PaymentResult | undefined): boolean {
+  return result?.settled === true || Boolean(result?.admittedJobId)
+}
+
+export const DEFAULT_SOLANA_SETTLE_WINDOW_MS = 45_000
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -77,6 +70,8 @@ export interface PaymentAdmissionOptions {
   /** Unresolved attempts one payer may hold; omitted means no per-payer cap. */
   payerUnresolvedLimit?: number
   retentionDays: number
+  /** How long a Solana payment is assumed to stay settleable after admission. */
+  solanaSettleWindowMs?: number
 }
 
 export interface PaymentMiddlewareOptions {
@@ -98,7 +93,7 @@ export interface PaymentMiddlewareOptions {
     | 'POST /v1/security-gate'
     | 'POST /v1/history'
   description?: string
-  /** Durable verify-then-admit-then-settle handling for job-creating routes. */
+  /** Verify, admit, and settle only after a successful check (job-creating routes). */
   admission?: PaymentAdmissionOptions | undefined
 }
 
@@ -312,47 +307,29 @@ export function createPaymentMiddleware(opts: PaymentMiddlewareOptions): Request
   resourceServer.registerExtension(bazaarResourceServerExtension)
   const bazaarDiscovery = createBazaarDiscovery(route)
 
+  // Job routes verify up front and settle only after a successful check, so
+  // they use the default `authorization` flow and x402 never settles them in
+  // the request. Routes without admission keep `upfront`: they settle before
+  // the handler runs.
+  const flowExtra = opts.admission ? {} : { extra: { paymentFlow: 'upfront' } }
   const accepts: PaymentOption[] = [
-    {
-      scheme: 'exact' as const,
-      network,
-      payTo,
-      price: `$${priceUsdc}`,
-      // Prevent unpaid browser work if post-handler settlement fails.
-      extra: { paymentFlow: 'upfront' },
-    },
+    { scheme: 'exact' as const, network, payTo, price: `$${priceUsdc}`, ...flowExtra },
     ...(enableSolana && solanaPayTo
-      ? [
-          {
-            scheme: 'exact' as const,
-            network: solanaNetwork,
-            payTo: solanaPayTo,
-            price: `$${priceUsdc}`,
-            extra: { paymentFlow: 'upfront' },
-          },
-        ]
+      ? [{ scheme: 'exact' as const, network: solanaNetwork, payTo: solanaPayTo, price: `$${priceUsdc}`, ...flowExtra }]
       : []),
   ]
-  if (opts.admission) {
-    installAdmissionHooks(resourceServer, facilitator, opts.admission.store, opts.admission.unresolvedLimit, {
-      ...(opts.admission.payerUnresolvedLimit !== undefined
-        ? { payerUnresolvedLimit: opts.admission.payerUnresolvedLimit }
-        : {}),
-    })
-  }
-  const x402 = paymentMiddleware(
-    {
-      [route]: {
-        accepts,
-        description,
-        mimeType: 'application/json',
-        serviceName: 'ViewportWitness by Apex Labs',
-        tags: bazaarTags(route),
-        extensions: bazaarDiscovery,
-      },
+  const routes = {
+    [route]: {
+      accepts,
+      description,
+      mimeType: 'application/json',
+      serviceName: 'ViewportWitness by Apex Labs',
+      tags: bazaarTags(route),
+      extensions: bazaarDiscovery,
     },
-    resourceServer,
-  )
+  }
+  // Signed requests on admission routes never reach this middleware.
+  const x402 = paymentMiddleware(routes, resourceServer)
 
   const legacy = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -386,229 +363,20 @@ export function createPaymentMiddleware(opts: PaymentMiddlewareOptions): Request
 
   const admission = opts.admission
   if (!admission) return legacy
-
-  // Serializes one payment payload within this process. The durable unique
-  // payment_id and BEGIN IMMEDIATE admission protect across processes.
-  const inFlight = new Map<string, Promise<void>>()
-
-  const replayBody = (job: JobRecord): Record<string, unknown> =>
-    job.status === 'payment_pending' && job.settlementState !== 'rejected'
-      ? { ...unresolvedPaymentBody(job.id, mode), paymentReplay: true }
-      : {
-          id: job.id,
-          status: job.status,
-          ...reconcileJobStatus(job.status),
-          pollUrl: `/v1/checks/${job.id}`,
-          paymentMode: mode,
-          paymentReplay: true,
-        }
-
-  // Returns true when a response was sent for an already-recorded payment.
-  const answerExisting = (
-    req: Request,
-    res: Response,
-    paymentIds: string[],
-    described: PaymentDescription,
-  ): boolean => {
-    let existing: JobRecord | null = null
-    for (const id of paymentIds) {
-      existing = admission.store.getJobByPaymentId(id)
-      if (existing) break
-    }
-    if (!existing) return false
-    // The id is built from values that are public once a payment settles, so
-    // only the exact signed payment that created the job may see it.
-    if (!replayAllowed(existing, described) || !req.jobIntent || !sameJobIntent(existing, req.jobIntent)) {
-      res.status(409).json({
-        error: 'payment_replay_conflict',
-        code: 'payment_replay_conflict',
-        nextAction: 'stop',
-      })
-      return true
-    }
-    res.status(202).json(replayBody(existing))
-    return true
-  }
-
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const paymentHeader = req.header('payment-signature') ?? req.header('x-payment')
-    if (!paymentHeader) {
-      // Unsigned: x402 returns the challenge. Nothing is stored.
-      await legacy(req, res, next)
-      return
-    }
-    const described = describePayment(decodePaymentHeader(paymentHeader))
-    const customerId = described ? payerCustomerId(described.payer, customerHashSecret) : undefined
-    if (!described || (admission.payerUnresolvedLimit !== undefined && !customerId)) {
-      // Fail closed: without a stable payment id and payer the attempt could
-      // not be deduplicated or bounded, so it never reaches the facilitator.
-      res.status(400).json({
-        error: 'payment_unrecognized',
-        code: 'payment_unrecognized',
-        detail: 'The payment could not be identified. Nothing was charged.',
-      })
-      return
-    }
-    const paymentId = described.id
-    const paymentAliases = paymentFingerprintAliases(req)
-    const lookupIds = [paymentId, ...paymentAliases]
-    const intent = req.jobIntent
-    if (!intent) {
-      res.status(500).json({ error: 'validation_state_missing', code: 'internal_error' })
-      return
-    }
-
-    // A retried payment never reaches the facilitator again: it gets its own
-    // job (or its unresolved status) back, and only for the same work.
-    if (answerExisting(req, res, lookupIds, described)) return
-    let waiting = inFlight.get(paymentId)
-    while (waiting) {
-      await waiting
-      if (answerExisting(req, res, lookupIds, described)) return
-      waiting = inFlight.get(paymentId)
-    }
-    if (admission.store.countUnresolvedPayments() >= admission.unresolvedLimit) {
-      res.setHeader('Retry-After', '300')
-      res.status(503).json({
-        error: 'payment_admission_paused',
-        code: 'payment_admission_paused',
-        detail: 'New paid work is paused while earlier payments are reconciled. Nothing was charged.',
-      })
-      return
-    }
-
-    const rawKey = req.headers['idempotency-key']
-    const idempotencyKey = Array.isArray(rawKey) ? rawKey[0] : rawKey
-    const ctx: AdmissionContext = {
-      jobId: randomUUID(),
-      paymentId,
-      paymentProof: described.proof,
-      ...(paymentAliases.length ? { paymentAliases } : {}),
-      intent,
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-      ...(customerId ? { customerId } : {}),
-      expiresAt: Date.now() + admission.retentionDays * 24 * 60 * 60 * 1000,
-      phase: 'start',
-    }
-
-    let release!: () => void
-    inFlight.set(paymentId, new Promise<void>((resolve) => { release = resolve }))
-
-    // x402 writes its own error responses. Replace them when they would be
-    // misleading: after settle was dispatched (outcome not proven) or when the
-    // attempt was not admitted for a reason that is not a payment problem.
-    const originalJson = res.json.bind(res)
-    const originalSend = res.send.bind(res)
-    let overridden = false
-    const override = (): boolean => {
-      if (overridden) return false
-      if (ctx.phase === 'admitted' || ctx.phase === 'settled') {
-        overridden = true
-        const outcome = finalizeAdmission(admission.store, ctx, 'settle_response_not_success')
-        res.removeHeader('PAYMENT-REQUIRED')
-        // x402 may have attached a failed settlement receipt; while the outcome
-        // is unproven no header may tell the client the payment failed.
-        if (outcome !== 'settled') res.removeHeader('PAYMENT-RESPONSE')
-        res.status(202)
-        originalJson(outcome === 'settled'
-          ? {
-              id: ctx.jobId,
-              status: 'queued',
-              ...reconcileJobStatus('queued'),
-              pollUrl: `/v1/checks/${ctx.jobId}`,
-              paymentMode: mode,
-            }
-          : unresolvedPaymentBody(ctx.jobId, mode))
-        return true
-      }
-      if (ctx.phase === 'not_admitted' && ctx.notAdmitted) {
-        overridden = true
-        res.removeHeader('PAYMENT-REQUIRED')
-        res.removeHeader('PAYMENT-RESPONSE')
-        const { reason, existing } = ctx.notAdmitted
-        if (
-          reason === 'payment_exists' &&
-          existing &&
-          sameJobIntent(existing, intent) &&
-          replayAllowed(existing, described)
-        ) {
-          res.status(202)
-          originalJson(replayBody(existing))
-        } else if (reason === 'payer_busy') {
-          res.setHeader('Retry-After', '60')
-          res.status(429)
-          originalJson({ error: 'payment_payer_busy', code: 'payment_payer_busy', detail: PAYER_BUSY_DETAIL })
-        } else if (reason === 'key_bound' || reason === 'payment_exists') {
-          const code = reason === 'key_bound' ? 'idempotency_key_conflict' : 'payment_replay_conflict'
-          res.status(409)
-          originalJson({ error: code, code, detail: 'Nothing was charged for this request.' })
-        } else {
-          const code = reason === 'capacity' ? 'payment_admission_paused' : 'payment_admission_unavailable'
-          res.setHeader('Retry-After', reason === 'capacity' ? '300' : '30')
-          res.status(503)
-          originalJson({ error: code, code, detail: 'Nothing was charged for this request. Retry later.' })
-        }
-        return true
-      }
-      return false
-    }
-    res.json = ((body?: unknown) => (override() ? res : originalJson(body))) as Response['json']
-    res.send = ((body?: unknown) => (override() ? res : originalSend(body))) as Response['send']
-    const restore = (): void => {
-      res.json = originalJson
-      res.send = originalSend
-    }
-
-    try {
-      await admissionStorage.run(ctx, () =>
-        x402(req, res, (err?: unknown) => {
-          restore()
-          if (err) {
-            finalizeAdmission(admission.store, ctx, 'handler_error')
-            next(err)
-            return
-          }
-          const outcome = finalizeAdmission(admission.store, ctx, 'settlement_not_confirmed')
-          if (outcome !== 'settled') {
-            res.status(202).json(unresolvedPaymentBody(ctx.jobId, mode))
-            return
-          }
-          req.paymentResult = {
-            settled: true,
-            mode,
-            paymentId,
-            admittedJobId: ctx.jobId,
-            ...(customerId ? { customerId } : {}),
-          }
-          next()
-        }),
-      )
-    } catch (error: unknown) {
-      restore()
-      const outcome = finalizeAdmission(admission.store, ctx, 'settle_exception')
-      if (!res.headersSent) {
-        if (outcome !== 'none') {
-          res.status(202).json(unresolvedPaymentBody(ctx.jobId, mode))
-        } else {
-          res.status(503).json({
-            error: 'payment_infrastructure_unavailable',
-            detail: 'Payment verification is temporarily unavailable. Nothing was charged.',
-          })
-        }
-      } else if (outcome === 'none') {
-        next(error)
-      }
-    } finally {
-      restore()
-      // A disconnect cannot cancel a dispatched settle; the row stays
-      // unresolved until settlement evidence arrives.
-      if (ctx.phase === 'admitted') {
-        finalizeAdmission(admission.store, ctx, 'request_ended_before_settlement')
-      }
-      inFlight.delete(paymentId)
-      release()
-    }
-  }
+  return createHttpAdmission({
+    store: admission.store,
+    httpServer: new x402HTTPResourceServer(resourceServer, routes),
+    mode,
+    customerHashSecret,
+    limits: {
+      unresolvedLimit: admission.unresolvedLimit,
+      payerUnresolvedLimit: admission.payerUnresolvedLimit,
+      solanaSettleWindowMs: admission.solanaSettleWindowMs ?? DEFAULT_SOLANA_SETTLE_WINDOW_MS,
+    },
+    retentionDays: admission.retentionDays,
+    paymentAliases: paymentFingerprintAliases,
+    challenge: legacy,
+  })
 }
 
 export function getPaymentDiscovery(

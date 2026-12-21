@@ -34,7 +34,7 @@ Transport: **Streamable HTTP** (stateless JSON-RPC over HTTP POST).
 
 Payment is via x402 on Base (or Solana if advertised). See `GET https://qa.honeygate.app/.well-known/x402` for current payment options and rail details.
 
-Paid tools inspect the target website without modifying it. Successful paid calls settle an authorized USDC payment and create a stored report. Settlement reduces the payer's balance and cannot be undone by these tools; `compare_page` also leaves the existing baseline report unchanged.
+Paid tools inspect the target website without modifying it. Paid calls verify an authorized USDC payment first and settle it only if the check completes and its report is stored; a failed check is not charged. Settlement reduces the payer's balance and cannot be undone by these tools; `compare_page` also leaves the existing baseline report unchanged.
 
 The paid tools retain `readOnlyHint: false` and `destructiveHint: true` to warn clients about that irreversible payment effect, not website deletion or modification. These annotations are hints, not payment authorization: the x402 payment exchange still requires a valid client-authorized payment. Test mode does not settle a payment. `get_report` remains free and read-only.
 

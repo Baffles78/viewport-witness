@@ -259,8 +259,10 @@ Paid modes also require a private `CUSTOMER_HASH_SECRET` of at least 32 characte
 stable, one-way customer label for repeat-use measurements; raw payer wallet addresses are not
 stored. Attribution is best-effort and never blocks delivery after a verified payment. Changing
 this secret starts a new measurement series and does not rewrite old jobs.
-A paid request is verified, recorded durably, then settled. If the settlement outcome cannot be
-proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
+A paid request is verified and recorded durably; nothing is charged until its check completes
+(charge on success). Only a completed check is settled, and its report is released once settlement
+is confirmed. A failed check, or one that outlives the payment authorization, is never settled and
+ends with `paymentOutcome: not_charged`. If the settlement outcome cannot be proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
 reconciles it; the buyer is told not to pay again. See
 [docs/PAID-ADMISSION-RECOVERY.md](docs/PAID-ADMISSION-RECOVERY.md).
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) for activation steps.

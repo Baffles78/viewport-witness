@@ -7,6 +7,7 @@ import { WorkerRunner } from './worker/runner.js'
 import { createApp } from './api/index.js'
 import { ArchiveManager } from './archive.js'
 import { drainHttp } from './http-drain.js'
+import { createConfiguredSettlement } from './payment/settler.js'
 
 async function main(): Promise<void> {
   // Validate config (throws on invalid payment mode configuration)
@@ -25,6 +26,10 @@ async function main(): Promise<void> {
   if (interrupted > 0) {
     console.error(`[payment] ${interrupted} interrupted settlement(s) need reconciliation`)
   }
+  // Signed payments are held in memory only, so paid jobs admitted before this
+  // start can no longer be collected: release them unpaid (never charged).
+  const lost = store.settlement.releaseUnheldAtStartup('payment_authorization_lost_on_restart')
+  if (lost > 0) console.warn(`[payment] ${lost} paid job(s) from before restart released unpaid`)
   const unresolved = store.countUnresolvedPayments()
   if (unresolved > 0) {
     console.error(`[payment] ${unresolved} unresolved payment(s); see docs/RUNBOOK.md#unresolved-payments`)
@@ -54,6 +59,8 @@ async function main(): Promise<void> {
     archive.startAutoCleanup(60 * 60 * 1000)
   }
 
+  // Charge on success: paid jobs settle only after their check completes.
+  const settlement = createConfiguredSettlement(store, config)
   // Initialize worker
   const runner = new WorkerRunner(
     store,
@@ -61,11 +68,15 @@ async function main(): Promise<void> {
     config.WORKER_TIMEOUT_MS,
     config.PAYMENT_MODE,
     archive,
+    settlement,
   )
   await runner.start()
-  // Reconciled payments become durable queued rows; pick them up without a restart.
+  // Reconciled payments become durable queued rows; pick them up without a
+  // restart. Finished or expired paid jobs are settled or released.
+  void settlement.sweep()
   const queueSweep = setInterval(() => {
     try { runner.recoverQueuedJobs() } catch { /* next sweep retries */ }
+    void settlement.sweep()
   }, 60_000)
   queueSweep.unref()
 

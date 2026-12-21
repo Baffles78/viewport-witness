@@ -1,0 +1,344 @@
+/**
+ * Paid settlement records ("charge on success").
+ *
+ * A paid job row carries a settlement_state. The only allowed transitions are:
+ *
+ *   authorized --(check complete, beginSettlement)--> settling
+ *   authorized --(check failed or authorization expired)--> released   (terminal, never charged)
+ *   settling   --(facilitator success)--> settled                      (report delivered)
+ *   settling   --(error, timeout, not success, crash)--> unknown       (report withheld)
+ *   unknown    --(operator evidence of payment)--> settled
+ *   unknown    --(operator evidence of no payment)--> rejected         (terminal, never charged)
+ *
+ * The verified signed payment of an `authorized` row is held in this process's
+ * memory only, never written to disk (storing payment payloads was never
+ * approved). It is dropped once the row settles or is released. After a
+ * restart it is gone, so leftover authorized rows are released unpaid.
+ * `settling` and `unknown` rows are unresolved: they never expire and count
+ * toward the admission pause.
+ */
+
+import type { DatabaseSync } from 'node:sqlite'
+import type { JobKind, JobRecord } from '../types.js'
+import type { GrowthEvent } from '../growth.js'
+
+export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'key_bound'
+
+export type AdmissionResult =
+  | { admitted: true }
+  | { admitted: false; reason: AdmissionRefusal; existing?: JobRecord }
+
+export interface SettlementDeps {
+  getJob(id: string): JobRecord | null
+  getJobByPaymentId(id: string): JobRecord | null
+  getJobByIdempotencyKey(key: string): JobRecord | null
+  recordJobGrowth(id: string, event: GrowthEvent): void
+  afterAdmit(id: string): void
+  /** Signed payments held in this process only; never written to disk. */
+  authorizations: Map<string, { payload: unknown; requirements: unknown }>
+}
+
+export interface StoredAuthorization {
+  payload: unknown
+  requirements: unknown
+  deadline: number | null
+}
+
+export const SETTLEMENT_COLUMNS = [
+  ['settlement_state', 'TEXT'],
+  ['settlement_network', 'TEXT'],
+  ['settlement_tx', 'TEXT'],
+  ['settlement_note', 'TEXT'],
+  ['settlement_updated_at', 'INTEGER'],
+  ['payment_proof', 'TEXT'],
+  ['settle_deadline', 'INTEGER'],
+] as const
+
+const UNRESOLVED = "('settling','unknown')"
+
+export class SettlementStore {
+  constructor(
+    private readonly conn: DatabaseSync,
+    private readonly deps: SettlementDeps,
+  ) {}
+
+  countUnresolved(customerId?: string): number {
+    const row = (customerId
+      ? this.conn
+          .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${UNRESOLVED} AND customer_id = ?`)
+          .get(customerId)
+      : this.conn.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${UNRESOLVED}`).get()) as {
+      n: number
+    }
+    return Number(row.n)
+  }
+
+  listUnresolvedIds(): string[] {
+    const rows = this.conn
+      .prepare(`SELECT id FROM jobs WHERE settlement_state IN ${UNRESOLVED} ORDER BY created_at ASC`)
+      .all() as Array<{ id: string }>
+    return rows.map((row) => row.id)
+  }
+
+  /**
+   * Admit a verified payment as a queued job in one transaction. Nothing is
+   * settled here: the signed payment is stored so it can be settled only after
+   * the check succeeds.
+   */
+  admit(params: {
+    id: string
+    url: string
+    kind: JobKind
+    request: JobRecord['request']
+    baselineJobId?: string
+    idempotencyKey?: string
+    paymentId: string
+    paymentProof?: string
+    paymentAliases?: string[]
+    customerId?: string
+    network: string
+    expiresAt: number
+    unresolvedLimit: number
+    payerUnresolvedLimit?: number
+    payload: unknown
+    requirements: unknown
+    settleDeadline: number
+  }): AdmissionResult {
+    const now = Date.now()
+    this.conn.exec('BEGIN IMMEDIATE')
+    let result: AdmissionResult
+    try {
+      let byPayment = this.deps.getJobByPaymentId(params.paymentId)
+      for (const alias of params.paymentAliases ?? []) {
+        if (byPayment) break
+        byPayment = this.deps.getJobByPaymentId(alias)
+      }
+      const byKey = params.idempotencyKey ? this.deps.getJobByIdempotencyKey(params.idempotencyKey) : null
+      if (byPayment) {
+        result = { admitted: false, reason: 'payment_exists', existing: byPayment }
+      } else if (byKey) {
+        result = { admitted: false, reason: 'key_bound', existing: byKey }
+      } else if (
+        params.customerId &&
+        params.payerUnresolvedLimit !== undefined &&
+        this.countUnresolved(params.customerId) >= params.payerUnresolvedLimit
+      ) {
+        result = { admitted: false, reason: 'payer_busy' }
+      } else if (this.countUnresolved() >= params.unresolvedLimit) {
+        result = { admitted: false, reason: 'capacity' }
+      } else {
+        this.conn
+          .prepare(
+            `INSERT INTO jobs (id, url, status, idempotency_key, payment_id, customer_id, created_at,
+               expires_at, kind, request_json, baseline_job_id, settlement_state, settlement_network,
+               settlement_updated_at, payment_proof, settle_deadline)
+             VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, 'authorized', ?, ?, ?, ?)`,
+          )
+          .run(
+            params.id,
+            params.url,
+            params.idempotencyKey ?? null,
+            params.paymentId,
+            params.customerId ?? null,
+            now,
+            params.expiresAt,
+            params.kind,
+            JSON.stringify(params.request),
+            params.baselineJobId ?? null,
+            params.network.slice(0, 100),
+            now,
+            params.paymentProof ?? null,
+            params.settleDeadline,
+          )
+        if (params.idempotencyKey) {
+          this.conn
+            .prepare('INSERT INTO idempotency_keys (key, job_id, created_at) VALUES (?, ?, ?)')
+            .run(params.idempotencyKey, params.id, now)
+        }
+        result = { admitted: true }
+      }
+      this.conn.exec('COMMIT')
+    } catch (error) {
+      try { this.conn.exec('ROLLBACK') } catch { /* already rolled back */ }
+      throw error
+    }
+    if (result.admitted) {
+      this.deps.authorizations.set(params.id, { payload: params.payload, requirements: params.requirements })
+      this.deps.afterAdmit(params.id)
+    }
+    return result
+  }
+
+  /** The signed payment for an authorized job, if this process still holds it. */
+  getAuthorization(id: string): StoredAuthorization | null {
+    const row = this.conn
+      .prepare("SELECT settle_deadline FROM jobs WHERE id = ? AND settlement_state = 'authorized'")
+      .get(id) as { settle_deadline: number | null } | undefined
+    const held = this.deps.authorizations.get(id)
+    if (!row || !held) return null
+    return { payload: held.payload, requirements: held.requirements, deadline: row.settle_deadline }
+  }
+
+  /**
+   * Startup: the signed payment is never stored, so authorized jobs from an
+   * earlier process can no longer be collected. Release them unpaid.
+   */
+  releaseUnheldAtStartup(reason: string): number {
+    // No worker runs yet, so an authorized row still marked running was interrupted.
+    this.conn.prepare("UPDATE jobs SET status = 'retryable' WHERE settlement_state = 'authorized' AND status = 'running'").run()
+    const rows = this.conn
+      .prepare("SELECT id FROM jobs WHERE settlement_state = 'authorized'")
+      .all() as Array<{ id: string }>
+    let released = 0
+    for (const { id } of rows) {
+      if (!this.deps.authorizations.has(id) && this.release(id, reason)) released++
+    }
+    return released
+  }
+
+  /** The check succeeded: keep its report but withhold it until settlement. */
+  holdCompletedCheck(id: string, reportPath: string): boolean {
+    const result = this.conn
+      .prepare(
+        `UPDATE jobs SET status = 'payment_pending', completed_at = ?, report_path = ?
+         WHERE id = ? AND status = 'running' AND settlement_state = 'authorized'`,
+      )
+      .run(Date.now(), reportPath, id)
+    return Number(result.changes) === 1
+  }
+
+  /**
+   * The single point where a settle may be dispatched: only a completed check
+   * still authorized moves to settling, and only once.
+   */
+  beginSettlement(id: string): boolean {
+    const result = this.conn
+      .prepare(
+        `UPDATE jobs SET settlement_state = 'settling', settlement_updated_at = ?
+         WHERE id = ? AND settlement_state = 'authorized' AND status = 'payment_pending' AND report_path IS NOT NULL`,
+      )
+      .run(Date.now(), id)
+    const begun = Number(result.changes) === 1
+    // Once dispatched, the signed payment is never needed again.
+    if (begun) this.deps.authorizations.delete(id)
+    return begun
+  }
+
+  /**
+   * Authoritative settlement success. A completed check becomes deliverable;
+   * a legacy row admitted before its work ran is queued. Idempotent.
+   */
+  recordSettlement(id: string, settlement: { network: string; transaction: string }): boolean {
+    const result = this.conn
+      .prepare(
+        `UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ?,
+           settlement_updated_at = ?,
+           expires_at = MAX(expires_at, ? + (expires_at - created_at)),
+           status = CASE
+             WHEN status = 'payment_pending' AND report_path IS NOT NULL THEN 'complete'
+             WHEN status = 'payment_pending' THEN 'queued'
+             ELSE status END
+         WHERE id = ? AND settlement_state IN ${UNRESOLVED}`,
+      )
+      .run(settlement.network.slice(0, 100), settlement.transaction.slice(0, 200), Date.now(), Date.now(), id)
+    const changed = Number(result.changes) === 1
+    this.deps.authorizations.delete(id)
+    if (changed) {
+      this.deps.recordJobGrowth(id, 'accepted_paid_job')
+      if (this.deps.getJob(id)?.status === 'complete') this.deps.recordJobGrowth(id, 'job_complete')
+    }
+    return changed || this.deps.getJob(id)?.settlementState === 'settled'
+  }
+
+  markUnknown(id: string, note: string): boolean {
+    const result = this.conn
+      .prepare(
+        `UPDATE jobs SET settlement_state = 'unknown', settlement_note = ?, settlement_updated_at = ?
+         WHERE id = ? AND settlement_state = 'settling'`,
+      )
+      .run(note.slice(0, 500), Date.now(), id)
+    return Number(result.changes) === 1
+  }
+
+  /** Startup recovery: a settle interrupted by a crash has an unproven outcome. */
+  recoverInterrupted(): number {
+    const result = this.conn
+      .prepare(
+        `UPDATE jobs SET settlement_state = 'unknown',
+           settlement_note = COALESCE(settlement_note, 'interrupted_during_settlement'),
+           settlement_updated_at = ?
+         WHERE settlement_state = 'settling'`,
+      )
+      .run(Date.now())
+    return Number(result.changes)
+  }
+
+  /**
+   * Never settle this authorization: the check failed or the payment expired
+   * before it could be collected. The job fails honestly, the stored payment
+   * is discarded and the idempotency key is freed so the buyer may retry.
+   */
+  release(id: string, reason: string): boolean {
+    this.conn.exec('BEGIN IMMEDIATE')
+    try {
+      const now = Date.now()
+      const result = this.conn
+        .prepare(
+          `UPDATE jobs SET settlement_state = 'released', settlement_note = ?, settlement_updated_at = ?,
+             idempotency_key = NULL,
+             error = CASE WHEN status = 'failed' THEN error ELSE ? END,
+             completed_at = COALESCE(completed_at, ?),
+             status = 'failed'
+           WHERE id = ? AND settlement_state = 'authorized'
+             AND status IN ('failed', 'payment_pending', 'queued', 'retryable')`,
+        )
+        .run(reason.slice(0, 500), now, reason.slice(0, 1000), now, id)
+      const changed = Number(result.changes) === 1
+      if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
+      this.conn.exec('COMMIT')
+      if (changed) this.deps.recordJobGrowth(id, 'job_failed')
+      if (changed) this.deps.authorizations.delete(id)
+      return changed
+    } catch (error) {
+      try { this.conn.exec('ROLLBACK') } catch { /* already rolled back */ }
+      throw error
+    }
+  }
+
+  /** Authorized rows whose check has finished, or whose payment expired unstarted. */
+  listPendingSettlementIds(now = Date.now()): string[] {
+    const rows = this.conn
+      .prepare(
+        `SELECT id FROM jobs WHERE settlement_state = 'authorized' AND (
+           status IN ('payment_pending', 'failed')
+           OR (status IN ('queued', 'retryable') AND settle_deadline IS NOT NULL AND settle_deadline <= ?)
+         ) ORDER BY created_at ASC`,
+      )
+      .all(now) as Array<{ id: string }>
+    return rows.map((row) => row.id)
+  }
+
+  /** Operator-only: authoritative evidence proved an unknown payment never settled. */
+  markRejected(id: string, evidence: string): boolean {
+    this.conn.exec('BEGIN IMMEDIATE')
+    try {
+      const now = Date.now()
+      const result = this.conn
+        .prepare(
+          `UPDATE jobs SET settlement_state = 'rejected', settlement_note = ?, settlement_updated_at = ?,
+             status = 'failed', completed_at = ?, error = 'payment_not_settled',
+             idempotency_key = NULL
+           WHERE id = ? AND settlement_state = 'unknown' AND status = 'payment_pending'`,
+        )
+        .run(evidence.slice(0, 500), now, now, id)
+      const changed = Number(result.changes) === 1
+      if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
+      this.conn.exec('COMMIT')
+      if (changed) this.deps.recordJobGrowth(id, 'payment_pending_failed')
+      return changed
+    } catch (error) {
+      try { this.conn.exec('ROLLBACK') } catch { /* already rolled back */ }
+      throw error
+    }
+  }
+}

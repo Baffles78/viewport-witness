@@ -306,9 +306,19 @@ export interface JobRecord {
     visualExclusions?: VisualExclusions
   }
   baselineJobId: string | null
-  settlementState?: 'settling' | 'settled' | 'unknown' | 'rejected' | null | undefined
+  settlementState?:
+    | 'authorized'
+    | 'settling'
+    | 'settled'
+    | 'unknown'
+    | 'rejected'
+    | 'released'
+    | null
+    | undefined
   settlementNetwork?: string | null | undefined
   settlementTx?: string | null | undefined
   settlementNote?: string | null | undefined
   paymentProof?: string | null | undefined
+  /** Epoch ms after which the stored payment authorization can no longer settle. */
+  settleDeadline?: number | null | undefined
 }

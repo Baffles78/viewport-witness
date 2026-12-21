@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express'
-import { unresolvedReplayBody } from '../../payment/admission.js'
+import { paymentFields, unresolvedReplayBody } from '../../payment/delivery.js'
+import { paymentAccepted } from '../../payment/index.js'
 import { Router as createRouter } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { z } from 'zod'
@@ -75,11 +76,12 @@ function paymentIdentity(
   cfg: Config,
 ): { paymentId?: string; customerId?: string; admittedJobId?: string } | null {
   const result = req.paymentResult
-  if (cfg.PAYMENT_MODE !== 'test' && (!result?.settled || !result.paymentId)) return null
+  const accepted = paymentAccepted(result)
+  if (cfg.PAYMENT_MODE !== 'test' && (!accepted || !result?.paymentId)) return null
   return {
-    ...(result?.settled && result.paymentId ? { paymentId: result.paymentId } : {}),
-    ...(result?.settled && result.customerId ? { customerId: result.customerId } : {}),
-    ...(result?.settled && result.admittedJobId ? { admittedJobId: result.admittedJobId } : {}),
+    ...(accepted && result?.paymentId ? { paymentId: result.paymentId } : {}),
+    ...(accepted && result?.customerId ? { customerId: result.customerId } : {}),
+    ...(result?.admittedJobId ? { admittedJobId: result.admittedJobId } : {}),
   }
 }
 
@@ -194,11 +196,11 @@ export async function activateAdmittedJob(
     try {
       await runner.enqueue(id)
     } catch {
-      // Settlement is already recorded and the row is durable and queued. A
+      // The verified payment and the queued row are durable. A
       // restarted or recovered worker picks up this same job; never fail it.
     }
   }
-  return { id, status: job.status, pollUrl: `/v1/checks/${id}`, paymentMode: cfg.PAYMENT_MODE }
+  return { id, status: job.status, pollUrl: `/v1/checks/${id}`, paymentMode: cfg.PAYMENT_MODE, ...paymentFields(job) }
 }
 
 export async function sendProductJob(

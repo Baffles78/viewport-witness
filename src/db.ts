@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { FeedbackStore, initializeFeedback } from './db/feedback.js'
 import { QuickstartStore } from './db/quickstart.js'
 import { initializeGrowth } from './db/growth-schema.js'
+import { SETTLEMENT_COLUMNS, SettlementStore, type AdmissionResult } from './db/settlement.js'
 import type { JobKind, JobRecord, JobStatus } from './types.js'
 import {
   growthContext,
@@ -17,6 +18,8 @@ import type { PaymentMode } from './types.js'
 export class JobStore {
   private db: DatabaseSync | null = null
   private growthWriteFailures = 0
+  // Signed payments of authorized jobs, held in memory only (charge on success).
+  private readonly authorizations = new Map<string, { payload: unknown; requirements: unknown }>()
   get demand(): DemandStore { return new DemandStore(this.conn) }
   get feedback(): FeedbackStore { return new FeedbackStore(this.conn) }
   get quickstart(): QuickstartStore { return new QuickstartStore(this.conn) }
@@ -110,17 +113,8 @@ export class JobStore {
     if (!columns.some((column) => column.name === 'baseline_job_id')) {
       this.conn.exec('ALTER TABLE jobs ADD COLUMN baseline_job_id TEXT')
     }
-    // Paid admission record. NULL for test-mode and legacy rows. Values:
-    // settling (settle may be in flight), settled (authoritative success),
-    // unknown (outcome not proven), rejected (proven unpaid by operator evidence).
-    for (const [name, type] of [
-      ['settlement_state', 'TEXT'],
-      ['settlement_network', 'TEXT'],
-      ['settlement_tx', 'TEXT'],
-      ['settlement_note', 'TEXT'],
-      ['settlement_updated_at', 'INTEGER'],
-      ['payment_proof', 'TEXT'],
-    ] as const) {
+    // Paid settlement record. NULL for test-mode and legacy rows.
+    for (const [name, type] of SETTLEMENT_COLUMNS) {
       if (!columns.some((column) => column.name === name)) {
         this.conn.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`)
       }
@@ -173,20 +167,23 @@ export class JobStore {
         .run(params.idempotencyKey, params.id, now)
     }
 
+    this.bindJobGrowth(params.id, Boolean(params.paymentId) && (params.initialStatus ?? 'queued') !== 'payment_pending')
+    return this.getJob(params.id) as JobRecord
+  }
+
+  private bindJobGrowth(id: string, acceptedPaid = false): void {
     try {
       const context = growthContext.getStore()
       this.conn
         .prepare('INSERT OR IGNORE INTO growth_jobs(job_id,source,mode) VALUES(?,?,?)')
-        .run(params.id, context?.source ?? 'unknown', context?.mode ?? 'unknown')
-      this.quickstart.bindJob(params.id, context)
-      this.recordJobGrowth(params.id, 'job_created')
-      if (params.paymentId && (params.initialStatus ?? 'queued') !== 'payment_pending')
-        this.recordJobGrowth(params.id, 'accepted_paid_job')
+        .run(id, context?.source ?? 'unknown', context?.mode ?? 'unknown')
+      this.quickstart.bindJob(id, context)
+      this.recordJobGrowth(id, 'job_created')
+      if (acceptedPaid) this.recordJobGrowth(id, 'accepted_paid_job')
     } catch {
       /* Measurement cannot block an accepted job. */
       this.growthWriteFailures++
     }
-    return this.getJob(params.id) as JobRecord
   }
 
   recordGrowth(
@@ -283,7 +280,7 @@ export class JobStore {
     const jobs = (
       this.conn
         .prepare(
-          `SELECT j.id,j.kind,j.status,j.error,j.payment_id,j.customer_id,j.started_at,j.completed_at,
+          `SELECT j.id,j.kind,j.status,j.error,j.payment_id,j.customer_id,j.started_at,j.completed_at,j.settlement_state,
       COALESCE(g.source,'unknown') AS source,COALESCE(g.mode,'unknown') AS mode FROM jobs j
       LEFT JOIN growth_jobs g ON g.job_id=j.id WHERE j.created_at>=? AND j.created_at<=?`,
         )
@@ -294,6 +291,7 @@ export class JobStore {
         error: string | null
         payment_id: string | null
         customer_id: string | null
+        settlement_state: string | null
         started_at: number | null
         completed_at: number | null
         source: string
@@ -305,6 +303,7 @@ export class JobStore {
         job.payment_id !== null &&
         job.status !== 'payment_pending' &&
         job.error !== 'payment_not_settled' &&
+        (job.settlement_state == null || job.settlement_state === 'settled') &&
         job.mode === 'production',
     )
     const customers = new Map<string, number>()
@@ -535,200 +534,37 @@ export class JobStore {
     return Number(result.changes) === 1
   }
 
-  // Paid admission ---------------------------------------------------------
-  //
-  // A paid attempt is a jobs row written in one transaction after the
-  // facilitator verified the payment and before settlement is dispatched. Its
-  // id is the job id the buyer will receive, and it carries the exact intent.
-
-  countUnresolvedPayments(customerId?: string): number {
-    const row = (customerId
-      ? this.conn
-          .prepare("SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ('settling','unknown') AND customer_id = ?")
-          .get(customerId)
-      : this.conn
-          .prepare("SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ('settling','unknown')")
-          .get()) as { n: number }
-    return Number(row.n)
+  // Paid settlement: see src/db/settlement.ts for the state machine.
+  get settlement(): SettlementStore {
+    return new SettlementStore(this.conn, {
+      getJob: (id) => this.getJob(id),
+      getJobByPaymentId: (id) => this.getJobByPaymentId(id),
+      getJobByIdempotencyKey: (key) => this.getJobByIdempotencyKey(key),
+      recordJobGrowth: (id, event) => this.recordJobGrowth(id, event),
+      authorizations: this.authorizations,
+      afterAdmit: (id) => this.bindJobGrowth(id),
+    })
   }
-
+  countUnresolvedPayments(customerId?: string): number { return this.settlement.countUnresolved(customerId) }
   listUnresolvedPayments(): JobRecord[] {
-    const rows = this.conn
-      .prepare(
-        "SELECT * FROM jobs WHERE settlement_state IN ('settling','unknown') ORDER BY created_at ASC",
-      )
-      .all() as unknown as RawJobRow[]
-    return rows.map(rowToRecord)
+    return this.settlement.listUnresolvedIds().flatMap((id) => this.getJob(id) ?? [])
   }
-
-  admitPaymentAttempt(params: {
-    id: string
-    url: string
-    kind: JobKind
-    request: JobRecord['request']
-    baselineJobId?: string
-    idempotencyKey?: string
-    paymentId: string
-    paymentProof?: string
-    paymentAliases?: string[]
-    customerId?: string
-    network: string
-    expiresAt: number
-    unresolvedLimit: number
-    payerUnresolvedLimit?: number
-  }):
-    | { admitted: true }
-    | { admitted: false; reason: AdmissionRefusal; existing?: JobRecord } {
-    const now = Date.now()
-    this.conn.exec('BEGIN IMMEDIATE')
-    let result:
-      | { admitted: true }
-      | { admitted: false; reason: AdmissionRefusal; existing?: JobRecord }
-    try {
-      let byPayment = this.getJobByPaymentId(params.paymentId)
-      for (const alias of params.paymentAliases ?? []) {
-        if (byPayment) break
-        byPayment = this.getJobByPaymentId(alias)
-      }
-      const byKey = params.idempotencyKey ? this.getJobByIdempotencyKey(params.idempotencyKey) : null
-      if (byPayment) {
-        result = { admitted: false, reason: 'payment_exists', existing: byPayment }
-      } else if (byKey) {
-        result = { admitted: false, reason: 'key_bound', existing: byKey }
-      } else if (
-        params.customerId &&
-        params.payerUnresolvedLimit !== undefined &&
-        this.countUnresolvedPayments(params.customerId) >= params.payerUnresolvedLimit
-      ) {
-        result = { admitted: false, reason: 'payer_busy' }
-      } else if (this.countUnresolvedPayments() >= params.unresolvedLimit) {
-        result = { admitted: false, reason: 'capacity' }
-      } else {
-        this.conn
-          .prepare(
-            `INSERT INTO jobs (id, url, status, idempotency_key, payment_id, customer_id, created_at,
-               expires_at, kind, request_json, baseline_job_id, settlement_state, settlement_network,
-               settlement_updated_at, payment_proof)
-             VALUES (?, ?, 'payment_pending', ?, ?, ?, ?, ?, ?, ?, ?, 'settling', ?, ?, ?)`,
-          )
-          .run(
-            params.id,
-            params.url,
-            params.idempotencyKey ?? null,
-            params.paymentId,
-            params.customerId ?? null,
-            now,
-            params.expiresAt,
-            params.kind,
-            JSON.stringify(params.request),
-            params.baselineJobId ?? null,
-            params.network.slice(0, 100),
-            now,
-            params.paymentProof ?? null,
-          )
-        if (params.idempotencyKey) {
-          this.conn
-            .prepare('INSERT INTO idempotency_keys (key, job_id, created_at) VALUES (?, ?, ?)')
-            .run(params.idempotencyKey, params.id, now)
-        }
-        result = { admitted: true }
-      }
-      this.conn.exec('COMMIT')
-    } catch (error) {
-      try { this.conn.exec('ROLLBACK') } catch { /* already rolled back */ }
-      throw error
-    }
-    if (result.admitted) {
-      try {
-        const context = growthContext.getStore()
-        this.conn
-          .prepare('INSERT OR IGNORE INTO growth_jobs(job_id,source,mode) VALUES(?,?,?)')
-          .run(params.id, context?.source ?? 'unknown', context?.mode ?? 'unknown')
-        this.quickstart.bindJob(params.id, context)
-        this.recordJobGrowth(params.id, 'job_created')
-      } catch {
-        this.growthWriteFailures++
-      }
-    }
-    return result
+  admitPaymentAttempt(params: Parameters<SettlementStore['admit']>[0]): AdmissionResult {
+    return this.settlement.admit(params)
   }
-
-  // Authoritative settlement success: record the receipt and hand the original
-  // job to the worker queue in one statement. Idempotent.
   recordSettlement(id: string, settlement: { network: string; transaction: string }): boolean {
-    const result = this.conn
-      .prepare(
-        `UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ?,
-           settlement_updated_at = ?,
-           expires_at = MAX(expires_at, ? + (expires_at - created_at)),
-           status = CASE WHEN status = 'payment_pending' THEN 'queued' ELSE status END
-         WHERE id = ? AND settlement_state IN ('settling', 'unknown')`,
-      )
-      .run(
-        settlement.network.slice(0, 100),
-        settlement.transaction.slice(0, 200),
-        Date.now(),
-        Date.now(),
-        id,
-      )
-    const changed = Number(result.changes) === 1
-    if (changed) this.recordJobGrowth(id, 'accepted_paid_job')
-    return changed || this.getJob(id)?.settlementState === 'settled'
+    return this.settlement.recordSettlement(id, settlement)
   }
-
-  markSettlementUnknown(id: string, note: string): boolean {
-    const result = this.conn
-      .prepare(
-        `UPDATE jobs SET settlement_state = 'unknown', settlement_note = ?, settlement_updated_at = ?
-         WHERE id = ? AND settlement_state = 'settling'`,
-      )
-      .run(note.slice(0, 500), Date.now(), id)
-    return Number(result.changes) === 1
-  }
-
-  // Startup recovery: any attempt still settling was interrupted mid-settle.
-  // Its outcome is not proven, so it becomes unknown, never failed or expired.
-  recoverInterruptedSettlements(): number {
-    const result = this.conn
-      .prepare(
-        `UPDATE jobs SET settlement_state = 'unknown',
-           settlement_note = COALESCE(settlement_note, 'interrupted_during_settlement'),
-           settlement_updated_at = ?
-         WHERE settlement_state = 'settling'`,
-      )
-      .run(Date.now())
-    return Number(result.changes)
-  }
-
-  // Operator-only: authoritative evidence proved the payment never settled
-  // and cannot settle later. The key is released so the buyer may retry.
-  markSettlementRejected(id: string, evidence: string): boolean {
-    this.conn.exec('BEGIN IMMEDIATE')
-    try {
-      const result = this.conn
-        .prepare(
-          `UPDATE jobs SET settlement_state = 'rejected', settlement_note = ?, settlement_updated_at = ?,
-             status = 'failed', completed_at = ?, error = 'payment_not_settled', idempotency_key = NULL
-           WHERE id = ? AND settlement_state = 'unknown' AND status = 'payment_pending'`,
-        )
-        .run(evidence.slice(0, 500), Date.now(), Date.now(), id)
-      const changed = Number(result.changes) === 1
-      if (changed) this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
-      this.conn.exec('COMMIT')
-      if (changed) this.recordJobGrowth(id, 'payment_pending_failed')
-      return changed
-    } catch (error) {
-      try { this.conn.exec('ROLLBACK') } catch { /* already rolled back */ }
-      throw error
-    }
-  }
+  markSettlementUnknown(id: string, note: string): boolean { return this.settlement.markUnknown(id, note) }
+  recoverInterruptedSettlements(): number { return this.settlement.recoverInterrupted() }
+  markSettlementRejected(id: string, evidence: string): boolean { return this.settlement.markRejected(id, evidence) }
 
   listExpiredJobs(beforeMs: number): JobRecord[] {
-    // Unresolved paid attempts never expire automatically; they wait for
-    // authoritative reconciliation.
+    // Paid jobs whose payment is not yet resolved never expire automatically:
+    // they wait for settlement, release or authoritative reconciliation.
     const rows = this.conn
       .prepare(
-        "SELECT * FROM jobs WHERE expires_at < ? AND (settlement_state IS NULL OR settlement_state NOT IN ('settling','unknown'))",
+        "SELECT * FROM jobs WHERE expires_at < ? AND (settlement_state IS NULL OR settlement_state NOT IN ('authorized','settling','unknown'))",
       )
       .all(beforeMs) as unknown as RawJobRow[]
     return rows.map(rowToRecord)
@@ -891,7 +727,7 @@ export class JobStore {
   }
 }
 
-export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'key_bound'
+export type { AdmissionRefusal } from './db/settlement.js'
 
 export interface ArchiveSnapshotRecord {
   id: string
@@ -962,6 +798,7 @@ interface RawJobRow {
   settlement_tx?: string | null
   settlement_note?: string | null
   payment_proof?: string | null
+  settle_deadline?: number | null
 }
 
 function rowToRecord(row: RawJobRow): JobRecord {
@@ -993,6 +830,7 @@ function rowToRecord(row: RawJobRow): JobRecord {
     settlementTx: row.settlement_tx ?? null,
     settlementNote: row.settlement_note ?? null,
     paymentProof: row.payment_proof ?? null,
+    settleDeadline: row.settle_deadline ?? null,
   }
 }
 

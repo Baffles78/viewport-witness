@@ -330,8 +330,9 @@ On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-
 
 ## Unresolved payments
 
-A paid attempt whose settlement outcome is not proven stays `payment_pending` with
-settlement state `unknown`. It keeps its idempotency key, never expires, and tells the buyer
+Paid checks are charged on success: a payment is verified up front and settled only after the
+check completes; a failed check is released unpaid. A completed check whose settlement outcome is
+not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer
 not to pay again. Startup logs the count (`[payment] N unresolved payment(s)`). When the count reaches
 `PAYMENT_UNRESOLVED_LIMIT` (default 20) new paid requests get 503 before any charge.
 One payer may hold at most `PAYMENT_UNRESOLVED_PER_PAYER` (default 3) settling or unknown
@@ -345,7 +346,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 ```
 
 Find the transfer of the exact price to the revenue address on the listed network near
-`createdAt`. `settled` queues the original job once. Use `unpaid` only with proof the payment
+`createdAt`. `settled` releases the held report (legacy rows: queues the job) once. Use `unpaid` only with proof the payment
 can no longer settle (unused EVM authorization past `validBefore`, expired Solana blockhash
 with no matching signature). A timeout or failed lookup is not proof. Details:
 `docs/PAID-ADMISSION-RECOVERY.md`.
