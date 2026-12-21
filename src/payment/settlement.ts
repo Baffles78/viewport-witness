@@ -7,6 +7,9 @@
  *   settle is dispatched at most once per job and payment.
  * - A failed check, or an authorization that can no longer settle, is released:
  *   settle is never called and the buyer is not charged.
+ * - A completed check whose verdict is INCONCLUSIVE is waived: like a release,
+ *   settle is never called and the buyer is not charged, but the report is
+ *   delivered free. PASS and FAIL are charged (owner decision, Dec 21, 2026).
  * - Any settle error, timeout or non-success leaves the row unknown: the
  *   report stays withheld until an operator proves the outcome.
  * - Never throws into the worker; every failure leaves a durable state that the
@@ -25,7 +28,7 @@ import { rm } from 'node:fs/promises'
 
 export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
-import type { JobRecord } from '../types.js'
+import type { JobRecord, StoredReport } from '../types.js'
 
 export interface Settler {
   /** `guard.beforeSend` runs right before the request leaves; if it throws, nothing was sent. */
@@ -38,7 +41,7 @@ export interface Settler {
   }>
 }
 
-export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'unknown' | 'busy'
+export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'waived' | 'released' | 'unknown' | 'busy'
 
 
 /** Thrown by the send guard: the settle request was provably never sent. */
@@ -113,17 +116,28 @@ export function createJobSettlement(
 ): JobSettlement {
   // The report must read back and build the exact response the buyer will
   // get (HTTP and MCP share reportResponse), right before each claim.
-  const reportReadable = async (job: JobRecord, digest: string | undefined): Promise<boolean> => {
+  const readVerifiedReport = async (job: JobRecord, digest: string | undefined): Promise<StoredReport | null> => {
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.
-      if (!digest) return false
+      if (!digest) return null
       const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')), digest)
       JSON.stringify(reportResponse(report, '0'))
-      return true
+      return report
     } catch {
-      return false
+      return null
     }
+  }
+  // Only a report the check wrote (digest-verified) can waive a charge, and
+  // only an explicit INCONCLUSIVE status does; every other report, and any
+  // unreadable one, follows the ordinary path.
+  const waiveIfInconclusive = async (job: JobRecord): Promise<SettlementOutcome | null> => {
+    if (job.status !== 'payment_pending' || !job.reportPath) return null
+    const held = store.settlement.getAuthorization(job.id)
+    if (!held) return null
+    const report = await readVerifiedReport(job, held.reportDigest)
+    if (!report || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
+    return store.settlement.waiveInconclusive(job.id) ? 'waived' : 'busy'
   }
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
     const job = store.getJob(jobId)
@@ -131,6 +145,10 @@ export function createJobSettlement(
     if (job.status === 'failed') {
       return store.settlement.release(jobId, `check_failed:${(job.error ?? 'unknown').slice(0, 200)}`) ? 'released' : 'none'
     }
+    // Free either way, so it comes before the deadline check: a slow check is
+    // the usual cause of an inconclusive result, and nothing is collected.
+    const waived = await waiveIfInconclusive(job)
+    if (waived) return waived
     if (authorizationExpired(job, now())) {
       // Settling now would fail; never dispatch it. The buyer is not charged.
       return store.settlement.release(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'pending'
@@ -142,7 +160,7 @@ export function createJobSettlement(
       // This process no longer holds the signed payment, so it cannot be collected.
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
     }
-    if (!(await reportReadable(job, authorization.reportDigest))) {
+    if (!(await readVerifiedReport(job, authorization.reportDigest))) {
       // Never charge for a report the buyer could not then read.
       return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
@@ -239,7 +257,7 @@ export function createJobSettlement(
       }
       for (const id of ids) {
         const outcome = await this.settleFinishedJob(id)
-        if (outcome === 'settled' || outcome === 'released' || outcome === 'unknown') resolved++
+        if (outcome === 'settled' || outcome === 'waived' || outcome === 'released' || outcome === 'unknown') resolved++
       }
       return resolved
     },
@@ -260,8 +278,8 @@ export function refuseExpiredStart(store: JobStore, job: JobRecord): boolean {
 
 /**
  * Worker hook for a finished check. Free jobs complete at once; a paid job's
- * report is held and released only if its settle succeeds. Returns whether
- * the report is now deliverable.
+ * report is held and released only if its settle succeeds (or it is waived
+ * as INCONCLUSIVE). Returns whether the report is now deliverable.
  */
 export async function finishCheck(
   store: JobStore,

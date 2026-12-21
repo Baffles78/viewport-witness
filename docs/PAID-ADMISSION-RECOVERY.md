@@ -1,7 +1,9 @@
 # Paid admission, charge on success and recovery
 
 Status: charge on success (owner decision, December 21, 2026: "charge on
-success"). Verified offline against the real pinned x402 2.32.0 packages with a
+success"), refined the same day to "middle" (owner reply "middel"): a completed
+check with a PASS or FAIL verdict is charged, a completed check with an
+INCONCLUSIVE verdict is not (its report is delivered free). Verified offline against the real pinned x402 2.32.0 packages with a
 scripted facilitator, including seeded randomized event sequences. Not yet
 verified with a funded payment on either rail.
 
@@ -13,7 +15,7 @@ These rules hold for every paid job, over HTTP and MCP:
    verified (read-only `/verify`) the signed payment for this route, price and
    network. Nothing is charged at that point.
 2. **Charge only for delivery.** A payment is settled only for a job whose
-   check completed and whose report is stored.
+   check completed with a PASS or FAIL verdict and whose report is stored.
 3. **Settle at most once.** A settle is dispatched only by moving the job's row
    from `authorized` to `settling` in one compare-and-set update. One payment
    maps to one job, so a retried, duplicated or concurrent request never
@@ -25,11 +27,21 @@ These rules hold for every paid job, over HTTP and MCP:
    before the payment authorization lapses, is `released`: settle is never
    called, the buyer is told `paymentOutcome: "not_charged"` and the
    idempotency key is freed so they may retry with a new payment.
-6. **Uncertain is held, never guessed.** If a settle throws, times out or does
+6. **Inconclusive is free, and delivered.** A completed check whose report
+   status is INCONCLUSIVE is `waived`: settle is never called, the signed
+   payment is dropped, and the report is delivered at once with
+   `paymentOutcome: "not_charged"`. The idempotency key stays bound, so a
+   retry recovers the same job and report. `released` and `waived` are
+   mutually exclusive with `settling`: all three leave `authorized` through
+   one compare-and-set, so one payment is never both waived and charged. The
+   decision reads only the digest-verified bytes the check wrote; a report
+   without an INCONCLUSIVE status is never waived (page text extraction is
+   always PASS, so it is always charged).
+7. **Uncertain is held, never guessed.** If a settle throws, times out or does
    not report success, the row becomes `unknown`: the report stays withheld,
    the buyer is told not to pay again, and only an operator with authoritative
    evidence resolves it.
-7. **Durable and fail-closed.** Every state is in SQLite. Unresolved rows
+8. **Durable and fail-closed.** Every state is in SQLite. Unresolved rows
    (`authorized`, `settling`, `unknown`) never expire automatically.
 
 The single guard is `src/payment/settlement.ts` (`settleFinishedJob`, used by
@@ -43,7 +55,8 @@ seed, replayable with `SEQUENCE_SEED=<seed>`.
 ## Settlement states
 
 ```
-authorized --check complete--> settling --success--> settled      (report delivered)
+authorized --check complete (PASS/FAIL)--> settling --success--> settled      (report delivered)
+authorized --check complete (INCONCLUSIVE)--> waived                  (never charged, report delivered free)
 authorized --check failed / authorization lapsed / restart--> released  (never charged)
 settling --error, timeout, not success, crash--> unknown          (report withheld)
 unknown --operator: settled--> settled
@@ -52,7 +65,9 @@ unknown --operator: unpaid--> rejected                            (never charged
 
 The job `status` follows: a paid check that finished waits in
 `payment_pending` (`paymentOutcome: "settling"` or `"unresolved"`) and becomes
-`complete` only when its payment settles.
+`complete` only when its payment settles. An INCONCLUSIVE check becomes
+`complete` at once (`waived`), with `paymentOutcome: "not_charged"` and a
+`paymentDetail` that says the buyer was not charged.
 
 ## What happens to a paid request
 
@@ -81,7 +96,8 @@ The job `status` follows: a paid check that finished waits in
    `paymentOutcome: "authorized"`. No settlement receipt header is sent.
 7. The worker runs the check. Before starting, it refuses work whose
    authorization has already lapsed. On success the report is stored and held
-   (`payment_pending`), then settled. On failure the job is released unpaid.
+   (`payment_pending`), then settled (PASS, FAIL) or waived (INCONCLUSIVE:
+   delivered free, never settled). On failure the job is released unpaid.
 
 ## The signed payment is held in memory only
 
@@ -124,8 +140,9 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   blockhash (about a minute). A check that takes longer than the settle window
   is released unpaid and its report is not delivered. Solana is off by default
   (`ENABLE_SOLANA_PAYMENTS`); measure check durations before enabling it.
-- **Failed checks are free.** A buyer is never charged for a failed check, so
-  repeated failing targets cost the service browser time. Per-payer and global
+- **Failed and inconclusive checks are free.** A buyer is never charged for a
+  failed or INCONCLUSIVE check, so repeated failing or slow targets cost the
+  service browser time. Per-payer and global
   limits still bound unresolved settlements.
 - **Funded-wallet drain.** A buyer can pass verify and empty the wallet before
   settle; the completed report is then withheld as `unknown`. The per-payer cap
@@ -143,8 +160,8 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 
 - A paid browser check where no viewport ran at all (for example, every
   browser context failed to open) fails with `no_viewport_completed` and is
-  released unpaid. A check that ran and returned FAIL or INCONCLUSIVE is still
-  charged.
+  released unpaid. A check that ran and returned PASS or FAIL is charged; one that
+  returned INCONCLUSIVE is waived (free, report delivered).
 - Settlement evidence is bound to the payment. It must match the authorized
   network and be a well-formed transaction id (EVM `0x` + 64 hex; a Solana
   signature as the Solana SDK validates it); a payer or amount the facilitator
@@ -241,6 +258,22 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   restart; check failed; or confirmed not collected.
 - The settle deadline uses the earliest expiry of every authorization in the
   envelope (Permit2 `deadline` and EIP-3009 `validBefore`).
+
+- INCONCLUSIVE waiver: the check is made before the authorization deadline
+  check (a slow target is the usual cause of an inconclusive result, and
+  nothing is collected), and does not need a settler (a paid mode without
+  facilitator credentials still delivers it free). It needs the signed payment
+  held in this process, because the digest that proves the report is the one
+  the check wrote lives there: after a restart an authorized job is still
+  released unpaid (not charged, report withheld, retry with a new payment).
+  A waived job keeps its idempotency key and its record until it expires, like
+  a settled one, so a lost response is recovered by the same job id or key
+  rather than by paying again; its payment id stays used, so the same signed
+  payment cannot start a second job. Waived jobs do not count as paid jobs in
+  growth and revenue measures. Cleanup, the archive copy and the late-expiry
+  rewrite treat a waived report like a settled one. Web security-gate reports
+  with only medium or low findings are INCONCLUSIVE and therefore free; page
+  extraction reports are always PASS and are always charged.
 
 ## Release note: schema change
 

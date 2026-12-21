@@ -19,12 +19,12 @@ export async function readStoredReport(job: JobRecord, screenshotsDir: string): 
 }
 
 /**
- * A late-settled paid report is kept as long as its job, so it states that
+ * A late-settled (or late-waived) paid report is kept as long as its job, so it states that
  * expiry. A browser report's content hash covers expiresAt, so it is
  * recomputed, but only when the stored hash was intact.
  */
 function deliveredExpiry(job: JobRecord, report: StoredReport): StoredReport {
-  if (job.settlementState !== 'settled' || typeof report.expiresAt !== 'string') return report
+  if ((job.settlementState !== 'settled' && job.settlementState !== 'waived') || typeof report.expiresAt !== 'string') return report
   if (!(job.expiresAt > Date.parse(report.expiresAt))) return report
   const expiresAt = new Date(job.expiresAt).toISOString()
   if (report.kind === 'extract' || report.kind === 'security') return { ...report, expiresAt }

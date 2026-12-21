@@ -1,6 +1,17 @@
 import { FEEDBACK_URL } from '../public.js'
 import { visualComparisonSchema } from './visual-exclusions.js'
 
+/** Present on a completed paid report only when it was delivered free (INCONCLUSIVE). */
+export const freeReportPaymentProperties = {
+  paymentOutcome: {
+    type: 'string',
+    const: 'not_charged',
+    description:
+      'Present only when the check completed with an INCONCLUSIVE status: the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports are charged and omit this field.',
+  },
+  paymentDetail: { type: 'string' },
+} as const
+
 // OpenAPI section: QA report, agent result and assertion results.
 export const reportSchemas = {
   QAReport: {
@@ -10,6 +21,7 @@ export const reportSchemas = {
       url: { type: 'string' },
       kind: { type: 'string', enum: ['check', 'verify', 'compare'] },
       status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'] },
+      ...freeReportPaymentProperties,
       jobStatus: { type: 'string', const: 'complete' },
       nextAction: { type: 'string', const: 'inspect_report' },
       paymentMode: { type: 'string', enum: ['test', 'testnet', 'production'] },

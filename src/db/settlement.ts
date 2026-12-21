@@ -5,6 +5,7 @@
  *
  *   authorized --(check complete, beginSettlement)--> settling
  *   authorized --(check failed or authorization expired)--> released   (terminal, never charged)
+ *   authorized --(check complete, verdict INCONCLUSIVE)--> waived      (terminal, never charged, report delivered free)
  *   settling   --(facilitator success)--> settled                      (report delivered)
  *   settling   --(error, timeout, not success, crash)--> unknown       (report withheld)
  *   unknown    --(operator evidence of payment)--> settled
@@ -22,6 +23,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { JobKind, JobRecord } from '../types.js'
 import type { GrowthEvent } from '../growth.js'
 import { canonicalTransaction, migrateSettlementTables, transactionOwner } from './settlement-receipts.js'
+import { waiveFinishedCheck } from './settlement-waive.js'
 
 export { canonicalTransaction }
 
@@ -303,6 +305,19 @@ export class SettlementStore {
     return changed || (job?.settlementState === 'settled' && canonicalTransaction(network, job.settlementTx ?? '') === tx)
   }
 
+  /**
+   * The check completed with an INCONCLUSIVE verdict: never settle, drop the
+   * signed payment and deliver the report free. Idempotent.
+   */
+  waiveInconclusive(id: string): boolean {
+    const changed = waiveFinishedCheck(this.conn, id)
+    if (changed) {
+      this.deps.authorizations.delete(id)
+      this.deps.recordJobGrowth(id, 'job_complete')
+    }
+    return changed
+  }
+
   private paymentUsed(ids: string[]): boolean {
     const row = this.conn
       .prepare('SELECT 1 AS used FROM payment_identities WHERE payment_id IN (SELECT value FROM json_each(?)) LIMIT 1')
@@ -337,7 +352,7 @@ export class SettlementStore {
     const row = this.conn
       .prepare(
         `SELECT 1 AS kept FROM jobs WHERE id = ? AND (settlement_state IN ${RESERVED}
-           OR (settlement_state = 'settled' AND expires_at > ?)
+           OR (settlement_state IN ('settled', 'waived') AND expires_at > ?)
            OR (settlement_state IS NULL AND payment_id IS NOT NULL AND expires_at > ?))`,
       )
       .get(id, now, now)
@@ -352,11 +367,11 @@ export class SettlementStore {
     return row !== undefined
   }
 
-  /** Settled browser reports from the last week that have no archive copy yet. */
+  /** Delivered (settled or free) browser reports from the last week that have no archive copy yet. */
   listDeliveredWithoutArchive(now = Date.now(), skip: string[] = []): string[] {
     const rows = this.conn
       .prepare(
-        `SELECT id FROM jobs j WHERE settlement_state = 'settled' AND status = 'complete' AND settlement_updated_at > ?
+        `SELECT id FROM jobs j WHERE settlement_state IN ('settled', 'waived') AND status = 'complete' AND settlement_updated_at > ?
            AND kind IN ('check', 'verify', 'compare')
            AND NOT EXISTS (SELECT 1 FROM archive_snapshots a WHERE a.source_job_id = j.id)
            AND id NOT IN (SELECT value FROM json_each(?))

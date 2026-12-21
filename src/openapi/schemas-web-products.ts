@@ -1,3 +1,5 @@
+import { freeReportPaymentProperties } from './schemas-report.js'
+
 // OpenAPI section: Extract and security-gate reports.
 export const webProductSchemas = {
   ExtractReport: {
@@ -95,6 +97,7 @@ export const webProductSchemas = {
       id: { type: 'string' },
       kind: { type: 'string', enum: ['security'] },
       status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'] },
+      ...freeReportPaymentProperties,
       jobStatus: { type: 'string', const: 'complete' },
       nextAction: { type: 'string', const: 'inspect_report' },
       paymentMode: { type: 'string', enum: ['test', 'testnet', 'production'] },

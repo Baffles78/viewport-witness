@@ -310,6 +310,7 @@ export interface JobRecord {
     | 'authorized'
     | 'settling'
     | 'settled'
+    | 'waived'
     | 'unknown'
     | 'rejected'
     | 'released'

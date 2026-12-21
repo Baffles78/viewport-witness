@@ -34,7 +34,7 @@ Transport: **Streamable HTTP** (stateless JSON-RPC over HTTP POST).
 
 Payment is via x402 on Base (or Solana if advertised). See `GET https://qa.honeygate.app/.well-known/x402` for current payment options and rail details.
 
-Paid tools inspect the target website without modifying it. Paid calls verify an authorized USDC payment first and settle it only if the check completes and its report is stored; a failed check is not charged. Settlement reduces the payer's balance and cannot be undone by these tools; `compare_page` also leaves the existing baseline report unchanged.
+Paid tools inspect the target website without modifying it. Paid calls verify an authorized USDC payment first and settle it only if the check completes and its report is stored; a failed check is not charged, and neither is a completed check whose result is `INCONCLUSIVE` (that report is delivered free; `PASS` and `FAIL` are charged). Settlement reduces the payer's balance and cannot be undone by these tools; `compare_page` also leaves the existing baseline report unchanged.
 
 The paid tools retain `readOnlyHint: false` and `destructiveHint: true` to warn clients about that irreversible payment effect, not website deletion or modification. These annotations are hints, not payment authorization: the x402 payment exchange still requires a valid client-authorized payment. Test mode does not settle a payment. `get_report` remains free and read-only.
 
@@ -111,8 +111,8 @@ To call `check_page`, `verify_page`, or `compare_page`, your client must send a 
 3. Client signs a payment transaction using a funded wallet and resends the tool call with the payment in `_meta[x402]`.
 4. Server verifies the payment (nothing is charged yet) and enqueues the browser job.
 5. Server returns `{ id, status: "queued", pollUrl, paymentOutcome: "authorized" }`.
-6. The check runs. Only if it completes and its report is stored is the payment settled; the report is released once settlement is confirmed. A failed check is never charged.
-7. Client polls `get_report` with the job ID until `jobStatus` is `"complete"`. The completed report's `status` is `PASS`, `FAIL`, or `INCONCLUSIVE`. While the payment settles, `paymentOutcome` is `settling`. A job `status` of `failed` with `nextAction: "stop"` is terminal and `paymentOutcome: "not_charged"`; with `paymentOutcome: "releasing"` keep polling briefly. `retryable` means the worker will retry.
+6. The check runs. Only if it completes and its report is stored is the payment settled; the report is released once settlement is confirmed. A failed check is never charged. A check that completes with an `INCONCLUSIVE` result is not charged either: its payment is released uncollected and the report is delivered free.
+7. Client polls `get_report` with the job ID until `jobStatus` is `"complete"`. The completed report's `status` is `PASS`, `FAIL`, or `INCONCLUSIVE`. While the payment settles, `paymentOutcome` is `settling`. An `INCONCLUSIVE` report arrives with `paymentOutcome: "not_charged"` and a `paymentDetail` saying you were not charged; retrying the same job ID or Idempotency-Key returns the same free report. A job `status` of `failed` with `nextAction: "stop"` is terminal and `paymentOutcome: "not_charged"`; with `paymentOutcome: "releasing"` keep polling briefly. `retryable` means the worker will retry.
 
 An x402-aware SDK is required for steps 2–4. See [x402.org](https://x402.org) for client libraries.
 

@@ -12,8 +12,12 @@ import { AUTHORIZED_PAYMENT_DETAIL, unresolvedPaymentBody } from './admission.js
 export const AUTHORIZATION_EXPIRED = 'payment_authorization_expired'
 
 export function reportDeliverable(job: Pick<JobRecord, 'settlementState'>): boolean {
-  return job.settlementState == null || job.settlementState === 'settled'
+  return job.settlementState == null || job.settlementState === 'settled' || job.settlementState === 'waived'
 }
+
+export const INCONCLUSIVE_FREE_DETAIL =
+  'The check completed but its result is INCONCLUSIVE, so you were not charged. The payment authorization was ' +
+  'released and never collected. The report is delivered free. You may run the check again with a new payment.'
 
 export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
@@ -48,7 +52,8 @@ function releasedDetail(job: JobRecord): string {
 export const RELEASING_DETAIL =
   'The check failed, so its payment is being released and will not be collected. Poll again for the final outcome.'
 export const SETTLING_DETAIL =
-  'The check finished and the payment is being collected. The report is released once the payment settles.'
+  'The check finished and the payment is being collected. The report is released once the payment settles, or ' +
+  'at once and free of charge if the result is INCONCLUSIVE.'
 
 /**
  * The public body for a paid job whose payment is not settled, or null when
@@ -107,8 +112,9 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
   }
 }
 
-/** Extra fields for a paid job that is still queued or running. */
+/** Extra payment fields: a paid job still queued or running, or a completed one that was not charged (INCONCLUSIVE). */
 export function paymentFields(job: JobRecord): Record<string, unknown> {
+  if (job.settlementState === 'waived') return { paymentOutcome: 'not_charged', paymentDetail: INCONCLUSIVE_FREE_DETAIL }
   return job.settlementState === 'authorized'
     ? { paymentOutcome: 'authorized', paymentDetail: AUTHORIZED_PAYMENT_DETAIL }
     : {}

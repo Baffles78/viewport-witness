@@ -42,7 +42,8 @@ export function registerGetReportTool(
       }
       try {
         const report = await readStoredReport(job, screenshotsDir)
-        const payload = reportResponse(report, comparePriceUsdc)
+        // A free INCONCLUSIVE report says so: paymentOutcome not_charged.
+        const payload = { ...reportResponse(report, comparePriceUsdc), ...paymentFields(job) }
         store.demand?.retrieved(jobId, false, growthContext.getStore()?.source)
         if ('nextComparison' in payload && payload.nextComparison)
           store.demand?.retrieved(jobId, 'comparison-offer', growthContext.getStore()?.source)

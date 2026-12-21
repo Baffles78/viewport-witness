@@ -307,7 +307,8 @@ export function createChecksRouter(
       if (job.status === 'complete' && job.reportPath && reportDeliverable(job)) {
         try {
           const report = await readStoredReport(job, cfg.SCREENSHOTS_DIR)
-          const payload = reportResponse(report, cfg.COMPARE_PRICE_USDC)
+          // A free INCONCLUSIVE report says so: paymentOutcome not_charged.
+          const payload = { ...reportResponse(report, cfg.COMPARE_PRICE_USDC), ...paymentFields(job) }
           res.locals['demandReportDelivered'] = true
           if ('nextComparison' in payload && payload.nextComparison)
             res.once('finish', () => {

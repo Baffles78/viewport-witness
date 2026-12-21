@@ -422,6 +422,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
           .slice(0, 5)
           .map(safeText)
           .filter(Boolean)
+        if (body.paymentOutcome === 'not_charged') reasons.unshift('Inconclusive result: the payment was not charged.')
         const warningCount = (body.verdict as { warnings?: unknown })?.warnings
         if (
           typeof warningCount === 'number' &&

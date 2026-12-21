@@ -335,7 +335,8 @@ On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-
 ## Unresolved payments
 
 Paid checks are charged on success: a payment is verified up front and settled only after the
-check completes; a failed check is released unpaid. A completed check whose settlement outcome is
+check completes; a failed check is released unpaid, and a completed check whose verdict is INCONCLUSIVE is waived
+(settlement state `waived`: never settled, report delivered free; PASS and FAIL are charged). A completed check whose settlement outcome is
 not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer
 not to pay again. Startup logs the count (`[payment] N unresolved payment(s)`). When the count reaches
 `PAYMENT_UNRESOLVED_LIMIT` (default 20) new paid requests get 503 before any charge.

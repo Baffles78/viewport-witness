@@ -29,6 +29,7 @@ describe('paid job views', () => {
   it('delivers reports only for free or settled jobs', () => {
     expect(reportDeliverable(job({ settlementState: null }))).toBe(true)
     expect(reportDeliverable(job({ settlementState: 'settled' }))).toBe(true)
+    expect(reportDeliverable(job({ settlementState: 'waived' }))).toBe(true) // INCONCLUSIVE: free, delivered
     for (const state of ['authorized', 'settling', 'unknown', 'released', 'rejected'] as const) {
       expect(reportDeliverable(job({ settlementState: state }))).toBe(false)
     }
@@ -45,6 +46,7 @@ describe('paid job views', () => {
     expect(paymentHoldBody(job({ settlementState: 'released', status: 'failed', error: 'payment_authorization_expired' }), 'production'))
       .toMatchObject({ error: 'payment_authorization_expired', paymentOutcome: 'not_charged' })
     expect(paymentHoldBody(job({ settlementState: 'settled', status: 'complete' }), 'production')).toBeNull()
+    expect(paymentHoldBody(job({ settlementState: 'waived', status: 'complete' }), 'production')).toBeNull()
   })
 
   it('refuses to read a paid report before settlement', async () => {
