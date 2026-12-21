@@ -73,6 +73,8 @@
       .findings li::before{content:counter(f);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:var(--s-2);border-radius:50%;background:var(--grease);color:#fff;font:700 .75rem/1 var(--mono);vertical-align:1px}
       .findings strong{font-weight:650}
       .findings code{display:block;margin-top:var(--s-2);color:var(--ink-2);font-size:.8125rem}
+      .swipe{display:none;font:500 .8125rem/1 var(--mono);color:var(--ink-2)}
+      @media (max-width:899px){.swipe{display:inline}}
       .note{margin-top:var(--s-3);font-size:.9375rem;color:var(--ink-2)}
       .steps{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:s}
       @media (min-width:900px){.steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -83,13 +85,16 @@
       th,td{padding:var(--s-3);text-align:left;vertical-align:top;border-bottom:1px solid var(--hair)}
       thead th{font-size:.875rem;font-weight:650;color:var(--ink-2);background:var(--table);border-bottom:1px solid var(--edge)}
       tbody tr:last-child td{border-bottom:0}
+      td code{white-space:nowrap;overflow-wrap:normal}
       td.price{font-family:var(--mono);font-size:.9375rem;white-space:nowrap}
       @media (max-width:767px){thead{position:absolute;left:-9999px}table,tbody,tr,td{display:block}tr{padding:var(--s-2) 0;border-bottom:1px solid var(--edge)}tr:last-child{border-bottom:0}td{padding:var(--s-1) var(--s-3);border:0}td::before{display:block;content:attr(data-label);font-size:.8125rem;color:var(--ink-2)}td:first-child{padding-top:var(--s-2)}td:first-child::before{display:none}td.price{white-space:normal}}
       .installs{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-4);margin-top:var(--s-4)}
-      @media (min-width:900px){.installs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media (min-width:768px){.install{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:0 var(--s-4);align-items:start}.install h3{grid-column:1}.install p{grid-column:1;grid-row:2}.install pre{grid-column:2;grid-row:1/span 2}}
+      .install{min-width:0}
       .install h3{margin-bottom:var(--s-2)}
       .install p{margin-bottom:var(--s-2);font-size:.9375rem;color:var(--ink-2)}
       pre{margin:0;padding:var(--s-3);max-width:100%;overflow-x:auto;background:var(--code);color:var(--code-ink);border-radius:2px;font-size:.875rem;line-height:1.55;-webkit-overflow-scrolling:touch}
+      @media (max-width:480px){pre{padding:var(--s-3) 12px;font-size:.78rem}}
       pre:focus-visible{outline-color:var(--code-ink);outline-offset:-3px}
       pre code{font-size:inherit;overflow-wrap:normal}
       .probe{margin-top:var(--s-4)}
@@ -146,9 +151,9 @@
         <a class="brand" href="/agents" translate="no">ViewportWitness</a>
         <nav class="nav" aria-label="Primary">
           <a href="/quickstart">Quickstart</a>
-          <a href="/samples/release-demo/">Sample report</a>
+          <a href="/samples/release-demo/">Sample</a>
           <a href="#tools">Pricing</a>
-          <a href="/llms.txt">Docs for agents</a>
+          <a href="/llms.txt">Docs</a>
         </nav>
       </header>
 
@@ -180,6 +185,7 @@
             <span class="stamp stamp-fail">Fail</span>
             <h2>Release candidate</h2>
             <span class="mono">8 blocking issues &middot; 3 viewports</span>
+            <span class="swipe" aria-hidden="true">swipe &rarr;</span>
           </div>
           <div class="strip" role="region" aria-label="Failing run: three screenshots, scroll sideways" tabindex="0">
             <figure class="frame" id="frame-1">
@@ -215,6 +221,7 @@
             <span class="stamp stamp-pass">Pass</span>
             <h2>After the fix</h2>
             <span class="mono">0 blocking issues &middot; 3 viewports</span>
+            <span class="swipe" aria-hidden="true">swipe &rarr;</span>
           </div>
           <div class="strip" role="region" aria-label="Passing run: three screenshots, scroll sideways" tabindex="0">
             <figure class="frame">
@@ -315,11 +322,11 @@
               <h3 translate="no">Cursor</h3>
               <p>Add to <code translate="no">.cursor/mcp.json</code>:</p>
               <pre tabindex="0" aria-label="Cursor MCP configuration"><code translate="no">{
-  "mcpServers": {
-    "viewport-witness": {
-      "url": "https://qa.honeygate.app/mcp"
-    }
+ "mcpServers": {
+  "viewport-witness": {
+   "url": "https://qa.honeygate.app/mcp"
   }
+ }
 }</code></pre>
             </div>
           </div>
