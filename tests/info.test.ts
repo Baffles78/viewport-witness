@@ -224,7 +224,7 @@ describe('agent discovery pages', () => {
     }
     expect(text).toContain('https://qa.honeygate.app/mcp')
     expect(text).toContain('"@type": "SoftwareApplication"')
-    expect(text).toContain('Catch broken UIs shipped by AI coding agents before merge')
+    expect(text).toContain('Check your site at three screen sizes before you merge')
     expect(text).toContain('Claude Code')
     expect(text).toContain('Codex')
     expect(text).toContain('Cursor')
