@@ -247,7 +247,7 @@ export const serviceSchemas = {
       paymentOutcome: {
         type: 'string',
         enum: ['not_charged', 'releasing'],
-        description: 'A paid check that was not charged: not_charged once released (the check did not complete, or it finished but the settlement deadline (set before its payment authorization expires) passed before the payment could be sent for settlement, in which case the report is withheld); releasing (never collected) until then.',
+        description: 'A paid check that was not charged: not_charged once released (an operator proved an unresolved payment never settled, or the check did not complete, or it finished but the settlement deadline (set before its payment authorization expires) passed before the payment could be sent for settlement, in which case the report is withheld); releasing (never collected) until then.',
       },
       detail: { type: 'string' },
     },

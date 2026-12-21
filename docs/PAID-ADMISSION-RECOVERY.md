@@ -367,9 +367,13 @@ rejected). Its storage cleanup is also not payment-aware, so it can delete the
 report or the database record of a paid job whose payment is `authorized`,
 `settling` or `unknown`, or settled or waived and not yet expired. A rollback
 must therefore use a build that keeps both the settlement checks on the artifact
-routes and payment-aware retention, or wait until no paid job is `authorized`,
-`settling` or `unknown` and remove the artifacts of released and rejected jobs
-first. Moving files aside alone does not protect a job record from cleanup. Rehearse this with the schema step before the release.
+routes and payment-aware retention, or first verify all of these: no paid job is `authorized`, `settling` or
+`unknown` (the reconcile `list` shows only `settling` and `unknown`, so also check
+queued and running paid jobs), no settled or waived report is still within
+retention (or the whole data volume, database and reports, has been copied to a
+safe place and the paid jobs will be restored after the rollback), and the
+artifacts of released and rejected jobs are removed. Moving files aside alone
+does not protect a job record from cleanup. Rehearse this with the schema step before the release.
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its

@@ -328,7 +328,7 @@ docker tag viewport-witness-viewport-witness:backup-YYYYMMDD viewport-witness-vi
 docker compose up -d
 ```
 
-Paid jobs: do not roll back to a build older than charge on success while any paid job is `authorized`, `settling` or `unknown`, or a settled or waived report is still within retention. The old build serves artifacts without a settlement check and its storage cleanup can delete paid reports and unresolved job records. Roll back only to a build that keeps both the settlement checks and payment-aware retention, or wait until `payment-reconcile-cli list` is empty (see docs/PAID-ADMISSION-RECOVERY.md, rollback).
+Paid jobs: do not roll back to a build older than charge on success while any paid job is `authorized`, `settling` or `unknown`, or a settled or waived report is still within retention. The old build serves artifacts without a settlement check and its storage cleanup can delete paid reports and unresolved job records. Roll back only to a build that keeps both the settlement checks and payment-aware retention. Rolling back to an older build is allowed only after you have checked all of these: `payment-reconcile-cli list` is empty, no paid job is `authorized` (queued or running), no settled or waived report is still within retention (or you have copied the whole data volume, database and reports, to a safe place first and will restore the paid jobs after the rollback), and the artifacts of released and rejected jobs are removed (see docs/PAID-ADMISSION-RECOVERY.md, rollback).
 
 On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
 `git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks.
