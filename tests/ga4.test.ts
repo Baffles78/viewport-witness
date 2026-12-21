@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GA4_INLINE_SCRIPT,
   GA4_INLINE_SCRIPT_HASH,
@@ -13,6 +13,12 @@ import { GA4_MEASUREMENT_ID } from '../src/public.js'
 import { deploymentGuide, deploymentGuideHtml } from '../src/deployment-guide.js'
 import { servers, makeConfig, startServer } from './helpers/info-server.js'
 
+// These tests cover the inert state, so they pin an empty ID whatever src/public.ts holds.
+vi.mock('../src/public.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/public.js')>()),
+  GA4_MEASUREMENT_ID: '',
+}))
+
 afterEach(async () => {
   await Promise.all(
     servers.splice(0).map((s) => new Promise<void>((resolve) => s.close(() => resolve()))),
@@ -20,7 +26,7 @@ afterEach(async () => {
 })
 
 describe('Google Analytics 4 tag', () => {
-  it('is inert while the measurement ID is empty', async () => {
+  it('is inert when the measurement ID is empty', async () => {
     expect(GA4_MEASUREMENT_ID).toBe('')
     expect(ga4Tag()).toBe('')
     expect(ga4CspSources()).toBe('')

@@ -71,5 +71,13 @@ export function sendPublicHtml(
   id: string = GA4_MEASUREMENT_ID,
 ): void {
   if (!validGa4Id(id) || ga4OptedOut(req)) return res.sendFile(file)
-  res.type('html').send(withGa4(readFileSync(file, 'utf8'), id))
+  let html: string
+  try {
+    html = readFileSync(file, 'utf8')
+  } catch {
+    // Match res.sendFile: a missing page is a 404, not a server error.
+    res.status(404).type('text/plain').send('Not Found')
+    return
+  }
+  res.type('html').send(withGa4(html, id))
 }

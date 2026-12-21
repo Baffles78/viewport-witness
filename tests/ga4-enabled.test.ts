@@ -2,7 +2,7 @@ import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.js'
 import { createReleaseBriefSampleRouter } from '../src/api/routes/release-brief-sample.js'
-import { GA4_INLINE_SCRIPT_HASH } from '../src/ga4.js'
+import { GA4_INLINE_SCRIPT_HASH, sendPublicHtml } from '../src/ga4.js'
 import { JobStore } from '../src/db.js'
 import { servers, makeConfig, startServer } from './helpers/info-server.js'
 
@@ -92,5 +92,16 @@ describe('Google Analytics 4 tag with a measurement ID set', () => {
       expect(res.status).toBe(200)
       expect(await res.text(), path).not.toContain('gtag')
     }
+  })
+
+  it('returns 404, not 500, when a public page file is missing', async () => {
+    const app = express()
+    app.get('/missing', (req, res) => sendPublicHtml(req, res, '/nonexistent/vw-page.html'))
+    const listener = app.listen(0, '127.0.0.1')
+    servers.push(listener)
+    await new Promise<void>((r) => listener.once('listening', r))
+    const port = (listener.address() as { port: number }).port
+    expect((await fetch(`http://127.0.0.1:${port}/missing`)).status).toBe(404)
+    expect((await fetch(`http://127.0.0.1:${port}/missing?tracking=off`)).status).toBe(404)
   })
 })
