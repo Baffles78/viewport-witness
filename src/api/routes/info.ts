@@ -5,7 +5,8 @@ import type { WorkerRunner } from '../../worker/runner.js'
 import type { JobStore } from '../../db.js'
 import type { Config } from '../../config.js'
 import { getPaymentDiscovery } from '../../payment/index.js'
-import { FEEDBACK_URL, PUBLIC_BASE_URL, QUICKSTART_ENTRY_URL } from '../../public.js'
+import { PUBLIC_BASE_URL } from '../../public.js'
+import { DISCOVERY_LINK_HEADER, mcpServerCard, serviceDescriptor } from '../../discovery/descriptor.js'
 import { sendPublicHtml } from '../../ga4.js'
 import { readFileSync } from 'fs'
 import { join, dirname } from 'path'
@@ -85,36 +86,8 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   const router = createRouter()
 
   router.get('/', (_req: Request, res: Response) => {
-    res.json({
-      service: 'ViewportWitness by Apex Labs',
-      version: '0.2.1',
-      description:
-        'Check a deployed public website before sign-off: three-viewport screenshots, accessibility and layout evidence without setting up a browser. Also offers assertions, visual comparison, HTML extraction and passive release security.',
-      docs: '/openapi.json',
-      agentDocs: '/llms.txt',
-      quickstart: QUICKSTART_ENTRY_URL,
-      skillDocs: '/skill.md',
-      agentLanding: '/agents',
-      sampleReport: '/samples/example/',
-      releaseBriefSample: '/samples/release-brief/',
-      health: '/health',
-      ready: '/ready',
-      paymentDiscovery: '/.well-known/x402',
-      mcpDiscovery: '/.well-known/mcp.json',
-      mcp: '/mcp',
-      privacy: '/privacy',
-      terms: '/terms',
-      logo: '/logo.png',
-      products: {
-        check: { endpoint: 'POST /v1/checks', price: '$0.08 USDC' },
-        verify: { endpoint: 'POST /v1/verify', price: '$0.10 USDC' },
-        compare: { endpoint: 'POST /v1/compare', price: '$0.12 USDC' },
-        extract: { endpoint: 'POST /v1/extract', price: '$0.005 USDC' },
-        security: { endpoint: 'POST /v1/security-gate', price: '$0.05 USDC' },
-      },
-      feedback: FEEDBACK_URL,
-      agentFeedback: '/v1/feedback',
-    })
+    res.setHeader('Link', DISCOVERY_LINK_HEADER)
+    res.json(serviceDescriptor(cfg))
   })
 
   router.get('/favicon.ico', (_req: Request, res: Response) => {
@@ -253,6 +226,10 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
 
   router.get('/.well-known/mcp.json', (_req: Request, res: Response) => {
     res.json(mcpRegistryManifest)
+  })
+
+  router.get('/.well-known/mcp/server-card.json', (_req: Request, res: Response) => {
+    res.json(mcpServerCard(cfg))
   })
 
   return router

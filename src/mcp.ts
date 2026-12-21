@@ -1,3 +1,4 @@
+import { recordMcpFunnel } from './mcp/funnel.js'
 import { reconcileJobStatus } from './job-reconciliation.js'
 import type { Request, Response, Router } from 'express'
 import { Router as createRouter } from 'express'
@@ -378,6 +379,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       res.status(403).json({ error: 'invalid_host' })
       return
     }
+    recordMcpFunnel(store, cfg.PAYMENT_MODE, req)
     const server = await buildServer()
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined as never,

@@ -4,6 +4,10 @@ Version 1, 20 December 2026. Scope: the human pages, `/agents` (`agents.html`), 
 
 Today `agents.html` uses slate and teal tokens (`#0f172a`, `#0f766e`, `#2dd4bf`), the stock Tailwind palette. This file replaces that look.
 
+## Status, 21 December 2026
+
+`/agents` and `/quickstart` now use the tokens, spacing and contact-strip pattern below, as a light refresh: system font stacks (the CSP still blocks web fonts, so Archivo and Plex Mono are not loaded yet), no scripts beyond GA4, install blocks stacked instead of tabbed, no copy buttons. The strip uses the real release-demo captures with CSS finding rings; the stamp words come from `samples/release-demo/proof.json`. The samples keep their older styling for now. Owner direction (21 December): the human side is secondary to the agent-facing machine surfaces, so the CSP and font work below stays optional.
+
 ## Direction: The Contact Sheet
 
 Viewport Witness takes pictures of a web page at three sizes and reports whether it passed the checks that were run. The site should look like a photographer's contact sheet on a light table: frames in a row, crop marks, findings circled in grease pencil, and a stamp at the end carrying the report's own verdict (the release demo reports FAIL and PASS). It is evidence, laid out for review.

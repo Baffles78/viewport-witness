@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { demandLimits } from '../config.js'
+import { summarizeAgentFunnel } from './agent-funnel.js'
 const DAY = 86400000
 export function summarizeDemand(
   db: DatabaseSync,
@@ -135,6 +136,7 @@ export function summarizeDemand(
         documentedAfterDiscoverySessions: documented.length,
         products: funnel,
       },
+      agentFunnel: summarizeAgentFunnel(db, now),
       windowDays: 14,
       observation: diagnostics,
       limits: limits,

@@ -3,456 +3,108 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
-    <title>Catch broken UIs before merge | ViewportWitness for Claude Code, Codex &amp; Cursor</title>
-    <meta
-      name="description"
-      content="Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Automated 3-viewport screenshots, accessibility, and layout verification via HTTP and MCP for Claude Code, Codex, and Cursor."
-    />
+    <meta name="theme-color" content="#e7eae8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c2124" media="(prefers-color-scheme: dark)" />
+    <title>Browser QA for AI coding agents, paid per call | ViewportWitness</title>
+    <meta name="description" content="Catch broken UIs shipped by AI coding agents before merge. Three-viewport screenshots, accessibility and layout evidence over MCP or HTTP, paid per call in USDC with x402. No account." />
     <link rel="canonical" href="https://qa.honeygate.app/agents" />
     <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #f8fafc;
-        --surface: #ffffff;
-        --ink: #0f172a;
-        --muted: #475569;
-        --border: #cbd5e1;
-        --edge: #6b757b;
-        --accent: #0f766e;
-        --accent-soft: #ccfbf1;
-        --accent-ink: #115e59;
-        --code: #0e1113;
-        --code-ink: #e7eae8;
-        --code-bg: #f1f5f9;
-        --focus: #0d9488;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #0b1120;
-          --surface: #111827;
-          --ink: #f1f5f9;
-          --muted: #94a3b8;
-          --border: #334155;
-          --edge: #7c868c;
-          --accent: #2dd4bf;
-          --accent-soft: #134e4a;
-          --accent-ink: #99f6e4;
-          --code: #0e1113;
-          --code-ink: #e7eae8;
-          --code-bg: #0f172a;
-          --focus: #2dd4bf;
-        }
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--ink);
-        font: 400 1rem/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-        text-rendering: optimizeLegibility;
-      }
-      ::selection {
-        background: var(--accent-soft);
-        color: var(--accent-ink);
-      }
-      .skip-link {
-        position: absolute;
-        left: -9999px;
-        top: auto;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-      }
-      .skip-link:focus {
-        position: fixed;
-        left: 1rem;
-        top: 1rem;
-        width: auto;
-        height: auto;
-        padding: 0.55rem 0.9rem;
-        background: var(--surface);
-        color: var(--ink);
-        border: 2px solid var(--focus);
-        border-radius: 6px;
-        z-index: 100;
-        font-weight: 600;
-        text-decoration: none;
-      }
-      a {
-        color: var(--accent);
-        text-underline-offset: 3px;
-      }
-      a:hover {
-        opacity: 0.85;
-      }
-      a:focus-visible {
-        outline: 2px solid var(--focus);
-        outline-offset: 2px;
-        border-radius: 4px;
-      }
-      .wrap {
-        max-width: 56rem;
-        margin: 0 auto;
-        padding: 1.25rem 1.25rem 3.5rem;
-      }
-      .site-header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem 1.5rem;
-        padding-bottom: 1.25rem;
-        margin-bottom: 2.25rem;
-        border-bottom: 1px solid var(--border);
-      }
-      .brand {
-        font-weight: 700;
-        font-size: 1.05rem;
-        letter-spacing: -0.01em;
-        color: var(--ink);
-        text-decoration: none;
-      }
-      .nav {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem;
-        font-size: 0.92rem;
-      }
-      .nav a {
-        color: var(--muted);
-        text-decoration: none;
-        font-weight: 500;
-      }
-      .nav a:hover {
-        color: var(--ink);
-        text-decoration: underline;
-      }
-      h1,
-      h2,
-      h3 {
-        line-height: 1.22;
-        letter-spacing: -0.02em;
-        text-wrap: balance;
-        scroll-margin-top: 1.5rem;
-      }
-      h1 {
-        font-size: clamp(1.75rem, 3.6vw, 2.5rem);
-        margin: 0 0 0.85rem;
-      }
-      h2 {
-        font-size: 1.35rem;
-        margin: 2.5rem 0 0.85rem;
-      }
-      h3 {
-        font-size: 1.05rem;
-        margin: 1.25rem 0 0.5rem;
-      }
-      p,
-      li,
-      td {
-        text-wrap: pretty;
-      }
-      p {
-        margin: 0 0 1rem;
-        max-width: 62ch;
-      }
-      .lead {
-        font-size: 1.1rem;
-        color: var(--muted);
-      }
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        align-items: center;
-        margin: 1.5rem 0;
-      }
-      .btn-primary,
-      .btn-secondary {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 44px;
-        padding: 0.65rem 1.1rem;
-        border-radius: 6px;
-        text-decoration: none;
-        touch-action: manipulation;
-      }
-      .btn-primary {
-        background: var(--accent);
-        color: #ffffff;
-        font-weight: 600;
-      }
-      @media (prefers-color-scheme: dark) {
-        .btn-primary {
-          color: #042f2e;
-        }
-      }
-      .btn-secondary {
-        border: 1px solid var(--edge);
-        background: var(--surface);
-        color: var(--ink);
-        font-weight: 500;
-      }
-      .pricing-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.85rem;
-        margin: 1.5rem 0;
-        font-variant-numeric: tabular-nums;
-      }
-      @media (max-width: 768px) {
-        .pricing-grid {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-      @media (max-width: 480px) {
-        .pricing-grid {
-          grid-template-columns: 1fr;
-        }
-      }
-      .price-card {
-        padding: 1rem;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        background: var(--surface);
-      }
-      .price-card strong {
-        display: block;
-        font-size: 1.08rem;
-        margin-bottom: 0.2rem;
-        white-space: nowrap;
-      }
-      .price-card span {
-        font-size: 0.9rem;
-        color: var(--muted);
-      }
-      code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.9em;
-        background: var(--code-bg);
-        padding: 0.15rem 0.35rem;
-        border-radius: 4px;
-        overflow-wrap: anywhere;
-      }
-      .code-block {
-        margin: 0.75rem 0 1.25rem;
-        max-width: 100%;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        background: var(--code);
-        color: var(--code-ink);
-        overflow: hidden;
-      }
-      .code-head {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.4rem 1rem;
-        padding: 0.5rem 0.9rem;
-        border-bottom: 1px solid #2b3136;
-        font-size: 0.82rem;
-        color: #b9c2c7;
-      }
-      .code-title {
-        font-weight: 600;
-        color: var(--code-ink);
-      }
-      .code-cue {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      }
-      pre.command {
-        margin: 0;
-        padding: 0.9rem 1rem;
-        max-width: 100%;
-        overflow-x: auto;
-        background: var(--code);
-        color: var(--code-ink);
-        font: 400 0.875rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        touch-action: pan-x pan-y;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: thin;
-        scrollbar-color: #9aa5ab #0e1113;
-      }
-      pre.command::-webkit-scrollbar {
-        height: 8px;
-      }
-      pre.command::-webkit-scrollbar-track {
-        background: #0e1113;
-      }
-      pre.command::-webkit-scrollbar-thumb {
-        background: #7c868c;
-        border-radius: 4px;
-      }
-      pre.command:focus-visible {
-        outline: 2px solid var(--code-ink);
-        outline-offset: -3px;
-      }
-      pre.command code {
-        background: transparent;
-        padding: 0;
-        border-radius: 0;
-        font-size: inherit;
-        color: inherit;
-        overflow-wrap: normal;
-      }
-      .mcp-grid {
-        display: grid;
-        gap: 1rem;
-        margin: 1rem 0 1.5rem;
-      }
-      .mcp-card {
-        min-width: 0;
-      }
-      .mcp-card p {
-        margin: 0 0 0.35rem;
-        font-size: 0.92rem;
-        color: var(--muted);
-      }
-      .callout {
-        margin: 1.5rem 0;
-        padding: 1rem 1.15rem;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        background: var(--surface);
-        max-width: 62ch;
-      }
-      .callout p:last-child {
-        margin-bottom: 0;
-      }
-      .steps {
-        padding-left: 1.35rem;
-        margin: 1rem 0 1.25rem;
-        max-width: 62ch;
-      }
-      .steps li {
-        margin-bottom: 0.75rem;
-        padding-left: 0.25rem;
-      }
-      .steps li::marker {
-        font-weight: 700;
-        color: var(--accent);
-        font-variant-numeric: tabular-nums;
-      }
-      .tools-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin: 1rem 0 0;
-        background: var(--surface);
-        border: 1px solid var(--edge);
-        font-size: 0.95rem;
-      }
-      .tools-table th,
-      .tools-table td {
-        padding: 0.75rem 0.9rem;
-        border-bottom: 1px solid var(--border);
-        text-align: left;
-        vertical-align: top;
-      }
-      .tools-table th {
-        font-weight: 600;
-        color: var(--ink);
-        border-bottom: 1px solid var(--edge);
-      }
-      .tools-table tr:last-child td {
-        border-bottom: none;
-      }
-      .tools-table .price-col {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.875rem;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-      @media (max-width: 639px) {
-        .tools-table,
-        .tools-table tbody,
-        .tools-table tr,
-        .tools-table td {
-          display: block;
-          width: 100%;
-        }
-        .tools-table {
-          border: none;
-          background: transparent;
-        }
-        .tools-table thead {
-          position: absolute;
-          width: 1px;
-          height: 1px;
-          overflow: hidden;
-          clip-path: inset(50%);
-        }
-        .tools-table tr {
-          margin-bottom: 0.75rem;
-          border: 1px solid var(--edge);
-          border-radius: 6px;
-          background: var(--surface);
-          padding: 0.25rem 0;
-        }
-        .tools-table td {
-          border-bottom: 1px solid var(--border);
-          padding: 0.55rem 0.9rem;
-        }
-        .tools-table td:last-child {
-          border-bottom: none;
-        }
-        .tools-table td::before {
-          content: attr(data-label);
-          display: block;
-          font-size: 0.78rem;
-          font-weight: 600;
-          color: var(--muted);
-          margin-bottom: 0.15rem;
-        }
-      }
-      .discovery-list {
-        list-style: none;
-        padding: 0;
-        margin: 1rem 0 0;
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-        gap: 0.65rem;
-      }
-      .discovery-list a {
-        display: flex;
-        align-items: center;
-        min-height: 44px;
-        padding: 0.75rem 0.95rem;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        background: var(--surface);
-        text-decoration: none;
-        font-weight: 500;
-        touch-action: manipulation;
-      }
-      .discovery-list a:hover {
-        border-color: var(--accent);
-      }
-      .site-footer {
-        margin-top: 3rem;
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--border);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem 1.5rem;
-        font-size: 0.9rem;
-        color: var(--muted);
-      }
-      @media (pointer: coarse) {
-        .nav a,
-        .site-footer a {
-          min-height: 44px;
-          min-width: 44px;
-          display: inline-flex;
-          align-items: center;
-          padding: 0.35rem 0.25rem;
-        }
-      }
+      :root{color-scheme:light dark;--table:#e7eae8;--sheet:#fff;--ink:#15191c;--ink-2:#525c63;--edge:#6b757b;--hair:#c3cac6;--grease:#c8102e;--pass:#096b4a;--link:#0067a3;--crop:#00a3b4;--code:#0e1113;--code-ink:#e7eae8;--on-primary:#fff;--s-1:4px;--s-2:8px;--s-3:16px;--s-4:24px;--s-5:40px;--s-6:64px;--s-7:104px;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
+      @media (prefers-color-scheme:dark){:root{--table:#1c2124;--sheet:#15191c;--ink:#e7eae8;--ink-2:#9aa5ab;--edge:#7c868c;--hair:#2f373c;--grease:#ff6b7d;--pass:#4fd1a1;--link:#5fb0e8;--on-primary:#15191c}}
+      *{box-sizing:border-box}
+      html{-webkit-text-size-adjust:100%}
+      body{margin:0;background:var(--table);color:var(--ink);font:400 1.0625rem/1.55 var(--sans);text-rendering:optimizeLegibility}
+      a{color:var(--link);text-underline-offset:3px}
+      a:focus-visible,button:focus-visible,pre:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+      .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+      .skip-link:focus{position:fixed;left:var(--s-3);top:var(--s-3);width:auto;height:auto;padding:var(--s-2) var(--s-3);background:var(--sheet);color:var(--ink);border:2px solid var(--ink);border-radius:6px;z-index:100;font-weight:700}
+      code,pre,.mono{font-family:var(--mono)}
+      code{font-size:.9em;overflow-wrap:anywhere}
+      h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance;letter-spacing:-.02em;scroll-margin-top:var(--s-4)}
+      h1{font-size:clamp(2.25rem,6.5vw,4.25rem);font-weight:800;line-height:1.02;letter-spacing:-.035em}
+      h2{font-size:clamp(1.5rem,3.4vw,2.25rem);font-weight:750}
+      h3{font-size:1.1875rem;font-weight:650;letter-spacing:-.01em}
+      p{margin:0 0 var(--s-3);max-width:62ch;text-wrap:pretty}
+      .wrap{max-width:1200px;margin:0 auto;padding:0 var(--s-3)}
+      @media (min-width:768px){.wrap{padding:0 var(--s-4)}}
+      section{padding-top:var(--s-6)}
+      @media (min-width:900px){section{padding-top:var(--s-7)}}
+      .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);padding:var(--s-2) 0;border-bottom:1px solid var(--hair)}
+      .brand{display:inline-flex;align-items:center;min-height:44px;font-weight:800;font-size:1.125rem;letter-spacing:-.02em;color:var(--ink);text-decoration:none}
+      .nav{display:flex;flex-wrap:wrap;gap:0 var(--s-3);font-size:.9375rem}
+      .nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);text-decoration:none;font-weight:550}
+      .nav a:hover{color:var(--ink);text-decoration:underline}
+      .hero{padding-top:var(--s-5)}
+      @media (min-width:900px){.hero{padding-top:var(--s-6)}}
+      .eyebrow{margin:0 0 var(--s-3);font:500 .875rem/1.4 var(--mono);color:var(--ink-2);max-width:none}
+      .lead{margin-top:var(--s-4);font-size:clamp(1.125rem,2vw,1.3125rem);color:var(--ink-2);max-width:56ch}
+      .actions{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);margin:var(--s-4) 0 var(--s-3)}
+      .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 var(--s-4);border-radius:6px;font-weight:700;text-decoration:none;touch-action:manipulation}
+      .btn-primary{background:var(--ink);color:var(--on-primary)}
+      .btn-secondary{border:1px solid var(--ink);color:var(--ink)}
+      .btn-primary:hover{opacity:.9}
+      .btn-secondary:hover{background:var(--sheet)}
+      .fine{font-size:.9375rem;color:var(--ink-2)}
+      .sheet-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-5) 0 var(--s-3)}
+      .sheet-head h2{font-size:1.1875rem;letter-spacing:-.01em}
+      .sheet-head .mono{font-size:.875rem;color:var(--ink-2)}
+      .stamp{display:inline-block;padding:2px 12px;border:3px solid currentColor;border-radius:4px;font-weight:800;font-size:1.5rem;line-height:1.2;letter-spacing:.04em;text-transform:uppercase;transform:rotate(-4deg)}
+      @media (min-width:900px){.stamp{font-size:2rem}}
+      .stamp-fail{color:var(--grease)}
+      .stamp-pass{color:var(--pass)}
+      .strip{display:flex;align-items:flex-end;gap:var(--s-3);margin:0;padding:var(--s-3) 10px var(--s-2);margin:0 -10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 var(--s-3);-webkit-overflow-scrolling:touch}
+      .strip:focus-visible{outline-offset:-2px}
+      @media (min-width:900px){.strip{overflow:visible;justify-content:space-between}}
+      .frame{flex:none;margin:0;scroll-snap-align:start}
+      .frame .shot{position:relative;display:block;background:#fff;border:1px solid var(--edge);border-radius:2px}
+      .frame .shot::before,.frame .shot::after{content:"";position:absolute;width:12px;height:12px;border:0 solid var(--crop);pointer-events:none}
+      .frame .shot::before{left:-7px;top:-7px;border-width:2px 0 0 2px}
+      .frame .shot::after{right:-7px;bottom:-7px;border-width:0 2px 2px 0}
+      .frame img{display:block;height:230px;width:auto;border-radius:1px}
+      @media (min-width:900px){.frame img{height:260px}}
+      .frame figcaption{margin-top:var(--s-2);font:500 .8125rem/1.3 var(--mono);color:var(--ink-2)}
+      .pin{position:absolute;pointer-events:none}
+      .pin::before{content:"";position:absolute;inset:0;border:2.5px solid var(--grease);border-radius:46% 54% 50% 50%/55% 45% 55% 45%;transform:rotate(-2deg)}
+      .pin b{position:absolute;left:-11px;top:-12px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--grease);color:#fff;font:700 .75rem/1 var(--mono)}
+      @media (prefers-reduced-motion:no-preference){.pin::before{animation:draw .6s ease-out both}.pin+.pin::before{animation-delay:.25s}@keyframes draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(-4px)}}}
+      .findings{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:f}
+      @media (min-width:768px){.findings{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      .findings li{counter-increment:f;padding:var(--s-3);background:var(--sheet);border:1px solid var(--hair);border-radius:2px}
+      .findings li::before{content:counter(f);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:var(--s-2);border-radius:50%;background:var(--grease);color:#fff;font:700 .75rem/1 var(--mono);vertical-align:1px}
+      .findings strong{font-weight:650}
+      .findings code{display:block;margin-top:var(--s-2);color:var(--ink-2);font-size:.8125rem}
+      .note{margin-top:var(--s-3);font-size:.9375rem;color:var(--ink-2)}
+      .steps{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:s}
+      @media (min-width:900px){.steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
+      .steps li{counter-increment:s;padding:var(--s-3) 0 0;border-top:3px solid var(--ink)}
+      .steps li::before{content:"0" counter(s);display:block;margin-bottom:var(--s-2);font:500 .875rem/1 var(--mono);color:var(--ink-2)}
+      .steps p{margin:0;font-size:1rem}
+      table{width:100%;margin-top:var(--s-4);border-collapse:collapse;background:var(--sheet);border:1px solid var(--edge)}
+      th,td{padding:var(--s-3);text-align:left;vertical-align:top;border-bottom:1px solid var(--hair)}
+      thead th{font-size:.875rem;font-weight:650;color:var(--ink-2);background:var(--table);border-bottom:1px solid var(--edge)}
+      tbody tr:last-child td{border-bottom:0}
+      td.price{font-family:var(--mono);font-size:.9375rem;white-space:nowrap}
+      @media (max-width:767px){thead{position:absolute;left:-9999px}table,tbody,tr,td{display:block}tr{padding:var(--s-2) 0;border-bottom:1px solid var(--edge)}tr:last-child{border-bottom:0}td{padding:var(--s-1) var(--s-3);border:0}td::before{display:block;content:attr(data-label);font-size:.8125rem;color:var(--ink-2)}td:first-child{padding-top:var(--s-2)}td:first-child::before{display:none}td.price{white-space:normal}}
+      .installs{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-4);margin-top:var(--s-4)}
+      @media (min-width:900px){.installs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      .install h3{margin-bottom:var(--s-2)}
+      .install p{margin-bottom:var(--s-2);font-size:.9375rem;color:var(--ink-2)}
+      pre{margin:0;padding:var(--s-3);max-width:100%;overflow-x:auto;background:var(--code);color:var(--code-ink);border-radius:2px;font-size:.875rem;line-height:1.55;-webkit-overflow-scrolling:touch}
+      pre:focus-visible{outline-color:var(--code-ink);outline-offset:-3px}
+      pre code{font-size:inherit;overflow-wrap:normal}
+      .probe{margin-top:var(--s-4)}
+      .probe p{font-size:.9375rem;color:var(--ink-2)}
+      .links{display:grid;grid-template-columns:minmax(0,1fr);gap:0 var(--s-5);margin:var(--s-4) 0 0;padding:0;list-style:none}
+      @media (min-width:768px){.links{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      .links li{border-top:1px solid var(--hair)}
+      .links a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 var(--s-3);min-height:52px;padding:var(--s-2) 0;color:var(--ink);font-weight:600;text-decoration:none}
+      .links a:hover{color:var(--link);text-decoration:underline}
+      .links span{font:400 .8125rem/1.3 var(--mono);color:var(--ink-2);font-weight:400}
+      .scope{margin-top:var(--s-4);padding:var(--s-3);background:var(--sheet);border:1px solid var(--edge);border-radius:2px;max-width:62ch;font-size:.9375rem}
+      .scope p{margin:0}
+      .site-footer{display:flex;flex-wrap:wrap;gap:0 var(--s-4);margin-top:var(--s-6);padding:var(--s-3) 0 var(--s-5);border-top:1px solid var(--hair);font-size:.9375rem}
+      .site-footer a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2)}
+      @media (forced-colors:active){.frame .shot{border-color:CanvasText}.stamp{border-color:CanvasText}.pin{border-color:Highlight}}
     </style>
     <script type="application/ld+json">
       {
@@ -463,7 +115,7 @@
         "operatingSystem": "Web",
         "url": "https://qa.honeygate.app/agents",
         "installUrl": "https://qa.honeygate.app/quickstart",
-        "description": "Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run. Automated three-viewport screenshots, accessibility, and layout verification via HTTP and MCP for Claude Code, Codex, and Cursor.",
+        "description": "Catch broken UIs shipped by AI coding agents before merge. Three-viewport screenshots, accessibility and layout evidence over MCP or HTTP for Claude Code, Codex and Cursor, paid per call in USDC with x402.",
         "publisher": {
           "@type": "Organization",
           "name": "Apex Labs"
@@ -493,99 +145,176 @@
       <header class="site-header">
         <a class="brand" href="/agents" translate="no">ViewportWitness</a>
         <nav class="nav" aria-label="Primary">
-          <a href="https://qa.honeygate.app/quickstart">Quickstart</a>
-          <a href="/samples/example/">Example Report</a>
-          <a href="/samples/release-demo/">Before/After Demo</a>
-          <a href="/openapi.json">OpenAPI</a>
+          <a href="/quickstart">Quickstart</a>
+          <a href="/samples/release-demo/">Sample report</a>
+          <a href="#tools">Pricing</a>
+          <a href="/llms.txt">Docs for agents</a>
         </nav>
       </header>
 
       <main id="main">
-        <h1>Catch broken UIs shipped by AI coding agents before merge — without burning 100k tokens per run</h1>
-        <p class="lead">
-          Built for Claude Code, Codex, and Cursor builders: get three-viewport screenshots,
-          axe-core accessibility findings, and layout overflow evidence over HTTP or MCP without
-          running a local browser or dumping raw DOM into context.
-        </p>
-
-        <div class="actions">
-          <a class="btn-primary" href="/samples/release-demo/">See broken-to-fixed live demo</a>
-          <a class="btn-secondary" href="https://qa.honeygate.app/quickstart">Run 30-second quickstart</a>
-          <a class="btn-secondary" href="/samples/example/">Inspect free sample report</a>
+        <div class="hero">
+          <p class="eyebrow">Browser QA over MCP and HTTP &middot; from $0.005 USDC a call &middot; no account</p>
+          <h1>Catch broken pages before your AI agent merges them.</h1>
+          <p class="lead">
+            ViewportWitness opens the page in a real browser at phone and desktop size and hands back
+            screenshots, accessibility findings and layout evidence as a short report your agent can
+            read. Claude Code, Codex and Cursor connect in one command.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/samples/release-demo/">See a real report</a>
+            <a class="btn btn-secondary" href="#install">Install in your agent</a>
+            <a class="btn btn-secondary" href="/quickstart">Run the free preview</a>
+          </div>
+          <p class="fine">Paid per call in USDC with x402. You pay only when a check completes.</p>
         </div>
 
-        <div class="pricing-grid" aria-label="Pricing overview">
-          <div class="price-card">
-            <strong>$0.08 USDC</strong>
-            <span><code translate="no">check_page</code> · Three-viewport QA</span>
-          </div>
-          <div class="price-card">
-            <strong>$0.10 USDC</strong>
-            <span><code translate="no">verify_page</code> · Assertions + browser QA</span>
-          </div>
-          <div class="price-card">
-            <strong>$0.12 USDC</strong>
-            <span><code translate="no">compare_page</code> · Baseline comparison</span>
-          </div>
-          <div class="price-card">
-            <strong>$0.05 USDC</strong>
-            <span><code translate="no">web_release_gate</code> · Passive security review</span>
-          </div>
-          <div class="price-card">
-            <strong>$0.005 USDC</strong>
-            <span><code translate="no">extract_page</code> · HTML to Markdown</span>
-          </div>
-          <div class="price-card">
-            <strong>Free</strong>
-            <span><code translate="no">get_report</code> · Report retrieval (7 days)</span>
-          </div>
-        </div>
+        <section aria-labelledby="evidence-heading">
+          <h2 id="evidence-heading">What a run returns</h2>
+          <p class="note">
+            Two real runs of the same synthetic demo page, captured by ViewportWitness at the three
+            sizes it always uses. Not a scan of a customer site.
+          </p>
 
-        <p>
-          Connect an MCP client to <code translate="no">https://qa.honeygate.app/mcp</code>, or call the x402 HTTP
-          endpoints directly. Paid calls are verified up front and settled in USDC only when the check completes with a definite answer; polling and retrieving completed reports is
-          free.
-        </p>
+          <div class="sheet-head">
+            <span class="stamp stamp-fail">Fail</span>
+            <h2>Release candidate</h2>
+            <span class="mono">8 blocking issues &middot; 3 viewports</span>
+          </div>
+          <div class="strip" role="region" aria-label="Failing run: three screenshots, scroll sideways" tabindex="0">
+            <figure class="frame" id="frame-1">
+              <span class="shot">
+                <img src="/samples/release-demo/broken/phonePortrait.png" width="375" height="812" alt="Demo page at 375 by 812: the intro card runs off the right edge and the Starter button has no label." />
+                <span class="pin" style="left:68%;top:33%;width:31%;height:26%" aria-hidden="true"><b>1</b></span>
+                <span class="pin" style="left:12%;top:90.5%;width:19%;height:8%" aria-hidden="true"><b>2</b></span>
+              </span>
+              <figcaption>1 &middot; 375x812</figcaption>
+            </figure>
+            <figure class="frame" id="frame-2">
+              <span class="shot">
+                <img src="/samples/release-demo/broken/phoneLandscape.png" width="812" height="375" alt="Demo page at 812 by 375: the intro card is cut off at the right edge." />
+                <span class="pin" style="left:83%;top:59%;width:16%;height:39%" aria-hidden="true"><b>1</b></span>
+              </span>
+              <figcaption>2 &middot; 812x375</figcaption>
+            </figure>
+            <figure class="frame" id="frame-3">
+              <span class="shot">
+                <img src="/samples/release-demo/broken/desktop.png" width="1440" height="900" alt="Demo page at 1440 by 900: the Starter plan button is an empty blue square." />
+                <span class="pin" style="left:17.4%;top:69.8%;width:7.2%;height:7.4%" aria-hidden="true"><b>2</b></span>
+              </span>
+              <figcaption>3 &middot; 1440x900</figcaption>
+            </figure>
+          </div>
+          <ol class="findings">
+            <li><strong>Content runs off the screen on phones.</strong><code translate="no">responsive-layout</code></li>
+            <li><strong>A button has no name a screen reader can read.</strong><code translate="no">accessibility:button-name</code></li>
+            <li><strong>The page logged a console error.</strong><code translate="no">console-errors</code></li>
+          </ol>
 
-        <h2 id="mcp-install-heading">Install MCP in Claude Code, Codex, or Cursor</h2>
-        <p>
-          Add the Streamable HTTP endpoint below to inspect all six tools in your coding agent.
-          Discovery works without payment; running paid tools requires an x402-capable client or
-          the <a href="https://qa.honeygate.app/quickstart">CLI quickstart</a>.
-        </p>
+          <div class="sheet-head">
+            <span class="stamp stamp-pass">Pass</span>
+            <h2>After the fix</h2>
+            <span class="mono">0 blocking issues &middot; 3 viewports</span>
+          </div>
+          <div class="strip" role="region" aria-label="Passing run: three screenshots, scroll sideways" tabindex="0">
+            <figure class="frame">
+              <span class="shot"><img src="/samples/release-demo/fixed/phonePortrait.png" width="375" height="812" alt="Fixed demo page at 375 by 812: the card fits and every button is labelled." loading="lazy" /></span>
+              <figcaption>1 &middot; 375x812</figcaption>
+            </figure>
+            <figure class="frame">
+              <span class="shot"><img src="/samples/release-demo/fixed/phoneLandscape.png" width="812" height="375" alt="Fixed demo page at 812 by 375: the card fits." loading="lazy" /></span>
+              <figcaption>2 &middot; 812x375</figcaption>
+            </figure>
+            <figure class="frame">
+              <span class="shot"><img src="/samples/release-demo/fixed/desktop.png" width="1440" height="900" alt="Fixed demo page at 1440 by 900: both plan buttons are labelled." loading="lazy" /></span>
+              <figcaption>3 &middot; 1440x900</figcaption>
+            </figure>
+          </div>
+          <p class="note">
+            PASS means the checks that ran found no blocking issue. It is evidence for a release
+            decision, not a guarantee the site is safe in every respect.
+            <a href="/samples/release-demo/">Open the full before and after report.</a>
+          </p>
+        </section>
 
-        <div class="mcp-grid">
-          <section class="mcp-card" aria-labelledby="mcp-claude-heading">
-            <h3 id="mcp-claude-heading" translate="no">Claude Code</h3>
-            <div class="code-block">
-              <div class="code-head">
-                <span class="code-title" id="cmd-claude-title">Claude Code CLI</span>
-                <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
-              </div>
-              <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-claude-title"><code translate="no">claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp</code></pre>
+        <section id="tools" aria-labelledby="tools-heading">
+          <h2 id="tools-heading">Pick a tool, pay per call</h2>
+          <p class="note">All prices in USDC. Polling and retrieving a report is free and never charged twice.</p>
+          <table>
+            <thead>
+              <tr><th scope="col">Tool</th><th scope="col">What it answers</th><th scope="col">Price</th><th scope="col">Use it when</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Tool"><code translate="no">check_page</code></td>
+                <td data-label="Answers">Does the page work at phone and desktop size? Screenshots, accessibility, console, network and overflow.</td>
+                <td data-label="Price" class="price">$0.08</td>
+                <td data-label="Use it when">Before any merge or release.</td>
+              </tr>
+              <tr>
+                <td data-label="Tool"><code translate="no">verify_page</code></td>
+                <td data-label="Answers">Do your explicit assertions hold? Text, title, selectors, overflow, console errors, plus the full check.</td>
+                <td data-label="Price" class="price">$0.10</td>
+                <td data-label="Use it when">An automated release gate needs a clear yes or no.</td>
+              </tr>
+              <tr>
+                <td data-label="Tool"><code translate="no">compare_page</code></td>
+                <td data-label="Answers">What changed since a baseline? Pixel, accessibility, error and performance differences.</td>
+                <td data-label="Price" class="price">$0.12</td>
+                <td data-label="Use it when">After a fix or deploy, to rule out regressions.</td>
+              </tr>
+              <tr>
+                <td data-label="Tool"><code translate="no">extract_page</code></td>
+                <td data-label="Answers">What does the page say? Clean Markdown with no browser run.</td>
+                <td data-label="Price" class="price">$0.005</td>
+                <td data-label="Use it when">Your agent needs to read a page cheaply.</td>
+              </tr>
+              <tr>
+                <td data-label="Tool"><code translate="no">web_release_gate</code></td>
+                <td data-label="Answers">Are security headers, cookie flags, mixed content and script integrity sane? Passive, no probing.</td>
+                <td data-label="Price" class="price">$0.05</td>
+                <td data-label="Use it when">A quick hygiene check before shipping.</td>
+              </tr>
+              <tr>
+                <td data-label="Tool"><code translate="no">get_report</code></td>
+                <td data-label="Answers">Status and stored evidence for a job you already submitted.</td>
+                <td data-label="Price" class="price">Free</td>
+                <td data-label="Use it when">Polling a job or re-reading a report for 7 days.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <ol class="steps" aria-label="How an agent pays">
+            <li><p><strong>Look first.</strong> The sample report and the free preview need no wallet.</p></li>
+            <li><p><strong>Call a paid tool.</strong> The service answers with the exact price, network and recipient.</p></li>
+            <li><p><strong>Sign from your wallet.</strong> Your x402 client repeats the call with payment. No signature, no spend.</p></li>
+            <li><p><strong>Poll for the report.</strong> You are charged only if the check completes.</p></li>
+          </ol>
+        </section>
+
+        <section id="install" aria-labelledby="install-heading">
+          <h2 id="install-heading">Install in your agent</h2>
+          <p class="note">
+            Connecting is free and shows all six tools. Running a paid tool needs an x402-capable
+            client or the <a href="https://qa.honeygate.app/quickstart">CLI quickstart</a>, which previews price, network and
+            recipient without loading a wallet. Connecting alone never enables payment.
+          </p>
+          <div class="installs">
+            <div class="install">
+              <h3 translate="no">Claude Code</h3>
+              <pre tabindex="0" aria-label="Claude Code install command"><code translate="no">claude mcp add --transport http \
+  --scope user viewport-witness \
+  https://qa.honeygate.app/mcp</code></pre>
             </div>
-          </section>
-
-          <section class="mcp-card" aria-labelledby="mcp-codex-heading">
-            <h3 id="mcp-codex-heading" translate="no">Codex</h3>
-            <div class="code-block">
-              <div class="code-head">
-                <span class="code-title" id="cmd-codex-title">Codex CLI</span>
-                <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
-              </div>
-              <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-codex-title"><code translate="no">codex mcp add viewport-witness --url https://qa.honeygate.app/mcp</code></pre>
+            <div class="install">
+              <h3 translate="no">Codex</h3>
+              <pre tabindex="0" aria-label="Codex install command"><code translate="no">codex mcp add viewport-witness \
+  --url https://qa.honeygate.app/mcp</code></pre>
             </div>
-          </section>
-
-          <section class="mcp-card" aria-labelledby="mcp-cursor-heading">
-            <h3 id="mcp-cursor-heading" translate="no">Cursor</h3>
-            <p>Add this entry to <code translate="no">~/.cursor/mcp.json</code> or <code translate="no">.cursor/mcp.json</code>:</p>
-            <div class="code-block">
-              <div class="code-head">
-                <span class="code-title" id="cmd-cursor-title">Cursor MCP JSON</span>
-                <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
-              </div>
-              <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-cursor-title"><code translate="no">{
+            <div class="install">
+              <h3 translate="no">Cursor</h3>
+              <p>Add to <code translate="no">.cursor/mcp.json</code>:</p>
+              <pre tabindex="0" aria-label="Cursor MCP configuration"><code translate="no">{
   "mcpServers": {
     "viewport-witness": {
       "url": "https://qa.honeygate.app/mcp"
@@ -593,115 +322,36 @@
   }
 }</code></pre>
             </div>
-          </section>
-        </div>
-
-        <h2>30-second quickstart</h2>
-        <p>
-          Or run an unpaid HTTP probe to inspect live x402 pricing and payment requirements:
-        </p>
-        <div class="code-block">
-          <div class="code-head">
-            <span class="code-title" id="cmd-curl-title">Unpaid x402 HTTP probe</span>
-            <span class="code-cue" aria-hidden="true">Scroll horizontally &rarr;</span>
           </div>
-          <pre class="command" tabindex="0" role="region" aria-labelledby="cmd-curl-title"><code translate="no">curl -X POST https://qa.honeygate.app/v1/checks \
+          <div class="probe">
+            <p>Or see the payment terms with plain HTTP. No wallet, nothing is charged:</p>
+            <pre tabindex="0" aria-label="Unpaid HTTP probe"><code translate="no">curl -X POST https://qa.honeygate.app/v1/checks \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com"}'</code></pre>
-        </div>
-        <p>
-          Want to see the full loop first?
-          <a href="/samples/release-demo/">Walk through a broken release, the findings, and the verified fix</a>
-          in our labeled synthetic demonstration.
-        </p>
-        <ol class="steps">
-          <li>Review the free sample report to see the exact evidence and limits.</li>
-          <li>
-            Open the
-            <a href="https://qa.honeygate.app/quickstart">first-purchase quickstart</a>
-            to preview price, network, token, and recipient without loading a wallet.
-          </li>
-          <li>
-            Follow the guide to connect your existing wallet (including the CDP shortcut),
-            explicitly approve spending, and inspect the saved report. You can retrieve an
-            accepted job again later without a wallet. Connecting MCP alone does not enable
-            payments.
-          </li>
-        </ol>
+          </div>
+          <div class="scope">
+            <p><strong>Scope:</strong> public HTTPS pages only. Authenticated sites and private staging networks are outside this service.</p>
+          </div>
+        </section>
 
-        <div class="callout">
-          <p>
-            <strong>Scope and limits:</strong> Public HTTPS pages only. Authenticated sites and
-            private staging networks are outside this offer. A report gives you evidence for your
-            release decision; it does not authorize deployment.
-          </p>
-        </div>
-
-        <h2>Choose a tool by intent</h2>
-        <table class="tools-table">
-          <thead>
-            <tr>
-              <th scope="col">Tool</th>
-              <th scope="col">What it answers</th>
-              <th scope="col">Price</th>
-              <th scope="col">When to use it</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td data-label="Tool"><code translate="no">check_page</code></td>
-              <td data-label="What it answers">Screenshots, axe-core accessibility, console, network, and overflow across three viewports.</td>
-              <td data-label="Price" class="price-col">$0.08 USDC</td>
-              <td data-label="When to use it">Default check before merge or release.</td>
-            </tr>
-            <tr>
-              <td data-label="Tool"><code translate="no">verify_page</code></td>
-              <td data-label="What it answers">Pass/fail assertions for visible text, title, selectors, overflow, or console errors plus full browser QA.</td>
-              <td data-label="Price" class="price-col">$0.10 USDC</td>
-              <td data-label="When to use it">Automated release gates with explicit assertions.</td>
-            </tr>
-            <tr>
-              <td data-label="Tool"><code translate="no">compare_page</code></td>
-              <td data-label="What it answers">Pixel diff, accessibility diff, errors, and performance deltas against an earlier baseline check.</td>
-              <td data-label="Price" class="price-col">$0.12 USDC</td>
-              <td data-label="When to use it">After a fix or deploy to verify no visual regression.</td>
-            </tr>
-            <tr>
-              <td data-label="Tool"><code translate="no">extract_page</code></td>
-              <td data-label="What it answers">Deterministic HTML-to-Markdown conversion without running a browser.</td>
-              <td data-label="Price" class="price-col">$0.005 USDC</td>
-              <td data-label="When to use it">Lightweight page reading and price-text evidence.</td>
-            </tr>
-            <tr>
-              <td data-label="Tool"><code translate="no">web_release_gate</code></td>
-              <td data-label="What it answers">Passive check of security headers, cookie flags, mixed content, script integrity, and server disclosure.</td>
-              <td data-label="Price" class="price-col">$0.05 USDC</td>
-              <td data-label="When to use it">Fast non-browser security hygiene check before shipping.</td>
-            </tr>
-            <tr>
-              <td data-label="Tool"><code translate="no">get_report</code></td>
-              <td data-label="What it answers">Job status and stored structured evidence for an existing check ID.</td>
-              <td data-label="Price" class="price-col">Free</td>
-              <td data-label="When to use it">Polling submitted jobs and retrieving retained reports.</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <h2>Machine-readable discovery &amp; companion MCP tools</h2>
-        <ul class="discovery-list">
-          <li><a href="/.well-known/mcp.json">MCP server manifest</a></li>
-          <li><a href="/.well-known/x402">x402 products and payment rails</a></li>
-          <li><a href="/openapi.json">OpenAPI 3.1 contract</a></li>
-          <li><a href="/llms.txt">Agent usage guide (llms.txt)</a></li>
-          <li><a href="/skill.md">Agent skill instructions</a></li>
-          <li><a href="https://registryhound.com/" rel="noopener noreferrer">Pair with RegistryHound for verified U.S. public registry data via MCP</a></li>
-        </ul>
+        <section aria-labelledby="docs-heading">
+          <h2 id="docs-heading">Docs for agents</h2>
+          <p class="note">Machine-readable and plain text, no sign-in. The root address returns a JSON descriptor.</p>
+          <ul class="links">
+            <li><a href="/llms.txt">Agent usage guide <span>/llms.txt</span></a></li>
+            <li><a href="/openapi.json">OpenAPI contract <span>/openapi.json</span></a></li>
+            <li><a href="/.well-known/mcp/server-card.json">MCP server card <span>/.well-known/mcp/server-card.json</span></a></li>
+            <li><a href="/.well-known/x402">Payment rails and recipients <span>/.well-known/x402</span></a></li>
+            <li><a href="/skill.md">Agent skill instructions <span>/skill.md</span></a></li>
+            <li><a href="/samples/example/">Example report with raw JSON <span>/samples/example/</span></a></li>
+          </ul>
+        </section>
       </main>
 
       <footer class="site-footer">
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms</a>
-        <a href="https://qa.honeygate.app/quickstart">Quickstart</a>
+        <a href="/quickstart">Quickstart</a>
         <a href="https://registryhound.com/" rel="noopener noreferrer">RegistryHound (U.S. Registry MCP)</a>
       </footer>
     </div>
