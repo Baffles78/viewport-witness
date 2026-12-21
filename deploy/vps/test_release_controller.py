@@ -113,6 +113,46 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 await operate("switch", candidate["sha"])
         backend.replace.assert_not_called()
 
+    async def test_candidate_that_cannot_keep_paid_reports_is_refused(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        verdicts = {previous["sha"]: None, candidate["sha"]: "paid records on the volume"}
+        with self.operation(plan, backend, aware=True), \
+                patch("release_controller.retention_block", side_effect=lambda sha: verdicts[sha]):
+            with self.assertRaisesRegex(RuntimeError, "candidate cannot be started"):
+                await operate("switch", candidate["sha"])
+        backend.replace.assert_not_called()
+
+    async def test_rollback_is_blocked_only_for_the_release_that_is_serving(self):
+        previous, candidate, plan, backend = self.release()
+        journal = {"previous": previous, "candidate": candidate, "state": "switched", "owner": "a"*32}
+        backend.current.return_value = candidate
+        for requested, serving in ((candidate["sha"], previous), ("c"*40, candidate)):
+            backend.current.return_value = serving
+            with self.operation(plan, backend, port=3404 if serving is candidate else 3402, block="paid records"), \
+                    patch("release_controller.ReleaseSwitch.rollback", new_callable=AsyncMock,
+                          return_value={"state": "rollback-deferred"}) as rollback, \
+                    patch("pathlib.Path.read_text", return_value=json.dumps(journal)):
+                result = await operate("rollback", requested)
+            self.assertEqual(result["state"], "rollback-deferred")
+            rollback.assert_awaited_once()
+
+    async def test_a_rollback_after_migration_accepts_the_migrated_schema_hash(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        plan["migratedSchemaSha256"] = "e"*64
+        seen = {}
+
+        class Capture:
+            def __init__(self, *_args, can_restore=None, **_kwargs):
+                seen["can_restore"] = can_restore
+            async def switch(self, *_args, **_kwargs):
+                return {"state": "switched"}
+
+        for hashed, accepted in (("c"*64, True), ("e"*64, True), ("f"*64, False)):
+            with self.operation(plan, backend, aware=True, ready=True), patch("release_controller.ReleaseSwitch", Capture), \
+                    patch("release_controller.database_ready", side_effect=[(True, "c"*64), (True, hashed)]):
+                await operate("switch", candidate["sha"])
+                self.assertEqual(await seen["can_restore"](previous, candidate), accepted, hashed)
+
     async def test_rollback_to_an_unsafe_build_is_blocked_before_traffic_is_held(self):
         previous, candidate, plan, backend = self.release()
         journal = {"previous": previous, "candidate": candidate, "state": "switched", "owner": "a"*32}

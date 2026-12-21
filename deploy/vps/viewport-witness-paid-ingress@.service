@@ -1,0 +1,11 @@
+[Unit]
+Description=Set ViewportWitness paid ingress to %i and confirm it at the public endpoint
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+# Deliberately not sandboxed like the release service: it must write /etc/viewport-witness,
+# validate and reload nginx (which opens its logs), and probe the public hostname.
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/viewport-witness-release/paid_ingress.py %i
+TimeoutStartSec=150

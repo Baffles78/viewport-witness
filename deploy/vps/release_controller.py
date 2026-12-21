@@ -258,7 +258,10 @@ async def operate(command, sha):
         if await asyncio.to_thread(retention_block, previous["sha"]):
             return False
         idle, schema = await asyncio.to_thread(database_ready)
-        return idle and schema == plan.get("schemaSha256")
+        # Before the candidate first starts the volume has the approved schema; once it has migrated the
+        # volume, a rollback sees the migrated schema, which the plan records separately.
+        approved = {plan.get("schemaSha256"), plan.get("migratedSchemaSha256")} - {None}
+        return idle and schema in approved
 
     switch = ReleaseSwitch(relay, backend, journal,
                            restore_configuration=None if warm else backend.pin_selected, can_restore=can_restore,
@@ -276,7 +279,11 @@ async def operate(command, sha):
         raise RuntimeError("The selected traffic slot does not match the active application.")
     if command == "rollback":
         saved = json.loads(journal.read_text(encoding="utf-8"))
-        blocked = await asyncio.to_thread(retention_block, saved["previous"]["sha"]) if saved["state"] == "switched" else None
+        # Only the exact release this controller switched to, still serving, can be blocked this way;
+        # anything else falls through to the normal rollback checks, which reject it.
+        blocked = None
+        if saved["state"] == "switched" and saved["candidate"].get("sha") == sha and active == saved["candidate"]:
+            blocked = await asyncio.to_thread(retention_block, saved["previous"]["sha"])
         if blocked:
             # Never start a build that cannot keep paid reports. Close paid ingress and fix forward.
             return {**saved, "state": "rollback-blocked", "reason": blocked}
@@ -296,6 +303,10 @@ async def operate(command, sha):
     blocked = await asyncio.to_thread(retention_block, active["sha"])
     if blocked:
         raise RuntimeError("The previous release is not a safe rollback target: " + blocked)
+    # The image about to start must keep paid reports safe too: an approved older build is refused.
+    blocked = await asyncio.to_thread(retention_block, sha)
+    if blocked:
+        raise RuntimeError("The candidate cannot be started on this volume: " + blocked)
     candidate = await backend.candidate(active, sha, plan["image"]) if warm else {"sha": sha, "image": plan["image"]}
     if not release_plan_matches(plan, active, candidate):
         raise RuntimeError("The prepared containers do not match the approved release.")

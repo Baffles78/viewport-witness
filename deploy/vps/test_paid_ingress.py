@@ -34,6 +34,13 @@ def docker_ready():
 
 
 class SwitchLogic(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        patcher = patch.object(paid_ingress, "LOCK", Path(directory.name) / "lock")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def sender(self, closed):
         def send(_base, path, method="POST"):
             if method == "GET":
@@ -94,6 +101,43 @@ class SwitchLogic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             problems = switch(True, Path(directory) / "state", "x", unreachable, lambda _c: None, wait=0, pause=0, gap=0)
         self.assertIn("could not be reached", problems[0])
+
+    def test_a_second_change_waits_for_the_first_and_never_runs_alongside_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "state"
+            with paid_ingress.exclusive(paid_ingress.LOCK):
+                problems = switch(True, state, "x", self.sender(True), lambda _c: None, wait=0, pause=0, gap=0,
+                                  lock_timeout=0.3)
+            self.assertIn("Another paid-ingress change", problems[0])
+            self.assertFalse(state.exists())  # the refused change touched nothing
+            self.assertEqual(switch(True, state, "x", self.sender(True), lambda _c: None, wait=0, pause=0, gap=0), [])
+
+    def test_a_state_file_that_cannot_be_written_is_an_unconfirmed_closure_not_a_crash(self):
+        # This is what a read-only /etc looks like to the sandboxed release service.
+        with tempfile.TemporaryDirectory() as directory:
+            problems = switch(True, Path(directory) / "missing" / "state", "x", self.sender(True), lambda _c: None,
+                              wait=0, pause=0, gap=0)
+        self.assertIn("could not be applied", problems[0])
+
+    def test_each_write_uses_its_own_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "paid-ingress.geo"
+            paid_ingress.write_state(state, CLOSED)
+            paid_ingress.write_state(state, OPEN)
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["paid-ingress.geo"])
+            self.assertEqual(current(state), "open")
+
+    def test_verify_public_checks_whichever_state_is_recorded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "paid-ingress.geo"
+            state.write_text(CLOSED)
+            with patch.object(paid_ingress, "probe", self.sender(True)):
+                paid_ingress.verify_public("x", state, gap=0)
+            with patch.object(paid_ingress, "probe", self.sender(False)):
+                with self.assertRaisesRegex(RuntimeError, "not confirmed"):
+                    paid_ingress.verify_public("x", state, gap=0)
+                state.write_text(OPEN)
+                paid_ingress.verify_public("x", state, gap=0)
 
     def test_the_vhost_installs_the_switch_after_the_cloudflare_check(self):
         vhost = (NGINX / "qa.honeygate.app.conf").read_text()
@@ -210,6 +254,9 @@ http {
                       self.execute, wait=10)
 
     def setUp(self):
+        patcher = patch.object(paid_ingress, "LOCK", self.directory / "lock")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.assertEqual(self.flip(False), [])
 
     def test_closing_refuses_every_paid_route_through_the_real_vhost_and_reopening_restores_the_challenge(self):
@@ -247,6 +294,22 @@ http {
         self.assertEqual(headers["content-type"], "application/json")
         self.assertIn("x-content-type-options", headers)
         self.assertIn("strict-transport-security", headers)
+
+    def test_deliberate_refusals_stay_out_of_the_canary_error_log(self):
+        self.assertEqual(self.flip(True), [])
+        log = "/var/log/nginx/viewport-witness-release.log"
+        subprocess.run(("docker", "exec", self.name, "sh", "-c", f": > {log}"), check=True)
+        for path in ("/v1/checks", "/v1/verify", "/mcp"):
+            self.assertTrue(refused(*self.send(path)))
+        self.assertEqual(self.send("/health", "GET")[0], 200)
+        time.sleep(0.5)
+        lines = subprocess.run(("docker", "exec", self.name, "cat", log), capture_output=True, text=True).stdout
+        self.assertEqual([line for line in lines.splitlines() if line.split()[1] == "503"], [])
+        self.assertEqual(self.flip(False), [])
+        self.assertEqual(self.send("/v1/checks")[0], 402)  # real application answers are still logged
+        time.sleep(0.5)
+        lines = subprocess.run(("docker", "exec", self.name, "cat", log), capture_output=True, text=True).stdout
+        self.assertIn("402", [line.split()[1] for line in lines.splitlines()])
 
     def test_a_bad_state_file_is_rejected_by_nginx_and_the_previous_state_is_restored(self):
         with patch.object(paid_ingress, "CLOSED", "default closed\n"):

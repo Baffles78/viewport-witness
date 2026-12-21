@@ -61,7 +61,11 @@ exits before the controller starts the incoming container.
    and container IDs, review receipt, SQLite schema hash and backup receipt
    hash in `approved/<sha>.json`. Keep these records under the root-managed
    release directory.
-   Record the rollback gate in the plan as `rollbackPolicy`: `payment-aware`
+   Record the schema hashes in the plan: `schemaSha256` is the volume's hash before the candidate starts
+(checked at preflight and switch); `migratedSchemaSha256` is the hash after the candidate has migrated it
+(accepted when checking a rollback). Take both from a rehearsed copy:
+`python3 -c "from release_controller import database_ready; from pathlib import Path; print(database_ready(Path('vw.db'))[1])"`.
+Record the rollback gate in the plan as `rollbackPolicy`: `payment-aware`
    when the previous revision contains `981dd78`, otherwise `pre-paid-window`.
    The controller computes the right value itself and refuses the release if
    the plan disagrees, or if the volume already holds paid records an older
@@ -89,13 +93,15 @@ the artifact routes. The controller checks the revision with
 `git merge-base --is-ancestor` in `/opt/viewport-witness`, so that checkout needs
 full history.
 
-A target that is not payment-aware may run only while the volume holds no paid
-record it could harm: any `authorized`, `settling` or `unknown` row, and any
-`settled`, `waived`, `released` or `rejected` row that has not expired. The gate
-runs at preflight, at switch, and again before every rollback. If it fails at
+A build that is not payment-aware may run only while the volume holds no paid
+record it could harm: any `authorized`, `settling` or `unknown` row, any
+`settled`, `waived`, `released` or `rejected` row that has not expired, and any
+unexpired legacy paid report (a payment id with no settlement state). The gate
+runs at preflight and switch (previous and incoming image), again before every
+rollback or restore, and at boot before a saved image starts. If it fails at
 rollback time the controller returns `rollback-blocked` (exit 1) without holding
 traffic or starting the old build. The live release service then closes paid
-ingress itself (`paid_ingress.py`), records `rollback-blocked` with
+ingress itself (starting `viewport-witness-paid-ingress@close.service`), records `rollback-blocked` with
 `paidIngressClosed` in `queue-result.json`, retries the closure until it is
 confirmed publicly, and the fix goes forward on a payment-aware build.
 
@@ -124,7 +130,11 @@ One-time install (a live change): copy `deploy/nginx/viewport-witness-paid-ingre
 and `-server.conf` to `/etc/nginx/snippets/`, create `/etc/viewport-witness/paid-ingress.geo`
 containing exactly `default open;`, install the updated vhost (two new `include` lines),
 run `nginx -t`, reload, and renew the route proof, because the controller binds it to
-the vhost's hash. Install the new `*.py` files in `/opt/viewport-witness-release/`.
+the vhost's hash. Install the new `*.py` files and `viewport-witness-paid-ingress@.service`
+(`/etc/systemd/system/`, then `systemctl daemon-reload`) in the release locations. The release
+service is sandboxed (`ProtectSystem=strict`) and cannot write `/etc` or reload nginx itself, so it
+starts that unit instead; an operator running the script directly takes the same lock. The unit
+sandbox and the systemd start were not exercised here (no systemd on the test machine).
 
 Keep the supervised boot drop-in installed. On the managed host, restarting by
 running Compose can replace a pinned slot or take down the serving container.

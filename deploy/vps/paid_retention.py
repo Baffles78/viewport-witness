@@ -53,14 +53,20 @@ def paid_records_at_risk(path, now=None):
             columns = {row[1] for row in database.execute("PRAGMA table_info(jobs)")}
             if not columns:
                 return None
+            if "payment_id" not in columns or "expires_at" not in columns:
+                return None
+            # Legacy paid reports (a payment id and no settlement state) are kept until they expire,
+            # exactly as src/db/settlement.ts protectedFromEviction() keeps them.
+            legacy = "(payment_id IS NOT NULL AND expires_at > ?)"
             if "settlement_state" not in columns:
-                return 0  # a volume from before this change holds no such records
+                return database.execute(f"SELECT COUNT(*) FROM jobs WHERE {legacy}", (now_ms,)).fetchone()[0]
             unresolved = ",".join("?" * len(UNRESOLVED_STATES))
             kept = ",".join("?" * len(KEPT_UNTIL_EXPIRY))
             return database.execute(
                 f"SELECT COUNT(*) FROM jobs WHERE settlement_state IN ({unresolved}) "
-                f"OR (settlement_state IN ({kept}) AND expires_at > ?)",
-                (*UNRESOLVED_STATES, *KEPT_UNTIL_EXPIRY, now_ms),
+                f"OR (settlement_state IN ({kept}) AND expires_at > ?) "
+                f"OR (settlement_state IS NULL AND {legacy})",
+                (*UNRESOLVED_STATES, *KEPT_UNTIL_EXPIRY, now_ms, now_ms),
             ).fetchone()[0]
         finally:
             database.close()
@@ -77,5 +83,5 @@ def rollback_gate(target_is_aware, path, now=None):
         return "The data volume could not be read, so paid-report retention is unverified."
     if count:
         return (f"{count} paid record(s) on the volume would be unsafe under a build without "
-                "payment-aware retention.")
+                "payment-aware retention. They clear when they expire (RETENTION_DAYS) and resolve.")
     return None

@@ -19,10 +19,14 @@ FUTURE, PAST = (NOW + 3600) * 1000, (NOW - 3600) * 1000
 def volume(directory, rows, with_settlement=True):
     path = Path(directory) / "vw.db"
     database = sqlite3.connect(path)
-    columns = "id TEXT, expires_at INTEGER" + (", settlement_state TEXT" if with_settlement else "")
+    columns = "id TEXT, expires_at INTEGER, payment_id TEXT" + (", settlement_state TEXT" if with_settlement else "")
     database.execute(f"CREATE TABLE jobs ({columns})")
     for row in rows:
-        database.execute(f"INSERT INTO jobs VALUES ({'?,?,?' if with_settlement else '?,?'})", row)
+        # Rows are (id, expires_at, settlement_state); a payment id is present for every paid row.
+        state = row[2] if len(row) > 2 else None
+        paid = "p-" + row[0] if state or (len(row) > 3 and row[3]) else None
+        values = (row[0], row[1], paid, *((state,) if with_settlement else ()))
+        database.execute(f"INSERT INTO jobs VALUES ({','.join('?' * len(values))})", values)
     database.commit()
     database.close()
     return path
@@ -76,10 +80,17 @@ class RetentionGate(unittest.TestCase):
             self.assertEqual(self.check([("a", FUTURE, state)]), 1, state)
             self.assertEqual(self.check([("a", PAST, state)]), 0, state)
 
-    def test_free_legacy_and_old_volumes_hold_nothing_at_risk(self):
+    def test_free_and_empty_volumes_hold_nothing_at_risk(self):
         self.assertEqual(self.check([("a", FUTURE, None), ("b", PAST, None)]), 0)
         self.assertEqual(self.check([("a", FUTURE)], with_settlement=False), 0)
         self.assertEqual(self.check([]), 0)
+
+    def test_unexpired_legacy_paid_reports_count_in_both_schema_shapes(self):
+        # A payment id with no settlement state is what a build before charge-on-success stored.
+        legacy = [("old-paid", FUTURE, None, True), ("expired-paid", PAST, None, True), ("free", FUTURE, None)]
+        self.assertEqual(self.check(legacy), 1)
+        self.assertEqual(self.check(legacy, with_settlement=False), 1)
+        self.assertEqual(self.check([("expired-paid", PAST, None, True)], with_settlement=False), 0)
 
     def test_an_unreadable_volume_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -87,6 +98,11 @@ class RetentionGate(unittest.TestCase):
             empty = Path(directory) / "empty.db"
             sqlite3.connect(empty).close()
             self.assertIsNone(paid_records_at_risk(empty, NOW))
+            odd = Path(directory) / "odd.db"
+            database = sqlite3.connect(odd)
+            database.execute("CREATE TABLE jobs (id TEXT)")
+            database.close()
+            self.assertIsNone(paid_records_at_risk(odd, NOW))
             self.assertIn("unverified", rollback_gate(False, empty, NOW))
 
     def test_a_payment_aware_target_is_never_blocked_by_paid_records(self):

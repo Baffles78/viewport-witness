@@ -9,16 +9,20 @@ non-zero, so the caller treats paid ingress as unverified, never as closed.
 """
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 STATE = Path("/etc/viewport-witness/paid-ingress.geo")
+LOCK = Path("/run/viewport-witness-paid-ingress.lock")
 PUBLIC = "https://qa.honeygate.app"
 CONSECUTIVE_PASSES = 3
 CLOSED = "default closed;\n"
@@ -89,12 +93,29 @@ def current(state=STATE):
 
 
 def write_state(state, content):
-    temporary = state.with_name(state.name + ".tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
+    descriptor, name = tempfile.mkstemp(dir=state.parent, prefix=state.name + ".")
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
         stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())
-    temporary.replace(state)
+    os.chmod(name, 0o644)  # nginx workers read the state at reload only, but keep it readable
+    Path(name).replace(state)
+
+
+@contextlib.contextmanager
+def exclusive(lock=LOCK, timeout=60):
+    """One paid-ingress change at a time, whether it comes from an operator or from the release service."""
+    with open(lock, "a") as stream:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Another paid-ingress change is still running.") from None
+                time.sleep(0.2)
+        yield
 
 
 def run_command(command):
@@ -104,7 +125,24 @@ def run_command(command):
         raise subprocess.SubprocessError(f"{command[0]} failed: {' '.join(lines[-3:])}")
 
 
-def switch(want_closed, state=STATE, base=PUBLIC, send=probe, execute=run_command, wait=30, pause=0.5, gap=0.3):
+def switch(want_closed, state=STATE, base=PUBLIC, send=probe, execute=run_command, wait=30, pause=0.5, gap=0.3,
+           lock=None, lock_timeout=60):
+    """Apply the wanted state, alone: see `exclusive`. A write or lock failure is reported, never raised."""
+    try:
+        with exclusive(lock or LOCK, lock_timeout):
+            return apply(want_closed, state, base, send, execute, wait, pause, gap)
+    except (OSError, TimeoutError) as error:
+        return [f"the change could not be applied: {error}"]
+
+
+def verify_public(base=PUBLIC, state=STATE, gap=0.3):
+    """Raise unless the public endpoint shows the state recorded in the state file (open when unset)."""
+    problems = confirm(current(state) == "closed", base, probe, gap)
+    if problems:
+        raise RuntimeError("The paid-ingress state is not confirmed publicly: " + "; ".join(problems))
+
+
+def apply(want_closed, state, base, send, execute, wait, pause, gap):
     """Apply the wanted state. Returns problems found; an empty list means it is confirmed publicly.
 
     A reload is graceful: for a moment old workers can still accept connections, so one good

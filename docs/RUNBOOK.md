@@ -327,17 +327,22 @@ The managed release enforces this (`deploy/vps/paid_retention.py`, see `deploy/v
 
 - The release plan records `rollbackPolicy`: `payment-aware` when the previous revision contains `981dd78`,
   `pre-paid-window` when it does not. The controller computes the expected value and refuses a plan that disagrees.
-- A non-payment-aware previous build may be restored only while the volume holds no paid record it could harm
-  (`authorized`, `settling`, `unknown`, or an unexpired `settled`, `waived`, `released`, `rejected`). The gate runs at
-  preflight, at switch and before every rollback, and fails closed if the volume cannot be read.
+- A non-payment-aware build may be restored or started only while the volume holds no paid record it could harm:
+  `authorized`, `settling`, `unknown`, an unexpired `settled`, `waived`, `released` or `rejected`, or an unexpired
+  legacy paid report (a payment id with no settlement state). The gate runs at preflight and switch (previous and
+  candidate), before every rollback and restore, and at boot before a saved image starts; it fails closed if the
+  volume cannot be read.
 - Rollback to an unsafe build never starts. The controller returns `rollback-blocked`, the live release service
   closes paid ingress and records `paidIngressClosed` in `queue-result.json`, and the fix goes forward on a
   payment-aware build.
 
 Choosing the target: for every release after the first charge-on-success release, the previous release is already
 payment-aware, so the normal quick rollback applies. For the first charge-on-success release the quick undo is the old
-image, available only until the first paid record exists (the "pre-paid window"). A paid job admitted during the
-15-minute watch closes that window; if the candidate then fails, paid ingress closes and the fix goes forward.
+image, available only in the "pre-paid window": no unexpired paid record of any kind on the volume. Paid reports
+live for `RETENTION_DAYS` (7), so the window opens only after 7 days without a paid job, and a paid job admitted
+during the 15-minute watch closes it again. If the window is closed at release time the controller refuses to queue a
+release whose previous build is not payment-aware, so wait for the records to expire (there is no override, by design). If the window closes during the watch and the candidate then fails, paid ingress closes
+and the fix goes forward.
 Unpaid free-tier work can use an older build only on a separate, empty volume. A dedicated old-version compatibility
 build was not made: it would need new retention and settlement code in a build we would then have to maintain.
 
@@ -345,7 +350,9 @@ build was not made: it would need new retention and settlement code in a build w
 
 The managed systemd unit clears `ExecStop`, so `systemctl stop viewport-witness` leaves the container serving and paid
 ingress open. Do not rely on it. Use the nginx switch (`deploy/vps/paid_ingress.py`; install steps in
-`deploy/vps/README.md`):
+`deploy/vps/README.md`). The release service closes it by starting `viewport-witness-paid-ingress@close.service`,
+a separate unit without the release unit's read-only `/etc` sandbox. Operator and service share one lock, so two
+changes never overlap:
 
 ```bash
 python3 -B /opt/viewport-witness-release/paid_ingress.py close    # exit 0 only if the public endpoint refuses every paid route
@@ -359,7 +366,10 @@ the request, so nothing is verified or charged. `/health`, reports (`GET /v1/che
 routes stay up. The MCP endpoint is closed as a whole, so free MCP tools pause too. The script rewrites
 `/etc/viewport-witness/paid-ingress.geo` atomically, runs `nginx -t` (restoring the old state if it fails), reloads,
 and probes the public hostname; a failed probe exits non-zero and leaves the new state in place, so unverified is
-never reported as closed. Payments admitted before the switch keep settling. Confirm no paid job is unsettled with
+never reported as closed. A fix-forward release can be queued while ingress is closed: the release service then verifies the public refusals
+instead of the 402 challenges (before and after the cutover and during the watch), and nginx keeps the refusals out of
+the canary's error count. When the replacement is healthy, run `paid_ingress.py open`, which confirms the challenges.
+Payments admitted before the switch keep settling. Confirm no paid job is unsettled with
 `release_controller.py preflight` before taking a build down.
 
 Tested in a real nginx container against the repository's vhost (`python3 -B deploy/vps/test_paid_ingress.py`; on a
