@@ -188,6 +188,9 @@ curl -o desktop.png http://localhost:3000/v1/checks/JOB_ID/screenshots/desktop
 Local defaults to `PAYMENT_MODE=test`. No CDP keys needed for test mode. Results are labeled
 `paymentMode: "test"` and do not represent real payment settlements.
 
+The bundled Google Analytics tag only runs on qa.honeygate.app. Local, Docker and self-hosted
+copies serve the HTML pages without it and without its CSP sources.
+
 ---
 
 ## API

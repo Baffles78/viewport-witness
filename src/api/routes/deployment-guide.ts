@@ -6,12 +6,12 @@ import { acquisitionSource } from '../../deployment-attribution.js'
 import { deploymentGuide, deploymentGuideHtml } from '../../deployment-guide.js'
 import { quickstartRunHash } from '../../quickstart-attribution.js'
 import { growthSource } from '../../growth.js'
-import { ga4CspSources, ga4OptedOut } from '../../ga4.js'
+import { ga4Allowed, ga4CspSources } from '../../ga4.js'
 
 export function createDeploymentGuideRouter(store: JobStore, cfg: Config): Router {
   const router = Router()
   router.get('/quickstart', (req, res) => {
-    const analytics = !ga4OptedOut(req)
+    const analytics = ga4Allowed(req)
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(

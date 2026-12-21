@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Request, Response } from 'express'
-import { GA4_MEASUREMENT_ID } from './public.js'
+import { GA4_MEASUREMENT_ID, PUBLIC_BASE_URL } from './public.js'
 
 const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
 
@@ -53,6 +53,16 @@ export function ga4OptedOut(req: Pick<Request, 'query'>): boolean {
   return req.query.tracking !== undefined
 }
 
+// The tag reports to the live property, so it only runs on the live host. Local, Docker and
+// self-hosted copies get no tag and no Google CSP sources. The app does not set 'trust proxy',
+// so req.hostname is the Host header (nginx forwards the original $host); X-Forwarded-Host is
+// ignored.
+const GA4_HOST = new URL(PUBLIC_BASE_URL).hostname
+
+export function ga4Allowed(req: Pick<Request, 'query' | 'hostname'>): boolean {
+  return req.hostname === GA4_HOST && !ga4OptedOut(req)
+}
+
 // CSP sources added to a public HTML page policy only while a valid ID is set.
 export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
   return validGa4Id(id)
@@ -62,15 +72,15 @@ export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
     : ''
 }
 
-// Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set
-// and the visitor has not used the ?tracking opt-out.
+// Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set,
+// the request is for the live host and the visitor has not used the ?tracking opt-out.
 export function sendPublicHtml(
-  req: Pick<Request, 'query'>,
+  req: Pick<Request, 'query' | 'hostname'>,
   res: Response,
   file: string,
   id: string = GA4_MEASUREMENT_ID,
 ): void {
-  if (!validGa4Id(id) || ga4OptedOut(req)) return res.sendFile(file)
+  if (!validGa4Id(id) || !ga4Allowed(req)) return res.sendFile(file)
   let html: string
   try {
     html = readFileSync(file, 'utf8')

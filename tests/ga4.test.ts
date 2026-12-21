@@ -11,7 +11,7 @@ import {
 } from '../src/ga4.js'
 import { GA4_MEASUREMENT_ID } from '../src/public.js'
 import { deploymentGuide, deploymentGuideHtml } from '../src/deployment-guide.js'
-import { servers, makeConfig, startServer } from './helpers/info-server.js'
+import { servers, getWithHost, makeConfig, startServer } from './helpers/info-server.js'
 
 // These tests cover the inert state, so they pin an empty ID whatever src/public.ts holds.
 vi.mock('../src/public.js', async (importOriginal) => ({
@@ -33,7 +33,7 @@ describe('Google Analytics 4 tag', () => {
     expect(deploymentGuideHtml(deploymentGuide())).not.toContain('<script')
     const { port } = await startServer(makeConfig())
     for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
-      const text = await (await fetch(`http://127.0.0.1:${port}${path}`)).text()
+      const { text } = await getWithHost(port, path, 'qa.honeygate.app')
       expect(text).not.toContain('googletagmanager')
       expect(text).not.toContain('gtag(')
     }

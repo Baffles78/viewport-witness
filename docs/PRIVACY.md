@@ -26,7 +26,8 @@ or request IPs.
 - **No IP storage.** Google Analytics 4 does not log or store IP addresses.
 - **No URL query strings.** The page address and referrer sent to Google have query strings and
   fragments removed. A referrer from this site is sent as the site address only, without a path.
-- **Where it runs.** Only on the public pages listed above. It is never loaded on API, JSON,
+- **Where it runs.** Only on the public pages listed above, and only on qa.honeygate.app; local
+  and self-hosted copies of the service do not load it. It is never loaded on API, JSON,
   Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
   `/terms`. The service has no account, admin or checkout pages.
 - **How to opt out.** Adding `?tracking=off` to a page address (for example
