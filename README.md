@@ -260,8 +260,8 @@ stable, one-way customer label for repeat-use measurements; raw payer wallet add
 stored. Attribution is best-effort and never blocks delivery after a verified payment. Changing
 this secret starts a new measurement series and does not rewrite old jobs.
 A paid request is verified and recorded durably; nothing is charged until its check completes
-(charge on success). Only a completed check is settled, and its report is released once settlement
-is confirmed. A failed check, or one that outlives the payment authorization, is never settled and
+(charge on success). Only a completed check with a definite answer is settled, and only before its settlement deadline (set before the payment authorization expires); its report is released once settlement
+is confirmed. A failed check, or one that outlives the settlement deadline, is never settled and
 ends with `paymentOutcome: not_charged`. A completed check that reached no conclusion (an `INCONCLUSIVE` browser-check
 result, even if one viewport showed a problem) is not charged either: its payment is released and the report is delivered free with
 `paymentOutcome: not_charged`. A definite answer is charged: `PASS` (including a clean security scan), `FAIL`, and a security-gate scan that

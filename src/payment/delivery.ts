@@ -25,14 +25,14 @@ export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
   'You may retry with a new payment.'
 export const EXPIRED_DETAIL =
-  'The settlement deadline (shortly before the payment authorization expires) passed before the result could be ' +
-  'verified and settled, so the payment was not collected and no report is delivered. You were not charged. You may ' +
-  'retry with a new payment.'
+  'The settlement deadline (set before the payment authorization expires) passed before the result could be ' +
+  'verified and the payment sent for settlement, so the payment was not collected and no report is delivered. You ' +
+  'were not charged. You may retry with a new payment.'
 export const EXPIRED_BEFORE_START_DETAIL =
-  'The payment authorization expired before the check could start, so the check was not run and the payment was ' +
+  'The settlement deadline (set before the payment authorization expires) passed before the check could start, so the check was not run and the payment was ' +
   'not collected. You were not charged. You may retry with a new payment.'
 export const EXPIRED_BEFORE_FINISH_DETAIL =
-  'The payment authorization expired before the check could finish, so no report is delivered and the payment was ' +
+  'The settlement deadline (set before the payment authorization expires) passed before the check could finish, so no report is delivered and the payment was ' +
   'not collected. You were not charged. You may retry with a new payment.'
 export const RESTART_DETAIL =
   'The service restarted before your payment could be collected, so it was released and no report is delivered. ' +

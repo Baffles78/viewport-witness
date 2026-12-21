@@ -25,7 +25,7 @@ Per-viewport results include: load status, screenshots, axe-core accessibility v
 
 ## Payment
 
-- Protocol: x402 (pay before job is enqueued)
+- Protocol: x402 (the payment is verified before the job is enqueued and settled only if the check completes with a definite answer)
 - Networks: Base mainnet (eip155:8453) for production; Solana when advertised
 - Discovery: GET https://qa.honeygate.app/.well-known/x402
 
@@ -67,7 +67,7 @@ Tool: get_report
 Input: { "jobId": "UUID" }
 ```
 
-Poll every 5–10 seconds until `status` is `"complete"`, `"failed"`, or `"retryable"`. Typical check time: 15–90 seconds.
+Poll every 5–10 seconds until `status` is `"complete"`, or `"failed"` with `nextAction: "stop"`. Keep polling while `status` is `"retryable"` or `"payment_pending"`, or `"failed"` with `paymentOutcome: "releasing"` or `nextAction: "poll_same_job"`. Typical check time: 15–90 seconds.
 
 ## Limits
 

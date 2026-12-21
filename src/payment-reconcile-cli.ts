@@ -6,8 +6,8 @@
  *   docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
  *   docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<authoritative proof>"
  *
- * `settled` queues the original job once; the running service picks it up
- * within a minute. `unpaid` is only for authoritative proof that the payment
+ * `settled` releases the held report once (a legacy row is queued instead, and
+ * the running service picks it up within a minute). `unpaid` is only for authoritative proof that the payment
  * never settled and can no longer settle (for example an EVM authorization
  * that is unused after its validBefore time). A timeout, a generic error or a
  * missing lookup is not proof. The job then fails and its key is released.

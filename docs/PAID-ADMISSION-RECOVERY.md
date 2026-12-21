@@ -30,7 +30,7 @@ These rules hold for every paid job, over HTTP and MCP:
    one exception is rule 6: a result that reached no conclusion is never
    collected, so its verified report is delivered free once the row is `waived`.
 5. **Failure is free.** A failed check, or a check with a definite answer that cannot be
-   settled before the payment authorization lapses, is `released`: settle is never
+   sent for settlement before the settlement deadline (set before the authorization lapses; the margin depends on the rail), is `released`: settle is never
    called, the buyer is told `paymentOutcome: "not_charged"` and the
    idempotency key is freed so they may retry with a new payment.
 6. **No conclusion is free, and delivered.** What is charged and what is free
@@ -58,7 +58,7 @@ These rules hold for every paid job, over HTTP and MCP:
    only those exact bytes, for charged (`settled`) reports as well. A charge needs the same verified read to classify
    as `charge`; a report that is unreadable, or has no PASS, FAIL
    or INCONCLUSIVE status, is never charged and is released (withheld). Page
-   text extraction is always PASS, so it is always charged. Expiry never
+   text extraction is always PASS, so it is never waived (it is charged when its payment settles, and released unpaid if the settlement deadline passes first). Expiry never
    discards a finished report: the expiry release applies only to the status
    the sweep observed, and a check the worker is still running is left alone
    past its deadline until the worker's timeout (`WORKER_TIMEOUT_MS` plus a

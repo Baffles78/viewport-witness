@@ -97,7 +97,7 @@ Response (202 Accepted):
 
 1. Send POST with payment header — the payment is verified (nothing is charged yet) and the job
    is queued with `paymentOutcome: "authorized"`.
-2. On success: 202 with job object. The payment settles only when the check completes; the report
+2. On success: 202 with job object. The payment settles only when the check completes with a definite answer and before its settlement deadline; the report
    is released once settlement is confirmed (`payment_pending` with `paymentOutcome: "settling"`
    until then). A failed check is never settled: it ends `failed` with
    `paymentOutcome: "not_charged"`, and you may retry with a new payment. A check that completes with an
@@ -169,7 +169,7 @@ POST https://qa.honeygate.app/v1/checks
 Idempotency-Key: my-unique-key-123
 ```
 
-Same key returns the same job ID if the job already exists.
+Repeating the identical request with the same key and the original signed payment returns the same job; the key alone does not.
 
 ## Safety
 

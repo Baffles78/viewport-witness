@@ -239,7 +239,7 @@ report, and `stop` for permanent failure. Pending responses suggest `retryAfterS
 A completed report has `jobStatus: complete` while its `status` is PASS, FAIL, or INCONCLUSIVE.
 Unknown or expired job IDs return `not_found`; stop and do not infer that a new paid submission
 is safe. If polling is interrupted, keep the job ID and resume free retrieval. If creation was interrupted before an ID was received, retain the Idempotency-Key and
-payment reference, then stop and reconcile outside this API before paying again. An unsigned
+payment reference, then repeat the identical request with the same key and the original signed payment (it returns the same job without a second charge) or stop and reconcile outside this API; never sign a new payment first. An unsigned
 POST in paid mode receives an x402 challenge before idempotency lookup; its 402 response says
 nothing about whether a job already exists. Do not sign or settle a second payment while the
 first outcome is uncertain.
@@ -255,7 +255,7 @@ same job. The job is never expired automatically while its payment is unresolved
 - FAIL — a load, browser, network, layout, or critical/serious accessibility failure was found
 - INCONCLUSIVE — partial results or check errors. A paid browser check that completes INCONCLUSIVE (overall verdict
   undetermined, even if one viewport showed a problem) is not charged: its payment is released uncollected and the report is delivered free
-  (`paymentOutcome: "not_charged"`). PASS and FAIL are charged. The exception is web_release_gate: it reports
+  (`paymentOutcome: "not_charged"`). PASS and FAIL are charged when their payment settles. The exception is web_release_gate: it reports
   INCONCLUSIVE when it confirmed only medium or low findings, which is a definite answer, so that scan is charged.
 
 ## Payment modes
