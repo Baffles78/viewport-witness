@@ -5,7 +5,9 @@ import { createReleaseBriefSampleRouter } from '../src/api/routes/release-brief-
 import { GA4_INLINE_SCRIPT_HASH, sendPublicHtml } from '../src/ga4.js'
 import { JobStore } from '../src/db.js'
 import { GA4_MEASUREMENT_ID } from '../src/public.js'
-import { servers, getWithHost, makeConfig, startServer } from './helpers/info-server.js'
+import { createInfoRouter } from '../src/api/routes/info.js'
+import { TRUSTED_PROXIES } from '../src/api/trust-proxy.js'
+import { servers, getWithHost, makeConfig, makeRunner, makeStore } from './helpers/info-server.js'
 
 afterEach(async () => {
   await Promise.all(
@@ -26,12 +28,16 @@ async function listen(app: express.Express): Promise<number> {
   return (listener.address() as { port: number }).port
 }
 
-async function guideServer(): Promise<number> {
+// One app with the production trust proxy setting, so X-Forwarded-Host from this loopback client
+// is honoured by req.hostname exactly as it would be behind nginx.
+async function liveLikeServer(): Promise<number> {
   const store = new JobStore(':memory:')
   store.init()
   const app = express()
+  app.set('trust proxy', TRUSTED_PROXIES)
   app.use(createReleaseBriefSampleRouter())
   app.use(createDeploymentGuideRouter(store, makeConfig()))
+  app.use(createInfoRouter(makeStore(), makeRunner(), makeConfig()))
   return listen(app)
 }
 
@@ -41,7 +47,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
   })
 
   it('loads before </body> on the public human HTML pages of the live host only', async () => {
-    const { port } = await startServer(makeConfig())
+    const port = await liveLikeServer()
     for (const path of HTML_PAGES) {
       const res = await get(port, path, LIVE)
       expect(res.type).toMatch(/text\/html/)
@@ -69,7 +75,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
   })
 
   it('loads on the live quickstart HTML with a matching CSP but not in its JSON or text samples', async () => {
-    const port = await guideServer()
+    const port = await liveLikeServer()
     const html = await get(port, '/quickstart', LIVE)
     expect(html.csp).toContain(
       `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com`,
@@ -84,8 +90,8 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
   })
 
   it('serves no tag and no Google CSP on local, Docker, self-hosted or spoofed hosts', async () => {
-    const guidePort = await guideServer()
-    const { port } = await startServer(makeConfig())
+    const port = await liveLikeServer()
+    const guidePort = port
     const others: [string, Record<string, string>][] = [
       ['localhost', {}],
       ['localhost:3402', {}],
@@ -95,7 +101,9 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
       ['qa.example.com', {}],
       ['qa.honeygate.app.evil.example', {}],
       ['www.qa.honeygate.app', {}],
+      // Spoof: trusted X-Forwarded-Host claims the live host while Host does not.
       ['localhost', { 'x-forwarded-host': LIVE }],
+      ['127.0.0.1:3402', { 'x-forwarded-host': LIVE }],
     ]
     for (const [host, headers] of others) {
       const guide = await get(guidePort, '/quickstart', host, headers)
@@ -110,15 +118,32 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     }
   })
 
+  it('uses the raw Host header, case-insensitively, whatever X-Forwarded-Host says', async () => {
+    const port = await liveLikeServer()
+    const cases: [string, Record<string, string>][] = [
+      ['QA.HONEYGATE.APP', {}],
+      ['qa.honeygate.app:443', {}],
+      [LIVE, { 'x-forwarded-host': 'evil.example' }],
+      [LIVE, { 'x-forwarded-host': 'localhost' }],
+    ]
+    for (const [host, headers] of cases) {
+      const guide = await get(port, '/quickstart', host, headers)
+      expect(guide.csp, host).toContain('https://*.googletagmanager.com')
+      expect(guide.text, host).toContain(`<script async src="${TAG_SRC}"></script>`)
+      for (const path of HTML_PAGES)
+        expect((await get(port, path, host, headers)).text, `${host}${path}`).toContain(TAG_SRC)
+    }
+  })
+
   it('serves no tag and no Google CSP sources with the ?tracking opt-out', async () => {
-    const guidePort = await guideServer()
+    const guidePort = await liveLikeServer()
     for (const query of ['?tracking=off', '?tracking=']) {
       const html = await get(guidePort, '/quickstart' + query, LIVE)
       expect(html.csp).not.toContain('google')
       expect(html.text).not.toContain('<script')
       expect(html.text).toContain('<html lang="en">')
     }
-    const { port } = await startServer(makeConfig())
+    const port = await liveLikeServer()
     for (const path of HTML_PAGES) {
       const res = await get(port, `${path}?tracking=off`, LIVE)
       expect(res.status).toBe(200)

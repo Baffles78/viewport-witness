@@ -54,13 +54,17 @@ export function ga4OptedOut(req: Pick<Request, 'query'>): boolean {
 }
 
 // The tag reports to the live property, so it only runs on the live host. Local, Docker and
-// self-hosted copies get no tag and no Google CSP sources. The app does not set 'trust proxy',
-// so req.hostname is the Host header (nginx forwards the original $host); X-Forwarded-Host is
-// ignored.
+// self-hosted copies get no tag and no Google CSP sources. This reads the raw Host header
+// (nginx forwards the original $host), not req.hostname: the app trusts loopback proxies
+// (src/api/trust-proxy.ts), so req.hostname would honour a client-supplied X-Forwarded-Host.
 const GA4_HOST = new URL(PUBLIC_BASE_URL).hostname
 
-export function ga4Allowed(req: Pick<Request, 'query' | 'hostname'>): boolean {
-  return req.hostname === GA4_HOST && !ga4OptedOut(req)
+export function requestHost(req: Pick<Request, 'get'>): string {
+  return (req.get('host') ?? '').trim().toLowerCase().replace(/:\d+$/, '')
+}
+
+export function ga4Allowed(req: Pick<Request, 'query' | 'get'>): boolean {
+  return requestHost(req) === GA4_HOST && !ga4OptedOut(req)
 }
 
 // CSP sources added to a public HTML page policy only while a valid ID is set.
@@ -75,7 +79,7 @@ export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
 // Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set,
 // the request is for the live host and the visitor has not used the ?tracking opt-out.
 export function sendPublicHtml(
-  req: Pick<Request, 'query' | 'hostname'>,
+  req: Pick<Request, 'query' | 'get'>,
   res: Response,
   file: string,
   id: string = GA4_MEASUREMENT_ID,
