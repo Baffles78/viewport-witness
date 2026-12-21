@@ -14,6 +14,8 @@
  */
 
 import type { PaymentPayload, PaymentRequirements } from '@x402/core/types'
+import { isSignature } from '@solana/kit'
+import { describePayment } from './identity.js'
 import type { JobStore } from '../db.js'
 import type { JobRecord } from '../types.js'
 
@@ -21,7 +23,7 @@ export interface Settler {
   settle(
     payload: PaymentPayload,
     requirements: PaymentRequirements,
-  ): Promise<{ success: boolean; transaction?: string; network?: string; errorReason?: string }>
+  ): Promise<{ success: boolean; transaction?: string; network?: string; errorReason?: string; payer?: string; amount?: string }>
 }
 
 export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'unknown' | 'busy'
@@ -41,8 +43,24 @@ export function settlementEvidenceProblem(expectedNetwork: string, network: stri
   if (network !== expectedNetwork) return 'settle_network_mismatch'
   const valid = network.startsWith('eip155:')
     ? /^0x[0-9a-fA-F]{64}$/.test(transaction)
-    : network.startsWith('solana:') && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(transaction)
+    : network.startsWith('solana:') && isSignature(transaction)
   return valid ? null : 'settle_transaction_malformed'
+}
+
+/** A facilitator response that names a different payer or amount than the authorized payment. */
+function responseContradicts(
+  result: { payer?: string; amount?: string },
+  payload: unknown,
+  requirements: { amount?: unknown; network?: unknown },
+): string | null {
+  if (result.amount != null && String(result.amount) !== String(requirements.amount)) return 'settle_amount_mismatch'
+  if (result.payer != null) {
+    const payer = describePayment(payload)?.payer
+    const evm = String(requirements.network).startsWith('eip155:')
+    const same = evm ? payer?.toLowerCase() === String(result.payer).toLowerCase() : payer === String(result.payer)
+    if (!same) return 'settle_payer_mismatch'
+  }
+  return null
 }
 
 export function authorizationExpired(job: Pick<JobRecord, 'settlementState' | 'settleDeadline'>, now = Date.now()): boolean {
@@ -78,7 +96,14 @@ export function createJobSettlement(
       // This process no longer holds the signed payment, so it cannot be collected.
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
     }
-    if (!store.settlement.beginSettlement(jobId)) return 'busy'
+    if (!store.settlement.beginSettlement(jobId, now())) {
+      // The deadline is checked again inside the claim: a lapsed one is released.
+      const latest = store.getJob(jobId)
+      if (latest && authorizationExpired(latest, now())) {
+        return store.settlement.release(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'busy'
+      }
+      return 'busy'
+    }
     let timer: NodeJS.Timeout | undefined
     try {
       const result = await Promise.race([
@@ -93,7 +118,10 @@ export function createJobSettlement(
       if (result.success && result.transaction) {
         const expected = String((authorization.requirements as { network?: string }).network ?? '')
         const network = String(result.network ?? expected)
-        const problem = settlementEvidenceProblem(expected, network, String(result.transaction))
+        const problem =
+          settlementEvidenceProblem(expected, network, String(result.transaction)) ??
+          responseContradicts(result, authorization.payload, authorization.requirements as { amount?: unknown }) ??
+          (store.settlement.transactionUsedBy(String(result.transaction), jobId) ? 'settle_transaction_reused' : null)
         if (problem) {
           // Contradictory evidence is held for an operator, never delivered on.
           store.settlement.markUnknown(jobId, problem)

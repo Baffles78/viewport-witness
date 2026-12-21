@@ -32,7 +32,7 @@ import { createProductJob, hasCompleteBaselineScreenshots } from './api/routes/p
 import { sameJobIntent, type JobIntent } from './idempotency-replay.js'
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_PAYMENT_UNRESOLVED_LIMIT, DEFAULT_PAYMENT_UNRESOLVED_PER_PAYER, DEFAULT_SOLANA_SETTLE_WINDOW_SECONDS } from './config.js'
-import { admitVerifiedPayment, notAdmittedReply, type AdmissionContext } from './payment/admission.js'
+import { admissionPausedBody, admitVerifiedPayment, notAdmittedReply, type AdmissionContext } from './payment/admission.js'
 import { replayBody } from './payment/http-admission.js'
 import { verifyMcpPayment } from './mcp/paid-admission.js'
 
@@ -201,13 +201,8 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
         // Validate the work before the payment is verified or stored.
         const invalid = await preflightTool(tier, args)
         if (invalid) return invalid
-        if (store.countUnresolvedPayments() >= (cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT)) {
-          return jsonResult({
-            error: 'payment_admission_paused',
-            code: 'payment_admission_paused',
-            detail: 'New paid work is paused while earlier payments are reconciled. Nothing was charged.',
-          }, true)
-        }
+        const paused = admissionPausedBody(store, cfg.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT)
+        if (paused) return jsonResult(paused, true)
         let releasePayment: (() => void) | undefined
         inFlightPayments.set(paymentId, new Promise<void>((resolve) => { releasePayment = resolve }))
         try {

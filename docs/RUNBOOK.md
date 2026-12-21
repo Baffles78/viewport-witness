@@ -202,7 +202,10 @@ Storage ceiling:
 
 - `MAX_STORAGE_GB=10` (default) caps total screenshot storage.
 - When exceeded, oldest jobs are deleted first automatically, except paid jobs whose payment is
-  still authorized, settling or unknown: those keep their record and screenshots until resolved.
+  still authorized, settling or unknown, or settled and not yet expired: those keep their record,
+  key and screenshots. If they alone keep storage over the ceiling, new paid requests get 503
+  `payment_admission_paused` (nothing charged) until the hourly cleanup finds room. Free work
+  is unaffected.
 
 To check current storage:
 

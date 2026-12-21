@@ -20,6 +20,24 @@ export const NOT_CHARGED_DETAIL =
 export const EXPIRED_DETAIL =
   'The check finished after the payment authorization expired, so the payment was not collected and no report is ' +
   'delivered. You were not charged. You may retry with a new payment.'
+export const EXPIRED_BEFORE_START_DETAIL =
+  'The payment authorization expired before the check could start, so the check was not run and the payment was ' +
+  'not collected. You were not charged. You may retry with a new payment.'
+export const RESTART_DETAIL =
+  'The service restarted before your payment could be collected, so it was released and no report is delivered. ' +
+  'You were not charged. You may retry with a new payment.'
+export const NOT_SETTLED_DETAIL =
+  'The check completed, but the payment was confirmed as not collected, so no report is delivered. ' +
+  'You were not charged. You may retry with a new payment.'
+
+function releasedDetail(job: JobRecord): string {
+  if (job.settlementState === 'rejected') return NOT_SETTLED_DETAIL
+  if (job.error === AUTHORIZATION_EXPIRED) return job.reportPath ? EXPIRED_DETAIL : EXPIRED_BEFORE_START_DETAIL
+  if (job.error === 'payment_authorization_lost_on_restart' || job.error === 'payment_authorization_unavailable') {
+    return RESTART_DETAIL
+  }
+  return NOT_CHARGED_DETAIL
+}
 export const SETTLING_DETAIL =
   'The check finished and the payment is being collected. The report is released once the payment settles.'
 
@@ -59,7 +77,7 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
         nextAction: 'stop',
         error: job.settlementState === 'rejected' ? 'payment_not_settled' : expired ? AUTHORIZATION_EXPIRED : 'check_failed',
         paymentOutcome: 'not_charged',
-        detail: expired ? EXPIRED_DETAIL : NOT_CHARGED_DETAIL,
+        detail: releasedDetail(job),
       }
     }
     default:

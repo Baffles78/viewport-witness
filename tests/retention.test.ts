@@ -32,7 +32,7 @@ function makeStore(expired: JobRecord[]): { store: JobStore; deletedIds: string[
   const deletedIds: string[] = []
   const store = {
     listExpiredJobs: () => expired,
-    settlement: { isHeld: () => false },
+    settlement: { isHeld: () => false, protectedFromEviction: () => false },
     deleteJob: (id: string) => {
       deletedIds.push(id)
     },

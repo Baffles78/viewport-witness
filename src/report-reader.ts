@@ -51,6 +51,10 @@ export async function readStoredReport(job: JobRecord, screenshotsDir: string): 
       !['check', 'verify', 'compare', 'extract', 'security'].includes(report.kind)
     )
       throw Error('report_unavailable')
+    // A late-settled paid report is kept as long as its job: say so, not the original expiry.
+    if (job.settlementState === 'settled' && typeof report.expiresAt === 'string' && job.expiresAt > Date.parse(report.expiresAt)) {
+      report.expiresAt = new Date(job.expiresAt).toISOString()
+    }
     return report as StoredReport
   } finally {
     await file.close()

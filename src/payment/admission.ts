@@ -164,3 +164,28 @@ export function unresolvedPaymentBody(jobId: string, paymentMode: string): Recor
 
 export const PAYER_BUSY_DETAIL =
   'Nothing was charged for this request. Earlier payments from this payer are still being confirmed; retry this same request in a minute.'
+
+const storagePressure = new WeakMap<object, boolean>()
+
+/** Set by storage cleanup when paid jobs it may not evict keep storage over its ceiling. */
+export function setStoragePressure(store: object, over: boolean): void {
+  storagePressure.set(store, over)
+}
+
+/**
+ * The 503 body when new paid work must pause before any facilitator call, or
+ * null. Pauses while too many payments are unresolved, or while storage is
+ * over its ceiling (evicting paid jobs would drop the keys that stop a buyer
+ * paying twice).
+ */
+export function admissionPausedBody(store: JobStore, unresolvedLimit: number): Record<string, unknown> | null {
+  const storage = storagePressure.get(store) === true
+  if (!storage && store.countUnresolvedPayments() < unresolvedLimit) return null
+  return {
+    error: 'payment_admission_paused',
+    code: 'payment_admission_paused',
+    detail: storage
+      ? 'New paid work is paused while storage is full. Nothing was charged.'
+      : 'New paid work is paused while earlier payments are reconciled. Nothing was charged.',
+  }
+}

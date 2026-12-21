@@ -16,6 +16,7 @@ import { sameJobIntent } from '../idempotency-replay.js'
 import { reconcileJobStatus } from '../job-reconciliation.js'
 import { replayAllowed, describePayment, payerCustomerId, decodePaymentHeader, type PaymentDescription } from './identity.js'
 import {
+  admissionPausedBody,
   admitVerifiedPayment,
   notAdmittedReply,
   type AdmissionContext,
@@ -116,13 +117,10 @@ export function createHttpAdmission(opts: HttpAdmissionOptions): RequestHandler 
       if (answerExisting(req, res, lookupIds, described)) return
       waiting = inFlight.get(paymentId)
     }
-    if (store.countUnresolvedPayments() >= limits.unresolvedLimit) {
+    const paused = admissionPausedBody(store, limits.unresolvedLimit)
+    if (paused) {
       res.setHeader('Retry-After', '300')
-      res.status(503).json({
-        error: 'payment_admission_paused',
-        code: 'payment_admission_paused',
-        detail: 'New paid work is paused while earlier payments are reconciled. Nothing was charged.',
-      })
+      res.status(503).json(paused)
       return
     }
 

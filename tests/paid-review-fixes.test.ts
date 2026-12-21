@@ -15,7 +15,14 @@ import { RetentionManager } from '../src/retention.js'
 import { settleDeadlineFor } from '../src/payment/admission.js'
 import { createJobSettlement, settlementEvidenceProblem, type Settler } from '../src/payment/settlement.js'
 import { runReconcile } from '../src/payment-reconcile-cli.js'
+import { admissionPausedBody } from '../src/payment/admission.js'
+import { paymentHoldBody, EXPIRED_BEFORE_START_DETAIL, NOT_SETTLED_DETAIL, RESTART_DETAIL } from '../src/payment/delivery.js'
+import { readStoredReport } from '../src/report-reader.js'
+import { createDeliveredArchiver } from '../src/payment/archive-delivered.js'
+import type { ArchiveManager } from '../src/archive.js'
+import { getBase58Decoder } from '@solana/kit'
 import { admitTestPayment, makeUnknown } from './helpers/paid-rows.js'
+import { makeReport } from './helpers/qa-report-fixtures.js'
 
 vi.mock('../src/worker/browser.js', () => ({ runViewportCheck: vi.fn() }))
 
@@ -114,7 +121,9 @@ describe('settlement outcomes', () => {
 
   it('validates operator evidence too', () => {
     expect(settlementEvidenceProblem(NET, 'eip155:1', TX)).toBe('settle_network_mismatch')
-    expect(settlementEvidenceProblem('solana:mainnet', 'solana:mainnet', '1'.repeat(88))).toBeNull()
+    const solanaSig = getBase58Decoder().decode(new Uint8Array(64).fill(9))
+    expect(settlementEvidenceProblem('solana:mainnet', 'solana:mainnet', solanaSig)).toBeNull()
+    expect(settlementEvidenceProblem('solana:mainnet', 'solana:mainnet', '1'.repeat(88))).toBe('settle_transaction_malformed')
     const { jobId } = admit()
     makeUnknown(store, jobId)
     const out: string[] = []
@@ -155,5 +164,96 @@ describe('Permit2 deadline', () => {
     } as unknown as PaymentPayload
     const requirements = { network: NET, maxTimeoutSeconds: 3600 } as unknown as PaymentRequirements
     expect(settleDeadlineFor(payload, requirements, T, 45_000)).toBe(T + 60_000 - 15_000)
+  })
+})
+
+describe('one transaction pays for one job', () => {
+  const settled = async (response: Awaited<ReturnType<Settler['settle']>>) => {
+    const { jobId } = admit()
+    completed(jobId)
+    await createJobSettlement(store, { settle: async () => response }).settleFinishedJob(jobId)
+    return store.getJob(jobId)!
+  }
+
+  it('holds a reused transaction or a contradictory payer or amount', async () => {
+    expect((await settled({ success: true, transaction: TX, network: NET })).status).toBe('complete')
+    expect(await settled({ success: true, transaction: TX, network: NET })).toMatchObject({
+      status: 'payment_pending', settlementState: 'unknown', settlementNote: 'settle_transaction_reused',
+    })
+    const tx2 = '0x' + 'cd'.repeat(32)
+    expect((await settled({ success: true, transaction: tx2, network: NET, amount: '1' })).settlementNote).toBe('settle_amount_mismatch')
+    expect((await settled({ success: true, transaction: tx2, network: NET, payer: '0x' + '1'.repeat(40) })).settlementNote)
+      .toBe('settle_payer_mismatch')
+  })
+
+  it('refuses an operator reusing a transaction for a second job', () => {
+    const [a, b] = [admit().jobId, admit().jobId]
+    makeUnknown(store, a)
+    makeUnknown(store, b)
+    const out: string[] = []
+    expect(runReconcile(['settled', a, '--tx', TX], store, (l) => out.push(l))).toBe(0)
+    expect(runReconcile(['settled', b, '--tx', TX], store, (l) => out.push(l))).toBe(2)
+    expect(store.getJob(b)?.settlementState).toBe('unknown')
+    expect(store.recordSettlement(b, { network: NET, transaction: TX })).toBe(false)
+  })
+})
+
+describe('deadline inside the settlement claim', () => {
+  it('releases instead of dispatching when the deadline passes after the first check', async () => {
+    const { jobId } = admit()
+    completed(jobId)
+    const deadline = store.getJob(jobId)!.settleDeadline!
+    const times = [deadline - 1]
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    const outcome = await createJobSettlement(store, { settle }, { now: () => times.shift() ?? deadline }).settleFinishedJob(jobId)
+    expect(outcome).toBe('released')
+    expect(settle).not.toHaveBeenCalled()
+  })
+})
+
+describe('storage pressure', () => {
+  it('keeps settled paid jobs and their keys, and pauses new paid work while storage is full', async () => {
+    const shots = path.join(dir, 'shots')
+    const { jobId } = admit({ idempotencyKey: 'paid-key' })
+    completed(jobId)
+    await createJobSettlement(store, { settle: async () => ({ success: true, transaction: TX, network: NET }) }).settleFinishedJob(jobId)
+    mkdirSync(path.join(shots, jobId), { recursive: true })
+    writeFileSync(path.join(shots, jobId, 'shot.png'), Buffer.alloc(128))
+    await new RetentionManager(store, shots, 0).runCleanup()
+    expect(store.getJobByIdempotencyKey('paid-key')?.id).toBe(jobId)
+    expect(admissionPausedBody(store, 100)).toMatchObject({ code: 'payment_admission_paused' })
+    await new RetentionManager(store, shots, 1e9).runCleanup()
+    expect(admissionPausedBody(store, 100)).toBeNull()
+  })
+})
+
+describe('late reconciliation', () => {
+  it('reports the extended expiry and archives the released report', async () => {
+    const shots = path.join(dir, 'shots')
+    const { jobId } = admit()
+    mkdirSync(path.join(shots, jobId), { recursive: true })
+    const reportPath = path.join(shots, jobId, 'report.json')
+    const original = new Date(Date.now() - 86_400_000).toISOString()
+    writeFileSync(reportPath, JSON.stringify(makeReport({ id: jobId, expiresAt: original })))
+    store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
+    store.settlement.holdCompletedCheck(jobId, reportPath)
+    store.settlement.beginSettlement(jobId)
+    store.markSettlementUnknown(jobId, 'settle_timeout')
+    expect(store.recordSettlement(jobId, { network: NET, transaction: TX })).toBe(true)
+    const job = store.getJob(jobId)!
+    expect((await readStoredReport(job, shots)).expiresAt).toBe(new Date(job.expiresAt).toISOString())
+    const capture = vi.fn(async () => null)
+    await createDeliveredArchiver(store, { capture } as unknown as ArchiveManager, shots)()
+    expect(capture).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('released payment explanations', () => {
+  const view = (over: object) =>
+    paymentHoldBody({ id: 'j', createdAt: Date.now(), status: 'failed', reportPath: null, ...over } as never, 'production')
+  it('says what actually happened', () => {
+    expect(view({ settlementState: 'released', error: 'payment_authorization_expired' })?.['detail']).toBe(EXPIRED_BEFORE_START_DETAIL)
+    expect(view({ settlementState: 'released', error: 'payment_authorization_lost_on_restart' })?.['detail']).toBe(RESTART_DETAIL)
+    expect(view({ settlementState: 'rejected', error: 'payment_not_settled', reportPath: '/r.json' })?.['detail']).toBe(NOT_SETTLED_DETAIL)
   })
 })

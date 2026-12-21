@@ -199,13 +199,17 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       case 'crash':
         restart()
         break
-      case 'crash_mid_settle':
-        if (job.status === 'payment_pending' && store.settlement.beginSettlement(id)) {
-          maybeCharged.add(id) // the settle request may have left before the crash
+      case 'crash_mid_settle': {
+        // Crash right after a held report's settle is claimed (and maybe sent).
+        const held = ids.filter((jobId) => store.getJob(jobId)?.status === 'payment_pending')
+        const target = held.length ? pick(held) : id
+        if (store.settlement.beginSettlement(target)) {
+          maybeCharged.add(target) // the settle request may have left before the crash
           coverage.crashMidSettle++
           restart()
         }
         break
+      }
       case 'advance_time':
         vi.setSystemTime(Date.now() + Math.floor(random() * 200_000))
         break

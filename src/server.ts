@@ -6,6 +6,7 @@ import { RetentionManager } from './retention.js'
 import { WorkerRunner } from './worker/runner.js'
 import { createApp } from './api/index.js'
 import { ArchiveManager } from './archive.js'
+import { createDeliveredArchiver } from './payment/archive-delivered.js'
 import { drainHttp } from './http-drain.js'
 import { createConfiguredSettlement } from './payment/settler.js'
 
@@ -73,10 +74,12 @@ async function main(): Promise<void> {
   await runner.start()
   // Reconciled payments become durable queued rows; pick them up without a
   // restart. Finished or expired paid jobs are settled or released.
+  // A report released later (by reconciliation) still gets its archive copy.
+  const archiveDelivered = createDeliveredArchiver(store, archive, config.SCREENSHOTS_DIR)
   void settlement.sweep()
   const queueSweep = setInterval(() => {
     try { runner.recoverQueuedJobs() } catch { /* next sweep retries */ }
-    void settlement.sweep()
+    void settlement.sweep().then(archiveDelivered)
   }, 60_000)
   queueSweep.unref()
 

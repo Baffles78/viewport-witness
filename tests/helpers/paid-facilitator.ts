@@ -3,13 +3,14 @@
  *   vi.mock('../src/cdp/facilitator.js', async () => (await import('./helpers/paid-facilitator.js')).facilitatorModule)
  * Nothing here touches a network, wallet or real payment.
  */
+import { getBase58Decoder } from '@solana/kit'
 
 export type Verify = { isValid: boolean; invalidReason?: string }
 export type Settle = { success: boolean; transaction: string; network: string; errorReason?: string }
 
 /** A well-formed synthetic transaction id for the network (never a real one). */
 export const SETTLED_TX = (network: string): string =>
-  network.startsWith('solana:') ? '5'.repeat(88) : `0x${'5e'.repeat(32)}`
+  network.startsWith('solana:') ? getBase58Decoder().decode(new Uint8Array(64).fill(94)) : `0x${'5e'.repeat(32)}`
 
 export const fac = {
   verify: async (): Promise<Verify> => ({ isValid: true }),

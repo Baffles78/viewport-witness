@@ -46,7 +46,7 @@ function paid(
       }),
   )
   connection(s).prepare("UPDATE jobs SET settlement_state='unknown' WHERE id=?").run(id)
-  s.recordSettlement(id, { network: 'test-fixture', transaction: 'no-transaction' })
+  s.recordSettlement(id, { network: 'test-fixture', transaction: 'no-transaction-' + id })
   return id
 }
 function summary(s: JobStore, excluded: string[] = []) {

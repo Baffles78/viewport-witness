@@ -219,13 +219,15 @@ export class SettlementStore {
    * The single point where a settle may be dispatched: only a completed check
    * still authorized moves to settling, and only once.
    */
-  beginSettlement(id: string): boolean {
+  beginSettlement(id: string, now = Date.now()): boolean {
+    // The deadline is part of the claim, so a settle is never dispatched after it.
     const result = this.conn
       .prepare(
         `UPDATE jobs SET settlement_state = 'settling', settlement_updated_at = ?
-         WHERE id = ? AND settlement_state = 'authorized' AND status = 'payment_pending' AND report_path IS NOT NULL`,
+         WHERE id = ? AND settlement_state = 'authorized' AND status = 'payment_pending' AND report_path IS NOT NULL
+           AND (settle_deadline IS NULL OR settle_deadline > ?)`,
       )
-      .run(Date.now(), id)
+      .run(now, id, now)
     const begun = Number(result.changes) === 1
     // Once dispatched, the signed payment is never needed again.
     if (begun) this.deps.authorizations.delete(id)
@@ -246,16 +248,55 @@ export class SettlementStore {
              WHEN status = 'payment_pending' AND report_path IS NOT NULL THEN 'complete'
              WHEN status = 'payment_pending' THEN 'queued'
              ELSE status END
-         WHERE id = ? AND settlement_state IN ${UNRESOLVED}`,
+         WHERE id = ? AND settlement_state IN ${UNRESOLVED}
+           AND NOT EXISTS (SELECT 1 FROM jobs other WHERE other.settlement_tx = ? AND other.id <> ?)`,
       )
-      .run(settlement.network.slice(0, 100), settlement.transaction.slice(0, 200), Date.now(), Date.now(), id)
+      .run(settlement.network.slice(0, 100), settlement.transaction.slice(0, 200), Date.now(), Date.now(), id,
+        settlement.transaction.slice(0, 200), id)
     const changed = Number(result.changes) === 1
     this.deps.authorizations.delete(id)
     if (changed) {
       this.deps.recordJobGrowth(id, 'accepted_paid_job')
       if (this.deps.getJob(id)?.status === 'complete') this.deps.recordJobGrowth(id, 'job_complete')
     }
-    return changed || this.deps.getJob(id)?.settlementState === 'settled'
+    const job = changed ? null : this.deps.getJob(id)
+    return changed || (job?.settlementState === 'settled' && job.settlementTx === settlement.transaction.slice(0, 200))
+  }
+
+  /** The other job already settled by this transaction, if any: one transaction pays for one job. */
+  transactionUsedBy(transaction: string, exceptId: string): string | null {
+    const row = this.conn
+      .prepare('SELECT id FROM jobs WHERE settlement_tx = ? AND id <> ? LIMIT 1')
+      .get(transaction.slice(0, 200), exceptId) as { id: string } | undefined
+    return row?.id ?? null
+  }
+
+  /**
+   * Storage eviction must keep a paid job while its payment may still be
+   * collected, and a settled one until it expires, so its idempotency key keeps
+   * protecting the buyer from paying twice.
+   */
+  protectedFromEviction(id: string, now = Date.now()): boolean {
+    const row = this.conn
+      .prepare(
+        `SELECT 1 AS kept FROM jobs WHERE id = ? AND (settlement_state IN ${RESERVED}
+           OR (settlement_state = 'settled' AND expires_at > ?))`,
+      )
+      .get(id, now)
+    return row !== undefined
+  }
+
+  /** Settled browser reports from the last week that have no archive copy yet. */
+  listDeliveredWithoutArchive(now = Date.now()): string[] {
+    const rows = this.conn
+      .prepare(
+        `SELECT id FROM jobs j WHERE settlement_state = 'settled' AND status = 'complete' AND settlement_updated_at > ?
+           AND kind IN ('check', 'verify', 'compare')
+           AND NOT EXISTS (SELECT 1 FROM archive_snapshots a WHERE a.source_job_id = j.id)
+         ORDER BY settlement_updated_at DESC LIMIT 50`,
+      )
+      .all(now - 7 * 86_400_000) as Array<{ id: string }>
+    return rows.map((row) => row.id)
   }
 
   markUnknown(id: string, note: string): boolean {
