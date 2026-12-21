@@ -16,10 +16,13 @@
  *  C8 A settle is never dispatched once the authorization's deadline passed.
  *  C9 A payment is admitted once, ever: not again after its job was released
  *     or deleted, with or without its original idempotency key.
- *  C10 "Middle": an INCONCLUSIVE report is never charged (never dispatched,
- *     never settling, unknown or settled) and a waived job is exactly an
- *     INCONCLUSIVE report the check wrote, delivered free; a PASS report is
- *     never waived. A report is never both waived and charged.
+ *  C10 "Middle": a report that reached no conclusion (INCONCLUSIVE with no
+ *     confirmed finding) is never charged (never dispatched, never settling,
+ *     unknown or settled) and a waived job is exactly such a report the check
+ *     wrote, delivered free. A report is never both waived and charged.
+ *  C11 A definite answer is never waived: PASS, FAIL, and a security scan with
+ *     any finding, including the scan whose label is INCONCLUSIVE because it
+ *     found only medium or low issues. The kind of job varies per sequence.
  * Settle dispatches are recorded by the fake facilitator and asserted after
  * each event, so a production catch block cannot swallow a failed check.
  * A failing run prints its seed so it can be replayed with SEQUENCE_SEED.
@@ -36,6 +39,8 @@ import { reportDeliverable } from '../src/payment/delivery.js'
 import type { JobRecord } from '../src/types.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
 import { makeReport } from './helpers/qa-report-fixtures.js'
+import { makeSecurityReport } from './helpers/security-report-fixtures.js'
+import type { StoredReport } from '../src/types.js'
 import { reportResponse } from '../src/api/browser-report-response.js'
 
 function rng(seed: number): () => number {
@@ -60,7 +65,21 @@ afterEach(() => vi.useRealTimers())
 
 /** How often the rarer branches ran, so the suite can prove it exercised them. */
 const coverage = {
-  crashMidSettle: 0, waived: 0, waivedKeptThroughCleanup: 0, inconclusiveNotWaived: 0, outcomeKeptThroughCleanup: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
+  crashMidSettle: 0, findingsChargedAsInconclusive: 0, securityWaived: 0, waived: 0, waivedKeptThroughCleanup: 0, inconclusiveNotWaived: 0, outcomeKeptThroughCleanup: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
+}
+
+/**
+ * A finished report for a check or security job and whether the buyer must get it free. The oracle is this table,
+ * not the guard under test: only an INCONCLUSIVE report that confirmed nothing is free.
+ */
+function reportFor(id: string, kind: 'check' | 'security', pick: <T>(items: readonly T[]) => T): { report: StoredReport; free: boolean } {
+  if (kind === 'check') {
+    const status = pick(['PASS', 'FAIL', 'PASS', 'INCONCLUSIVE'] as const)
+    return { report: makeReport({ id, status }), free: status === 'INCONCLUSIVE' }
+  }
+  const outcome = pick(['clean', 'high', 'medium_low', 'nothing_confirmed'] as const)
+  if (outcome === 'nothing_confirmed') return { report: { ...makeSecurityReport(id, 'medium_low'), findings: [] }, free: true }
+  return { report: makeSecurityReport(id, outcome), free: false }
 }
 
 /** Valid JSON that cannot build a buyer response (limited coverage plus a null finding). */
@@ -106,7 +125,8 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
   let mode: SettleMode = 'success'
   const dispatched = new Map<string, number>()
   const written = new Map<string, string>() // the report each check wrote
-  const inconclusive = new Set<string>() // jobs whose check wrote an INCONCLUSIVE report
+  const waivable = new Set<string>() // jobs whose check wrote a report that reached no conclusion
+  const labelled = new Map<string, string>() // the label (PASS, FAIL, INCONCLUSIVE) of each readable report written
   const dispatches: Dispatch[] = []
   const maybeCharged = new Set<string>()
   const failedBeforeSettle = new Set<string>()
@@ -134,11 +154,14 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
   let settlement: JobSettlement = createJobSettlement(store, settler, { timeoutMs: 5 })
 
   const ids: string[] = []
+  const kinds = new Map<string, 'check' | 'security'>()
   const jobs = 2 + Math.floor(random() * 4)
   for (let i = 0; i < jobs; i++) {
     const id = `${seed.toString(16).padStart(8, '0').slice(-8)}-0000-4000-8000-${i.toString().padStart(12, '0')}`
+    const kind = random() < 0.4 ? 'security' : 'check'
+    kinds.set(id, kind)
     const admitted = admitTestPayment(store, {
-      id, url: 'https://example.com', kind: 'check', request: {}, paymentId: `pid_${seed}_${i}`,
+      id, url: 'https://example.com', kind, request: {}, paymentId: `pid_${seed}_${i}`,
       idempotencyKey: `key-${seed}-${i}`, customerId: `payer-${i % 2}`, network: 'eip155:8453',
       expiresAt: Date.now() + 7 * 86_400_000, unresolvedLimit: 1000,
       payload: { jobId: id }, settleDeadline: Date.now() + Math.floor(random() * 400_000),
@@ -162,7 +185,7 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
   const check = (event: string): void => {
     for (const seen of dispatches.splice(0)) {
       const where = `seed ${seed} after ${event} job ${seen.id}`
-      expect(inconclusive.has(seen.id), `${where}: C10 settled an INCONCLUSIVE report`).toBe(false)
+      expect(waivable.has(seen.id), `${where}: C10 settled a report that reached no conclusion`).toBe(false)
       expect(seen.state, `${where}: C2`).toBe('settling')
       expect(seen.status, `${where}: C2`).toBe('payment_pending')
       expect(seen.report, `${where}: C2`).toBe(true)
@@ -180,14 +203,18 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       if (job.settlementState === 'waived') {
         expect(dispatched.get(id) ?? 0, `${where}: C10 waived and charged`).toBe(0)
         expect(maybeCharged.has(id), `${where}: C10 waived and charged`).toBe(false)
-        expect(inconclusive.has(id), `${where}: C10 waived a report that was not INCONCLUSIVE`).toBe(true)
+        expect(waivable.has(id), `${where}: C10 / C11 waived a definite answer`).toBe(true)
         expect(job.status, `${where}: C10`).toBe('complete')
         expect(job.idempotencyKey?.startsWith(`key-${seed}-`), `${where}: C10 retries recover the same job`).toBe(true)
         if (!terminal.has(id)) coverage.waived++
+        if (!terminal.has(id) && kinds.get(id) === 'security') coverage.securityWaived++
       }
-      if (inconclusive.has(id) && job.settlementState === 'released' && !terminal.has(id)) coverage.inconclusiveNotWaived++
-      if (inconclusive.has(id) && maybeCharged.has(id)) expect.fail(`${where}: C10 INCONCLUSIVE report was charged`)
-      if (inconclusive.has(id) && job.settlementState === 'settled') expect.fail(`${where}: C10 INCONCLUSIVE report settled`)
+      // C11: a scan labelled INCONCLUSIVE that confirmed findings is charged like PASS or FAIL.
+      if (labelled.get(id) === 'INCONCLUSIVE' && !waivable.has(id) && job.settlementState === 'settled' && !terminal.has(id)) coverage.findingsChargedAsInconclusive++
+      if (labelled.get(id) === 'INCONCLUSIVE' && !waivable.has(id)) expect(job.settlementState, `${where}: C11 waived a scan with findings`).not.toBe('waived')
+      if (waivable.has(id) && job.settlementState === 'released' && !terminal.has(id)) coverage.inconclusiveNotWaived++
+      if (waivable.has(id) && maybeCharged.has(id)) expect.fail(`${where}: C10 report that reached no conclusion was charged`)
+      if (waivable.has(id) && job.settlementState === 'settled') expect.fail(`${where}: C10 report that reached no conclusion settled`)
       if (maybeCharged.has(id)) {
         expect(['settling', 'unknown', 'settled', 'rejected'], `${where}: C6`).toContain(job.settlementState)
       }
@@ -226,11 +253,15 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
         if (job.status === 'running') {
           const reportPath = path.join(shots, id, 'report.json')
           // Occasionally the stored report is unreadable: it must never be charged.
-          // A quarter of the readable reports are INCONCLUSIVE ("middle": free, delivered).
-          const isInconclusive = random() < 0.25
-          const body = random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id, ...(isInconclusive ? { status: 'INCONCLUSIVE' as const } : {}) }))
-          if (body !== '{not json' && isInconclusive) inconclusive.add(id)
-          else inconclusive.delete(id)
+          // "Middle": a quarter of the readable reports reached no conclusion (free, delivered); the rest are
+          // a definite answer, including a security scan labelled INCONCLUSIVE that found medium or low issues.
+          const { report, free } = reportFor(id, kinds.get(id) ?? 'check', pick)
+          const isWaivable = free
+          const body = random() < 0.1 ? '{not json' : JSON.stringify(report)
+          if (body !== '{not json' && isWaivable) waivable.add(id)
+          else waivable.delete(id)
+          if (body !== '{not json') labelled.set(id, report.status)
+          else labelled.delete(id)
           writeFileSync(reportPath, body)
           written.set(id, body)
           // Sometimes the file is damaged between writing and holding: the
@@ -264,9 +295,9 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       case 'crash_mid_settle': {
         // Crash right after a held report's settle is claimed (and maybe sent).
         // Only a report the guard would charge: it never claims an INCONCLUSIVE one.
-        const held = ids.filter((jobId) => store.getJob(jobId)?.status === 'payment_pending' && !inconclusive.has(jobId))
+        const held = ids.filter((jobId) => store.getJob(jobId)?.status === 'payment_pending' && !waivable.has(jobId))
         const target = held.length ? pick(held) : id
-        if (inconclusive.has(target)) break
+        if (waivable.has(target)) break
         if (store.settlement.beginSettlement(target)) {
           maybeCharged.add(target) // the settle request may have left before the crash
           coverage.crashMidSettle++

@@ -96,7 +96,7 @@ export const webProductSchemas = {
     properties: {
       id: { type: 'string' },
       kind: { type: 'string', enum: ['security'] },
-      status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'] },
+      status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'], description: 'FAIL: a high severity finding. INCONCLUSIVE: only medium or low findings. PASS: no findings. All three are definite answers and are charged.' },
       ...freeReportPaymentProperties,
       jobStatus: { type: 'string', const: 'complete' },
       nextAction: { type: 'string', const: 'inspect_report' },

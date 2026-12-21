@@ -1,13 +1,13 @@
 import { FEEDBACK_URL } from '../public.js'
 import { visualComparisonSchema } from './visual-exclusions.js'
 
-/** Present on a completed paid report only when it was delivered free (INCONCLUSIVE). */
+/** Present on a completed paid report only when it was delivered free (no conclusion reached). */
 export const freeReportPaymentProperties = {
   paymentOutcome: {
     type: 'string',
     const: 'not_charged',
     description:
-      'Present only when the check completed with an INCONCLUSIVE status: the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports are charged and omit this field.',
+      'Present only when the check completed without reaching a conclusion (an INCONCLUSIVE status with no confirmed finding): the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports are charged and omit this field, and so does a security-gate report with INCONCLUSIVE status that confirmed medium or low findings (a definite answer, charged).',
   },
   paymentDetail: { type: 'string' },
 } as const

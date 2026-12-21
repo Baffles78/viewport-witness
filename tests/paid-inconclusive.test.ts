@@ -2,7 +2,9 @@
  * "Middle" (owner decision, December 21, 2026): a completed check with a PASS
  * or FAIL verdict is charged, one with an INCONCLUSIVE verdict is not, and its
  * report is delivered free. Fault injection against the real store, the one
- * settlement guard and the real worker.
+ * settlement guard and the real worker. A security-gate scan that confirmed
+ * findings is a definite answer even when labelled INCONCLUSIVE: it is charged
+ * (tests/paid-definite-answer.test.ts, rule in src/payment/charge-class.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

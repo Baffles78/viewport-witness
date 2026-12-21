@@ -17,8 +17,9 @@ export function reportDeliverable(job: Pick<JobRecord, 'settlementState'>): bool
 }
 
 export const INCONCLUSIVE_FREE_DETAIL =
-  'The check completed but its result is INCONCLUSIVE, so you were not charged. The payment authorization was ' +
-  'released and never collected. The report is free of charge. You may run the check again with a new payment.'
+  'The check completed but could not reach a conclusion (its result is INCONCLUSIVE and it confirmed no findings), ' +
+  'so you were not charged. The payment authorization was released and never collected. The report is free of ' +
+  'charge. You may run the check again with a new payment.'
 
 export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
@@ -54,9 +55,9 @@ function releasedDetail(job: JobRecord): string {
 export const RELEASING_DETAIL =
   'The check failed, so its payment is being released and will not be collected. Poll again for the final outcome.'
 export const VERIFYING_DETAIL =
-  'The check finished and its report is being verified. If the result is INCONCLUSIVE it is delivered at once, ' +
-  'free of charge; otherwise (PASS or FAIL) the payment is collected while its authorization is still valid and the ' +
-  'report is released once it settles.'
+  'The check finished and its report is being verified. If it could not reach a conclusion it is delivered at ' +
+  'once, free of charge; otherwise (a definite answer: PASS, FAIL, or a security scan with findings) the payment is ' +
+  'collected while its authorization is still valid and the report is released once it settles.'
 export const SETTLING_DETAIL =
   'The check finished and the payment is being collected. The report is released once the payment settles.'
 
@@ -118,7 +119,7 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
   }
 }
 
-/** Extra payment fields: a paid job still queued or running, or a completed one that was not charged (INCONCLUSIVE). */
+/** Extra payment fields: a paid job still queued or running, or a completed one that was not charged (no conclusion reached). */
 export function paymentFields(job: JobRecord): Record<string, unknown> {
   if (job.settlementState === 'waived') return { paymentOutcome: 'not_charged', paymentDetail: INCONCLUSIVE_FREE_DETAIL }
   return job.settlementState === 'authorized'
@@ -134,7 +135,7 @@ export function unresolvedReplayBody(job: JobRecord, paymentMode: string): Recor
 
 /**
  * The answer when a deliverable report cannot be read. The confirmed payment
- * outcome (for example `not_charged` for a free INCONCLUSIVE report) is kept.
+ * outcome (for example `not_charged` for a free report that reached no conclusion) is kept.
  * An I/O error that may pass says to poll the same job again; a report that
  * is missing or fails its digest check is final (its bytes are never served).
  */

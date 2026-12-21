@@ -1,6 +1,8 @@
 /**
- * A completed check whose verdict is INCONCLUSIVE is not charged ("middle":
- * PASS and FAIL are charged, INCONCLUSIVE is free; owner decision, Dec 21, 2026).
+ * A completed check that reached no conclusion is not charged ("middle": a
+ * definite answer is charged, an undetermined result is free; owner decision,
+ * Dec 21, 2026). Which reports those are is decided by the guard
+ * (payment/charge-class.ts), not here.
  *
  * The payment authorization is released exactly like a failed check's: it is
  * never settled and the signed payment is dropped. Unlike a failed check, the
@@ -11,7 +13,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 
-/** Reason stored on the row: the check ran, its verdict was INCONCLUSIVE. */
+/** Reason stored on the row: the check ran but reached no conclusion. */
 export const CHECK_INCONCLUSIVE = 'check_inconclusive'
 
 /**

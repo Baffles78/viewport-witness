@@ -5,7 +5,7 @@
  *
  *   authorized --(check complete, beginSettlement)--> settling
  *   authorized --(check failed or authorization expired)--> released   (terminal, never charged)
- *   authorized --(check complete, verdict INCONCLUSIVE)--> waived      (terminal, never charged, report delivered free)
+ *   authorized --(check complete, no conclusion reached)--> waived      (terminal, never charged, report delivered free)
  *   settling   --(facilitator success)--> settled                      (report delivered)
  *   settling   --(error, timeout, not success, crash)--> unknown       (report withheld)
  *   unknown    --(operator evidence of payment)--> settled
@@ -215,7 +215,7 @@ export class SettlementStore {
    * Startup: the signed payment is never stored, so authorized jobs from an
    * earlier process can no longer be collected. Release them unpaid. A held
    * report with its digest is left for the sweep to classify first: an
-   * INCONCLUSIVE one is free and needs no signed payment, so it is delivered.
+   * undetermined one (see payment/charge-class.ts) is free and needs no signed payment, so it is delivered.
    */
   releaseUnheldAtStartup(reason: string): number {
     // No worker runs yet, so an authorized row still marked running was interrupted.
@@ -312,7 +312,7 @@ export class SettlementStore {
   }
 
   /**
-   * The check completed with an INCONCLUSIVE verdict: never settle, drop the
+   * The check completed without reaching a conclusion (the guard decided, see payment/charge-class.ts): never settle, drop the
    * signed payment and deliver the report free. Idempotent.
    */
   waiveInconclusive(id: string, reportDigest: string): boolean {
