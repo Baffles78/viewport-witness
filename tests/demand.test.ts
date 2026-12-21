@@ -114,15 +114,19 @@ describe('private demand evidence', () => {
     const s = store(),
       other = quickstartRunHash(randomUUID())!,
       id = randomUUID()
-    s.createJob({
-      id, url: 'https://public.example.dev', idempotencyKey: null, customerId: 'cust_fixture', paymentId: 'payment-' + id,
-      expiresAt: Date.now() + 86400000, initialStatus: 'payment_pending',
-    })
+    // A production job whose buyer sent no session: nothing is saved for it.
+    growthContext.run({ source: 'unknown', mode: 'production' }, () =>
+      s.createJob({
+        id, url: 'https://public.example.dev', idempotencyKey: null, customerId: 'cust_fixture', paymentId: 'payment-' + id,
+        expiresAt: Date.now() + 86400000, initialStatus: 'payment_pending',
+      }),
+    )
     connection(s).prepare("UPDATE jobs SET settlement_state='unknown' WHERE id=?").run(id)
     growthContext.run({ source: 'unknown', mode: 'production', quickstartRunHash: other, demandSession: other }, () =>
       s.recordSettlement(id, { network: 'test-fixture', transaction: 'no-transaction-' + id }),
     )
     const row = connection(s).prepare('SELECT session FROM demand_jobs WHERE job_id=?').get(id) as { session: string | null } | undefined
+    expect(row, 'the purchase is still counted').toBeDefined()
     expect(row?.session ?? null).toBeNull()
   })
   it('preserves settlement session outside original request and deduplicates retrieval and feedback', () => {
