@@ -196,7 +196,7 @@ export const serviceSchemas = {
         type: 'string',
         enum: ['authorized', 'settling', 'unresolved', 'releasing', 'not_charged'],
         description:
-          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is being verified or its payment collected; a report that reached no conclusion is delivered at once, free of charge, while a report with a definite answer (PASS, FAIL, or a security scan with findings) is released once its payment settles (and only if the authorization has not expired). unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. releasing: the check failed and its payment is being released uncollected; poll pollUrl for not_charged. not_charged: the payment was never collected, because the check did not complete, because its authorization expired before a definite-answer report (PASS, FAIL, or a security scan with findings) could be settled (that report is withheld), or because it completed without reaching a conclusion (an INCONCLUSIVE browser check or a security scan with no finding; that report is delivered free).',
+          'Charge on success. authorized: verified, not yet charged; the payment settles only if the check completes. settling: the check completed and its report is being verified or its payment collected; a report that reached no conclusion is delivered at once, free of charge, while a report with a definite answer (PASS, FAIL, or a security scan with findings) is released once its payment settles (and only if the authorization has not expired). unresolved: settlement not yet proven; do not send another payment, poll pollUrl or repeat the request with the same payment. releasing: the check failed and its payment is being released uncollected; poll pollUrl for not_charged. not_charged: the payment was never collected, because the check did not complete, because its authorization expired before a definite-answer report (PASS, FAIL, or a security scan with findings) could be settled (that report is withheld), or because it completed without reaching a conclusion (an INCONCLUSIVE browser check; that report is delivered free).',
       },
       paymentDetail: { type: 'string' },
       detail: { type: 'string' },
@@ -247,7 +247,7 @@ export const serviceSchemas = {
       paymentOutcome: {
         type: 'string',
         enum: ['not_charged', 'releasing'],
-        description: 'A paid check that did not complete: not_charged once released; releasing (never collected) until then.',
+        description: 'A paid check that was not charged: not_charged once released (the check did not complete, or it finished but its payment authorization expired before it could settle, in which case the report is withheld); releasing (never collected) until then.',
       },
       detail: { type: 'string' },
     },

@@ -219,10 +219,10 @@ export class JobStore {
 
   // Observation only: a failed measurement must not change job or payment decisions.
   // A per-job/event marker and daily increment commit together, even inside a caller transaction.
-  private recordJobGrowth(id: string, event: GrowthEvent): void {
+  private recordJobGrowth(id: string, event: GrowthEvent, ambient = true): void {
     let savepoint = false
     try {
-      if (event === 'accepted_paid_job') this.demand.accepted(id, growthContext.getStore()?.demandSession)
+      if (event === 'accepted_paid_job') this.demand.accepted(id, ambient ? growthContext.getStore()?.demandSession : undefined)
       this.quickstart.observe(id, event)
       const row = this.conn.prepare(`SELECT j.kind,j.payment_id,g.source,g.mode FROM jobs j
         JOIN growth_jobs g ON g.job_id=j.id WHERE j.id=?`).get(id) as
@@ -540,7 +540,7 @@ export class JobStore {
       getJob: (id) => this.getJob(id),
       getJobByPaymentId: (id) => this.getJobByPaymentId(id),
       getJobByIdempotencyKey: (key) => this.getJobByIdempotencyKey(key),
-      recordJobGrowth: (id, event) => this.recordJobGrowth(id, event),
+      recordJobGrowth: (id, event) => this.recordJobGrowth(id, event, false), // settlement is deferred: never the worker's ambient session
       authorizations: this.authorizations,
       afterAdmit: (id) => this.bindJobGrowth(id),
     })

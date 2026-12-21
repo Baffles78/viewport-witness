@@ -166,7 +166,7 @@ export function createJobSettlement(
     job.status !== 'payment_pending' || !job.reportPath ? Promise.resolve('none') : readVerifiedReport(job, job.reportDigest ?? undefined)
   // Only a report the check wrote (digest-verified) can waive a charge, and
   // only one that reached no conclusion does (an INCONCLUSIVE browser
-  // check, or a security scan with no finding; see charge-class.ts). No signed payment is needed, so
+  // check; see charge-class.ts). No signed payment is needed, so
   // it also works after a restart. The waiver keeps that digest.
   const waive = (job: JobRecord, report: StoredReport): SettlementOutcome | null => {
     if (!job.reportDigest || chargeClassOf(report) !== 'waive') return null

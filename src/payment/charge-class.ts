@@ -12,8 +12,10 @@
  * - `waive`: any other INCONCLUSIVE report: a browser check whose overall
  *   verdict is undetermined (limited or incomplete coverage, a page that was not
  *   ready, an incomplete baseline comparison), even if one viewport showed a
- *   problem, or a security scan that confirmed nothing. A browser report is
- *   classified by its overall verdict only, never by individual findings.
+ *   problem. A browser report is classified by its overall verdict only, never
+ *   by individual findings. (The security scanner never labels a report with no
+ *   finding INCONCLUSIVE, so a security INCONCLUSIVE with no finding cannot
+ *   occur today; it would be waived, the safe side.)
  * - `null`: no explicit status, so no decision; the guard releases it unpaid.
  *
  * Verdict labels are unchanged; only the charge decision reads this.

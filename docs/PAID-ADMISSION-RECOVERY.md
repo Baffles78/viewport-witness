@@ -41,7 +41,7 @@ These rules hold for every paid job, over HTTP and MCP:
    | --- | --- |
    | status PASS or FAIL (any product) | charged |
    | security gate, status INCONCLUSIVE, at least one finding (medium or low only) | charged: the scan found real issues, a definite answer |
-   | browser check (check, verify, compare) with status INCONCLUSIVE (limited scanner coverage, page not ready, missing viewport or evidence, incomplete baseline comparison), even if one viewport showed a problem: the overall verdict is undetermined; or a security scan INCONCLUSIVE with no finding | `waived`: free |
+   | browser check (check, verify, compare) with status INCONCLUSIVE (limited scanner coverage, page not ready, missing viewport or evidence, incomplete baseline comparison), even if one viewport showed a problem: the overall verdict is undetermined | `waived`: free |
    | no explicit PASS, FAIL or INCONCLUSIVE status | never charged, released (withheld) |
 
    Verdict labels are unchanged: the security gate still labels a scan with
