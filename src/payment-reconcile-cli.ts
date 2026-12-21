@@ -6,14 +6,18 @@
  *   docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
  *   docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<authoritative proof>"
  *
- * `settled` queues the original job once; the running service picks it up
- * within a minute. `unpaid` is only for authoritative proof that the payment
+ * `settled` needs proof tied to the exact authorization (payer and nonce on
+ * EVM, the exact signed transaction on Solana): a request sent just before the
+ * settle deadline can land after it, so a time window is not proof. It releases
+ * the held report once (a legacy row is queued instead, and
+ * the running service picks it up within a minute). `unpaid` is only for authoritative proof that the payment
  * never settled and can no longer settle (for example an EVM authorization
  * that is unused after its validBefore time). A timeout, a generic error or a
  * missing lookup is not proof. The job then fails and its key is released.
  */
 
 import { JobStore } from './db.js'
+import { settlementEvidenceProblem } from './payment/settlement.js'
 
 function arg(args: string[], name: string): string | undefined {
   const index = args.indexOf(name)
@@ -57,12 +61,25 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
   if (command === 'settled') {
     const tx = arg(rest, '--tx')
     const network = arg(rest, '--network') ?? job.settlementNetwork ?? ''
-    if (!tx || tx.length < 16 || !network) {
+    if (!tx || !network) {
       out('settled requires --tx <transaction hash or signature> and --network <caip2>.')
       return 2
     }
-    store.recordSettlement(jobId, { network, transaction: tx })
-    out(`Recorded settlement for ${jobId}; the original job is queued.`)
+    const problem = settlementEvidenceProblem(job.settlementNetwork ?? network, network, tx)
+    if (problem) {
+      out(`Refused: ${problem === 'settle_network_mismatch' ? `the payment was authorized on ${job.settlementNetwork}, not ${network}` : 'the transaction id is not valid for that network'}.`)
+      return 2
+    }
+    const usedBy = store.settlement.transactionUsedBy(network, tx, jobId)
+    if (usedBy) {
+      out(`Refused: transaction ${tx} already settled job ${usedBy}; one transaction pays for one job.`)
+      return 2
+    }
+    if (!store.recordSettlement(jobId, { network, transaction: tx })) {
+      out(`Job ${jobId} could not be recorded as settled.`)
+      return 1
+    }
+    out(`Recorded settlement for ${jobId}; the job is now ${store.getJob(jobId)?.status ?? 'unknown'}.`)
     return 0
   }
   const evidence = arg(rest, '--evidence')

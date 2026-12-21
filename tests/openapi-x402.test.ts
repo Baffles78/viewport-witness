@@ -112,7 +112,7 @@ describe('openapi spec — report value fields', () => {
     expect(pending?.['status']?.enum).toContain('retryable')
     expect(pending?.['status']?.enum).toContain('payment_pending')
     expect(pending?.['nextAction']?.const).toBe('poll_same_job')
-    expect(schemas['JobFailed']?.properties?.['nextAction']?.const).toBe('stop')
+    expect(schemas['JobFailed']?.properties?.['nextAction']?.enum).toEqual(['stop', 'poll_same_job'])
     expect(schemas['QAReport']?.properties?.['nextAction']?.const).toBe('inspect_report')
   })
 

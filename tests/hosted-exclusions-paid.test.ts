@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import http from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { JobStore } from '../src/db.js'
@@ -9,6 +9,10 @@ import type { Config } from '../src/config.js'
 import type { WorkerRunner } from '../src/worker/runner.js'
 import { VIEWPORT_NAMES } from '../src/types.js'
 import { makeConfig } from './helpers/mcp-server.js'
+import { makeReport } from './helpers/qa-report-fixtures.js'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 
 const facilitator = vi.hoisted(() => ({ verify: 0, settle: 0, failSettlement: false }))
 vi.mock('../src/ssrf.js', () => ({ validatePublicHttpsUrl: async () => ({ valid: true }) }))
@@ -26,6 +30,7 @@ vi.mock('../src/cdp/facilitator.js', () => ({
 const { createPaymentMiddleware } = await import('../src/payment/index.js')
 const { createProductsRouter } = await import('../src/api/routes/products.js')
 const { createMcpRouter } = await import('../src/mcp.js')
+const { createConfiguredSettlement } = await import('../src/payment/settler.js')
 
 const baselineId = '11111111-1111-4111-8111-111111111111'
 const regions = { desktop: [{ x: 0, y: 0, width: 10, height: 10 }] }
@@ -97,6 +102,18 @@ async function call(base: string, input: unknown, signature?: unknown) {
   try { value = JSON.parse(payload.result?.content?.[0]?.text ?? '{}') } catch { /* payment challenge can be text */ }
   return { payload, value }
 }
+// Stand-in for the worker: the check completes, then the settle fails.
+async function settleUnknown(id: string) {
+  store.updateJobStatus(id, 'running', { startedAt: Date.now() })
+  // Settlement re-reads the stored report before charging, so it must be real.
+  mkdirSync(path.join(directory, id), { recursive: true })
+  writeFileSync(path.join(directory, id, 'report.json'), JSON.stringify(makeReport({ id, kind: store.getJob(id)!.kind } as never)))
+  const report = path.join(directory, id, 'report.json')
+  expect(store.settlement.holdCompletedCheck(id, report, createHash('sha256').update(readFileSync(report)).digest('hex'))).toBe(true)
+  const settlement = createConfiguredSettlement(store, makeConfig({ PAYMENT_MODE: 'production', ENABLE_MAINNET_PAYMENTS: true,
+    CDP_API_KEY_ID: 'synthetic', CDP_API_KEY_SECRET: 'synthetic', SCREENSHOTS_DIR: directory }) as Config)
+  expect(await settlement.settleFinishedJob(id)).toBe('unknown')
+}
 async function httpPayment(base: string) {
   const unsigned = await post(base, body)
   expect(unsigned.status).toBe(402)
@@ -128,7 +145,8 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
         expect(replay.value['id']).toBe(accepted.value['id'])
       }
     }
-    expect(facilitator.settle).toBe(1)
+    expect(facilitator.verify).toBe(1)
+    expect(facilitator.settle).toBe(0)
   })
   it('persists HTTP paid options, survives database reopen, and rejects changed intent without paying again', async () => {
     const base = await serve(), payment = await httpPayment(base)
@@ -136,7 +154,7 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     expect(accepted.status).toBe(202)
     const id = accepted.body['id'] as string
     expect(store.getJob(id)?.request.visualExclusions).toEqual(regions)
-    expect(store.getJob(id)?.settlementState).toBe('settled')
+    expect(store.getJob(id)?.settlementState).toBe('authorized')
     const reopened = new JobStore(dbPath)
     try { reopened.init(); expect(reopened.getJob(id)?.request.visualExclusions).toEqual(regions) }
     finally { reopened.close() }
@@ -145,7 +163,8 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     const changed = await post(base, { ...body, visualExclusions: {} }, payment)
     expect(changed.status).toBe(409)
     expect((await post(base, { ...body, visualExclusions: {} }, payment, false)).status).toBe(409)
-    expect(facilitator.settle).toBe(1)
+    expect(facilitator.verify).toBe(1)
+    expect(facilitator.settle).toBe(0)
   })
 
   it('retains exclusions and identity when settlement becomes unknown', async () => {
@@ -153,6 +172,7 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     facilitator.failSettlement = true
     const accepted = await post(base, body, payment)
     expect(accepted.status).toBe(202)
+    await settleUnknown(accepted.body['id'] as string)
     expect(store.getJob(accepted.body['id'] as string)).toMatchObject({ settlementState: 'unknown', request: { visualExclusions: regions } })
     expect((await post(base, { ...body, visualExclusions: {} }, payment)).status).toBe(409)
     expect(facilitator.settle).toBe(1)
@@ -185,13 +205,14 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     expect(store.getJob(id)?.request.visualExclusions).toEqual(regions)
     expect((await call(base, body, payment)).value['id']).toBe(id)
     expect((await call(base, { ...body, visualExclusions: {} }, payment)).payload.result?.isError).toBe(true)
-    expect(facilitator.settle).toBe(1)
+    expect(facilitator.settle).toBe(0)
   })
 
   it('keeps MCP exclusions bound when settlement becomes unknown', async () => {
     const base = await serve(), payment = await mcpPayment(base)
     facilitator.failSettlement = true
     const accepted = await call(base, body, payment)
+    await settleUnknown(accepted.value['id'] as string)
     expect(store.getJob(accepted.value['id'] as string)).toMatchObject({ settlementState: 'unknown', request: { visualExclusions: regions } })
     expect((await call(base, body, payment)).value['id']).toBe(accepted.value['id'])
     expect((await call(base, { ...body, visualExclusions: {} }, payment)).payload.result?.isError).toBe(true)
@@ -203,5 +224,21 @@ describe('hosted exclusions preserve payment admission and replay intent', () =>
     const id = channel === 'http' ? (await post(base, body)).body['id'] : (await call(base, body)).value['id']
     expect(store.getJob(id as string)?.request.visualExclusions).toEqual(regions)
     expect(facilitator.settle).toBe(0)
+  })
+
+  it.each([true, false])('a paid HTTP comparison stays recoverable after its baseline expires (key %s)', async (useKey) => {
+    const base = await serve(), payment = await httpPayment(base)
+    const accepted = await post(base, body, payment, useKey)
+    expect(accepted.status).toBe(202)
+    const aged = new DatabaseSync(dbPath)
+    aged.prepare('UPDATE jobs SET expires_at = ? WHERE id = ?').run(Date.now() - 1, baselineId)
+    aged.close()
+    // The exact retry reaches its replay answer; a new payment is still refused.
+    const replay = await post(base, body, payment, useKey)
+    expect(replay.status).toBe(202)
+    expect(replay.body['id']).toBe(accepted.body['id'])
+    const unsigned = await post(base, body, undefined, false)
+    const fresh = await post(base, body, sign(JSON.parse(Buffer.from(unsigned.challenge!, 'base64').toString('utf8'))), false)
+    expect(fresh).toMatchObject({ status: 400, body: { code: 'baseline_unavailable' } })
   })
 })

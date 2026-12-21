@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
+import paid_ingress
 import release_controller as controller
 from release_router import save_marker
 from release_slots import WarmSlots
@@ -52,6 +53,10 @@ def public_probe():
 
 
 def verify_payment_challenges():
+    if paid_ingress.current() == "closed":
+        # Ingress was closed on purpose (a fix-forward release): its refusals are the expected answer.
+        paid_ingress.verify_public(PUBLIC)
+        return
     for route in ("checks", "verify", "compare", "extract", "security-gate"):
         path = "/v1/" + route
         try:
@@ -61,6 +66,16 @@ def verify_payment_challenges():
             with error:
                 if error.code != 402 or error.geturl() != PUBLIC + path:
                     raise RuntimeError("A live paid route did not return its expected challenge.") from error
+
+
+def close_paid_ingress():
+    """Close paid ingress through its own unit: this one is sandboxed (ProtectSystem=strict) and cannot."""
+    try:
+        subprocess.run(["systemctl", "start", "viewport-witness-paid-ingress@close.service"],
+                       check=True, capture_output=True, timeout=110)
+    except (OSError, subprocess.SubprocessError) as error:
+        return [f"The paid-ingress service did not confirm the closure: {error}"]
+    return []
 
 
 def journal_release(journal):
@@ -97,6 +112,9 @@ class ReleaseService:
             raise RuntimeError("The approved release does not match the saved traffic slot.")
         current = await self.backend.current()
         if current is None:
+            blocked = await asyncio.to_thread(controller.retention_block, expected["sha"])
+            if blocked:
+                raise RuntimeError("The saved release cannot be started on this volume: " + blocked)
             await self.backend.replace(expected)
         elif current != expected:
             raise RuntimeError("The running container does not match the saved release.")
@@ -114,6 +132,11 @@ class ReleaseService:
 
     async def rollback(self, sha):
         result = await controller.operate("rollback", sha)
+        if result.get("state") == "rollback-blocked":
+            # The previous build cannot keep the paid reports safe: fail closed and fix forward.
+            problems = await asyncio.to_thread(close_paid_ingress)
+            return self.receipt(sha, "rollback-blocked", reason=result["reason"],
+                                paidIngressClosed=not problems, problems=problems)
         if result.get("state") == "rollback-deferred":
             return self.receipt(sha, "rollback-pending")
         if result.get("state") != "rolled-back":
@@ -136,9 +159,10 @@ class ReleaseService:
             raise RuntimeError("The queue requires an exact approved revision.")
         saved = optional_record(self.state / "queue-result.json")
         status = saved.get("state") if saved and saved.get("sha") == sha else None
-        if status in {"deployed", "rolled-back", "rejected"}:
+        if status in {"deployed", "rolled-back", "rejected"} or (
+                status == "rollback-blocked" and saved.get("paidIngressClosed") is True):
             return saved
-        if status in {"rollback-pending", "rollback-unverified"}:
+        if status in {"rollback-pending", "rollback-unverified", "rollback-blocked"}:
             return await self.rollback(sha)
         journal = optional_record(self.state / "switch.json")
         if journal and journal["candidate"]["sha"] == sha and journal["state"] == "rolled-back":

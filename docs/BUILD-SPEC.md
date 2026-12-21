@@ -33,7 +33,7 @@ Provide:
 
 Request body: `{ "url": "https://example.com" }`. Reject extra fields, non-HTTPS URLs, URL credentials, non-standard ports, oversized input, and unsafe destinations. Return stable error codes.
 
-Use an idempotency key so retries do not create duplicate jobs. In production, also bind the job to the settled payment identity/header so one payment cannot create unlimited jobs.
+Use an idempotency key so retries do not create duplicate jobs. In production, also bind the job to the verified payment identity/header so one payment cannot create unlimited jobs.
 
 ## Report
 

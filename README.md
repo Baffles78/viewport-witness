@@ -84,7 +84,7 @@ See [llms.txt](llms.txt) for the full agent usage guide.
 
 An ordinary HTTP request to any paid endpoint returns **HTTP 402** — an x402 challenge
 containing the network, asset, amount, and destination address. An x402-aware client
-(such as `@x402/fetch` with a funded wallet) pays the challenge and retries automatically;
+(such as `@x402/fetch` with a funded wallet) signs a payment authorization for the challenge and retries automatically (job routes verify it and settle it later, only if the check completes with a definite answer; `POST /v1/history` settles before its handler);
 your code receives the successful JSON result. The examples below show the request shape only
 — do not call the live service or send payment during development; use `PAYMENT_MODE=test`
 locally (see [Local development](#local-development)).
@@ -262,8 +262,13 @@ Paid modes also require a private `CUSTOMER_HASH_SECRET` of at least 32 characte
 stable, one-way customer label for repeat-use measurements; raw payer wallet addresses are not
 stored. Attribution is best-effort and never blocks delivery after a verified payment. Changing
 this secret starts a new measurement series and does not rewrite old jobs.
-A paid request is verified, recorded durably, then settled. If the settlement outcome cannot be
-proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
+A paid job request (check, verify, compare, extract, security gate) is verified and recorded durably; nothing is charged until its check completes
+(charge on success). Only a completed check with a definite answer is settled, and only if it can be sent for settlement before its settlement deadline (set before the payment authorization expires; a request already sent settles or stays unresolved); its report is released once settlement
+is confirmed. A failed check, or one whose payment could not be sent for settlement before the settlement deadline, is not charged and
+ends with `paymentOutcome: not_charged` (a request already sent settles or stays unresolved: keep the job ID and do not pay again). A completed check that reached no conclusion (an `INCONCLUSIVE` browser-check
+result, even if one viewport showed a problem) is not charged either: its payment is released and the report is delivered free with
+`paymentOutcome: not_charged`. A definite answer is charged when its payment settles: `PASS` (including a clean security scan), `FAIL`, and a security-gate scan that
+confirmed any finding (its `INCONCLUSIVE` status, for medium or low findings only, is still charged). If the settlement outcome cannot be proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
 reconciles it; the buyer is told not to pay again. See
 [docs/PAID-ADMISSION-RECOVERY.md](docs/PAID-ADMISSION-RECOVERY.md).
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) for activation steps.

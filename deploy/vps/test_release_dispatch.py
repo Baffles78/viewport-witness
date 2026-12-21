@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from live_release import CANARY_SECONDS, ReleaseService
+from live_release import CANARY_SECONDS, ReleaseService, close_paid_ingress, verify_payment_challenges
 
 
 class DispatchTests(unittest.IsolatedAsyncioTestCase):
@@ -68,6 +68,68 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(replayed["state"], "rejected")
             self.assertEqual(replayed["reason"], "previously-rolled-back")
             operate.assert_awaited_once_with("rollback", self.new["sha"])
+
+    async def test_blocked_rollback_closes_paid_ingress_and_stops_retrying_once_confirmed(self):
+        blocked = {"state": "rollback-blocked", "reason": "2 paid record(s) on the volume"}
+        with (patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked),
+              patch("live_release.close_paid_ingress", return_value=[]) as close):
+            result = await self.service.rollback(self.new["sha"])
+        close.assert_called_once_with()
+        self.assertEqual((result["state"], result["paidIngressClosed"]), ("rollback-blocked", True))
+        self.assertEqual(result["reason"], blocked["reason"])
+        saved = {"sha": self.new["sha"], "state": "rollback-blocked", "paidIngressClosed": True}
+        with (patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, saved]),
+              patch("live_release.controller.operate", new_callable=AsyncMock) as operate):
+            self.assertEqual(await self.service.tick(), saved)
+        operate.assert_not_awaited()
+
+    async def test_an_unconfirmed_closure_is_reported_and_retried(self):
+        blocked = {"state": "rollback-blocked", "reason": "paid records"}
+        with (patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked),
+              patch("live_release.close_paid_ingress", return_value=["POST /mcp answered 402"])):
+            result = await self.service.rollback(self.new["sha"])
+        self.assertFalse(result["paidIngressClosed"])
+        saved = {"sha": self.new["sha"], "state": "rollback-blocked", "paidIngressClosed": False}
+        with (patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, saved]),
+              patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked) as operate,
+              patch("live_release.close_paid_ingress", return_value=[])):
+            retried = await self.service.tick()
+        operate.assert_awaited_once_with("rollback", self.new["sha"])
+        self.assertTrue(retried["paidIngressClosed"])
+
+    def test_closing_goes_through_its_own_unit_because_this_one_is_sandboxed(self):
+        with patch("live_release.subprocess.run") as run:
+            self.assertEqual(close_paid_ingress(), [])
+        self.assertEqual(run.call_args.args[0], ["systemctl", "start", "viewport-witness-paid-ingress@close.service"])
+        with patch("live_release.subprocess.run", side_effect=subprocess.CalledProcessError(1, "systemctl")):
+            self.assertIn("did not confirm", close_paid_ingress()[0])
+        unit = (Path(__file__).parent / "viewport-witness-paid-ingress@.service").read_text()
+        self.assertNotIn("ProtectSystem", unit)
+        self.assertIn("paid_ingress.py %i", unit)
+
+    def test_a_closed_ingress_is_verified_by_its_refusals_not_its_challenges(self):
+        with (patch("live_release.paid_ingress.current", return_value="closed"),
+              patch("live_release.paid_ingress.verify_public") as verify,
+              patch("live_release.invoke_public") as invoke):
+            verify_payment_challenges()
+        verify.assert_called_once()
+        invoke.assert_not_called()
+
+    async def test_boot_refuses_to_start_a_saved_image_the_volume_cannot_keep_safe(self):
+        service = ReleaseService()
+        backend = AsyncMock()
+        backend.current.return_value = None
+        service.backend = backend
+        journal = {"state": "switched", "previous": self.old, "candidate": self.new, "trafficConfirmed": True}
+        route = {"held": False, "slots": [3402, 3404], "upstreamPort": 3404}
+        with (patch("live_release.controller.route_connected", return_value=True),
+              patch("live_release.controller.SLOTS", {3402, 3404}),
+              patch("live_release.optional_record", return_value=journal),
+              patch("live_release.controller.retention_block", return_value="paid records on the volume"),
+              patch.object(service.router, "status", return_value=route)):
+            with self.assertRaisesRegex(RuntimeError, "cannot be started on this volume"):
+                await service.boot()
+        backend.replace.assert_not_awaited()
 
 
 if __name__ == "__main__":

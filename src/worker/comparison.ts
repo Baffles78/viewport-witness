@@ -1,6 +1,8 @@
 import { hasLimitedScan, renderedOrigin } from '../report-coverage.js'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { createHash } from 'node:crypto'
+import { expectedReportDigest } from '../report-reader.js'
 import { PNG } from 'pngjs'
 import pixelmatch from 'pixelmatch'
 import type { JobStore } from '../db.js'
@@ -26,7 +28,13 @@ export async function buildComparison(
   if (!baselineJob?.reportPath || baselineJob.status !== 'complete' || baselineJob.expiresAt <= Date.now()) {
     throw new Error('baseline_unavailable')
   }
-  const baseline = JSON.parse(await fs.readFile(baselineJob.reportPath, 'utf8')) as QAReport
+  // A paid baseline must be the exact report its payment decision was made on.
+  const raw = await fs.readFile(baselineJob.reportPath)
+  const expected = expectedReportDigest(baselineJob)
+  if (expected !== undefined && createHash('sha256').update(raw).digest('hex') !== expected) {
+    throw new Error('baseline_unavailable')
+  }
+  const baseline = JSON.parse(raw.toString('utf8')) as QAReport
   const visual: Partial<Record<Viewport, VisualComparisonResult>> = {}
   const evidenceLimitations: string[] = []
   for (const viewport of VIEWPORT_NAMES) {

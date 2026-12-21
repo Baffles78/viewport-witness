@@ -373,8 +373,11 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
       let body: Record<string, unknown>
       try {
         const response = await request(reportUrl)
-        if (!response.ok) break
         body = await readJson(response)
+        if (!response.ok && body.nextAction !== 'poll_same_job') {
+          if (body.id === page.jobId && body.paymentOutcome === 'not_charged') reasons = ['The report could not be read, but the payment was not charged; keep this job ID and do not repay.']
+          break
+        }
       } catch {
         break
       }
@@ -422,6 +425,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
           .slice(0, 5)
           .map(safeText)
           .filter(Boolean)
+        if (body.paymentOutcome === 'not_charged') reasons.unshift('Inconclusive result: the payment was not charged.')
         const warningCount = (body.verdict as { warnings?: unknown })?.warnings
         if (
           typeof warningCount === 'number' &&
@@ -442,10 +446,16 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
             .filter((finding) => finding.diagnosis || finding.fix)
         break
       }
-      if (body.status === 'failed') {
-        reasons = ['The existing job failed permanently; no new payment was attempted.']
+      if (body.status === 'failed' && body.nextAction === 'poll_same_job') {
+        // The check failed and its payment hold is being released: poll for the final outcome.
+        reasons = ['The check failed; its payment is being released. Nothing was charged; keep polling the same job.']
+      } else if (body.status === 'failed') {
+        const notCharged = body.paymentOutcome === 'not_charged' ? ' Its payment was not charged.' : ''
+        reasons = [`The job failed permanently; no further payment will be attempted for it.${notCharged}`]
         break
       }
+      if (body.error === 'report_temporarily_unavailable')
+        reasons = [`The report could not be read just now; keep polling the same job.${body.paymentOutcome === 'not_charged' ? ' The payment was not charged.' : ''}`]
       if (body.status === 'retryable') {
         reasons = ['The worker is recovering the same job; retain its ID and do not repay.']
       }

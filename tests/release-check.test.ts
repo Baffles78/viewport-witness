@@ -175,6 +175,35 @@ describe('same-job recovery conformance', () => {
     expect(fetchFn.mock.calls.filter(([url]) => String(url).endsWith('/v1/checks'))).toHaveLength(1)
   })
 
+  it('keeps polling the same job through a temporary report read error, and keeps the not-charged outcome if polling ends', async () => {
+    const unreadable = { id, error: 'report_temporarily_unavailable', nextAction: 'poll_same_job', paymentOutcome: 'not_charged' }
+    const recovered = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse(unreadable, 503))
+      .mockResolvedValueOnce(jsonResponse(terminalReport(id, 'https://example.com')))
+    expect((await runReleaseCheck(makeManifest(), options(recovered))).decision).toBe('PASS')
+    expect(recovered).toHaveBeenCalledTimes(3)
+    const stuck = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValue(jsonResponse(unreadable, 503))
+    const result = await runReleaseCheck(makeManifest(), options(stuck))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(result.pages[0]?.reasons.join(' ')).toContain('not charged')
+  })
+
+  it('keeps the not-charged outcome when a free report is permanently unreadable', async () => {
+    const gone = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse({ id, error: 'report_unavailable', nextAction: 'stop', paymentOutcome: 'not_charged' }, 500))
+    const result = await runReleaseCheck(makeManifest(), options(gone))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(result.pages[0]?.reasons.join(' ')).toContain('payment was not charged')
+    expect(gone).toHaveBeenCalledTimes(2)
+  })
+
   it('stops at a permanent job failure without resubmitting', async () => {
     const fetchFn = vi
       .fn()
@@ -183,6 +212,18 @@ describe('same-job recovery conformance', () => {
     const result = await runReleaseCheck(makeManifest(), options(fetchFn))
     expect(result.decision).toBe('INCONCLUSIVE')
     expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps polling while a failed paid check\'s payment is released, then reports not charged', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'failed', nextAction: 'poll_same_job', paymentOutcome: 'releasing' }))
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'failed', nextAction: 'stop', paymentOutcome: 'not_charged' }))
+    const result = await runReleaseCheck(makeManifest(), options(fetchFn))
+    expect(result.decision).toBe('INCONCLUSIVE')
+    expect(fetchFn).toHaveBeenCalledTimes(3)
+    expect(result.pages[0]?.reasons.join(' ')).toContain('not charged')
   })
 
   it('treats an expired completed report as inconclusive', async () => {

@@ -153,6 +153,24 @@ export const checkPaths = {
             },
           },
         },
+        '500': {
+          description:
+            'The finished report is missing or failed its integrity check and is never served. Final: nextAction is stop. When paymentOutcome is present it says whether the check was charged (not_charged for a free report that reached no conclusion). An omitted paymentOutcome does not prove whether a charge happened: do not assume either way, and do not pay again for this job.',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ReportReadError' },
+            },
+          },
+        },
+        '503': {
+          description:
+            'The report could not be read just now (a temporary read error). Poll the same job again after retryAfterSeconds and do not pay again; paymentOutcome is kept.',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ReportReadError' },
+            },
+          },
+        },
       },
     },
   },
