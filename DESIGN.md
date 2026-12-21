@@ -65,7 +65,7 @@ Rules:
 ## Layout
 
 - Mobile first. Design breakpoints are 375, 768 and 1280px. These are separate from capture sizes: the release demo captures 375x812, 812x375 and 1440x900, and frame captions show whatever the report actually used. Max width 1200px.
-- **Contact strip.** Three frames in a row on desktop, sized to their real aspect ratios so they line up on the bottom edge. On phones they become a horizontal scroll-snap strip with visible frame numbers and next/previous buttons.
+- **Contact strip.** Three frames in a row on desktop, sized to their real aspect ratios so they line up on the bottom edge. On phones they become a native horizontal scroll-snap strip with visible frame numbers, which works with no script. Next/previous buttons are added by script only when scripting is allowed; until then, frame numbers are in-page links (`#frame-1` …) that jump to each frame.
 - `/agents` order: hero (h1, one sentence, contact strip, "Run the free preview" + "Read the quickstart") → what a run returns (an annotated sample report) → choose a tool by intent (a table of the six tools: what it answers, price, sample call) → install for Claude Code / Codex / Cursor (tabs) → machine-readable discovery links → footer.
 - `/quickstart`: numbered steps (it is a real sequence), each with one command block and the expected output under it.
 - Samples: the report fills the page. A slim header names the sample and links back to `/agents`.
@@ -81,7 +81,7 @@ Rules:
 
 **Tool table.** Real `<table>`: tool, what it answers, price (mono, USDC), when to use it. `get_report` shown as free.
 
-**Command block.** `--code` background, `--code-ink` text, Plex Mono, copy button with a visible label and an `aria-live="polite"` "Copied" message. Expected output shown in a lighter block below, labelled "You should see".
+**Command block.** `--code` background, `--code-ink` text, Plex Mono, copy button with a visible label and an `aria-live="polite"` "Copied" message. Focus on controls inside the block uses a 2px `--code-ink` outline (15.6:1 on `--code`). Expected output shown in a lighter block below, labelled "You should see".
 
 **Buttons.** Primary: `--ink` fill, `--on-primary` text, 44px min height, 6px radius. Secondary: 1px `--ink` border. Labels say the action: "Run the free preview", "Copy install command".
 
@@ -131,7 +131,7 @@ Targets at the 75th percentile, mid-range phone on 4G:
 - Page weight under 400 KB on `/agents` including images.
 
 Accessibility (WCAG 2.2 AA), zero axe-core violations on `wcag2a`, `wcag2aa`, `wcag21aa`:
-- Contrast per the table above. Focus: 2px `--ink` outline, 2px offset (white on dark).
+- Contrast per the table above. Focus: 2px `--ink` outline, 2px offset (white on dark); on the always-dark command block, `--code-ink`.
 - Targets at least 44x44px.
 - Every screenshot has alt text naming the page and viewport; the findings list carries the meaning in text, so the circles are decorative (`aria-hidden`).
 - One h1 per page, landmarks, skip link, `lang="en"`.
