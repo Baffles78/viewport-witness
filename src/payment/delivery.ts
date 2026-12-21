@@ -17,7 +17,7 @@ export function reportDeliverable(job: Pick<JobRecord, 'settlementState'>): bool
 }
 
 export const INCONCLUSIVE_FREE_DETAIL =
-  'The check completed but could not reach a conclusion (its result is INCONCLUSIVE and it confirmed no findings), ' +
+  'The check completed but could not reach a conclusion (its overall result is INCONCLUSIVE), ' +
   'so you were not charged. The payment authorization was released and never collected. The report is free of ' +
   'charge. You may run the check again with a new payment.'
 

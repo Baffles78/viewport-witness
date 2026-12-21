@@ -43,7 +43,7 @@ errors, failed network requests, layout overflow, and keyboard/focus observation
   USDC asset and Solana fee payer in the live 402 challenge against the caller's approved policy.
   Base Sepolia is available for configured testnet instances.
 - Protocol: x402 — send a valid PAYMENT-SIGNATURE header. The payment is verified up front and
-  settled only if the check completes; a failed check is not charged, and a result that reached no conclusion (INCONCLUSIVE with no confirmed finding) is delivered free
+  settled only if the check completes; a failed check is not charged, and a result that reached no conclusion (an INCONCLUSIVE browser check, or a security scan with no finding) is delivered free
 - Payment discovery: GET https://qa.honeygate.app/.well-known/x402
 
 ## Create a check
@@ -101,7 +101,7 @@ Response (202 Accepted):
    is released once settlement is confirmed (`payment_pending` with `paymentOutcome: "settling"`
    until then). A failed check is never settled: it ends `failed` with
    `paymentOutcome: "not_charged"`, and you may retry with a new payment. A check that completes with an
-   INCONCLUSIVE result and no confirmed finding is not charged either: you still get its report, free, with
+   INCONCLUSIVE browser-check result (or a security scan with no finding) is not charged either: you still get its report, free, with
    `paymentOutcome: "not_charged"` (PASS and FAIL are charged, and so is a web_release_gate scan that confirmed
    any finding, even when its status is INCONCLUSIVE for medium or low findings).
 3. On missing/invalid payment: 402 with PAYMENT-REQUIRED header containing requirements.

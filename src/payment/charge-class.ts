@@ -9,9 +9,11 @@
  *   one finding of any severity. The security gate labels a report with only
  *   medium or low findings INCONCLUSIVE ("no blocking issue, but not clean"),
  *   which is still a definite answer: the scan found real issues.
- * - `waive`: an INCONCLUSIVE report that confirmed nothing, such as a browser
- *   check with limited or incomplete coverage, a page that was not ready, or
- *   an incomplete baseline comparison.
+ * - `waive`: any other INCONCLUSIVE report: a browser check whose overall
+ *   verdict is undetermined (limited or incomplete coverage, a page that was not
+ *   ready, an incomplete baseline comparison), even if one viewport showed a
+ *   problem, or a security scan that confirmed nothing. A browser report is
+ *   classified by its overall verdict only, never by individual findings.
  * - `null`: no explicit status, so no decision; the guard releases it unpaid.
  *
  * Verdict labels are unchanged; only the charge decision reads this.

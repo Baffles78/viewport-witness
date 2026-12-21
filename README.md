@@ -262,8 +262,8 @@ this secret starts a new measurement series and does not rewrite old jobs.
 A paid request is verified and recorded durably; nothing is charged until its check completes
 (charge on success). Only a completed check is settled, and its report is released once settlement
 is confirmed. A failed check, or one that outlives the payment authorization, is never settled and
-ends with `paymentOutcome: not_charged`. A completed check that reached no conclusion (`INCONCLUSIVE` with
-no confirmed finding) is not charged either: its payment is released and the report is delivered free with
+ends with `paymentOutcome: not_charged`. A completed check that reached no conclusion (an `INCONCLUSIVE` browser-check
+result, even if one viewport showed a problem, or a security scan with no finding) is not charged either: its payment is released and the report is delivered free with
 `paymentOutcome: not_charged`. A definite answer is charged: `PASS`, `FAIL`, and a security-gate scan that
 confirmed any finding (its `INCONCLUSIVE` status, for medium or low findings only, is still charged). If the settlement outcome cannot be proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
 reconciles it; the buyer is told not to pay again. See

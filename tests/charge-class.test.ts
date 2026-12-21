@@ -12,6 +12,13 @@ describe('chargeClassOf', () => {
     expect(chargeClassOf(makeReport({ status: 'INCONCLUSIVE' }))).toBe('waive')
   })
 
+  it('keeps an INCONCLUSIVE browser report free even when one viewport showed a failure (the overall verdict is undetermined)', () => {
+    const base = makeReport({ status: 'INCONCLUSIVE' })
+    const withOverflow = { ...base, viewports: { ...base.viewports, phonePortrait: { ...base.viewports.phonePortrait!, overflowDetected: true } } }
+    expect(chargeClassOf(withOverflow)).toBe('waive')
+    for (const kind of ['check', 'verify', 'compare'] as const) expect(chargeClassOf({ ...base, kind })).toBe('waive')
+  })
+
   it('charges every security-gate report that confirmed a finding, whatever its label', () => {
     const medium = makeSecurityReport('s', 'medium_low')
     expect(medium.status).toBe('INCONCLUSIVE') // the customer-visible label is unchanged
