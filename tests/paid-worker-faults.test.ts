@@ -4,7 +4,7 @@
  * failed check. Only a check that is still running can fail.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -140,5 +140,45 @@ describe('ninth review', () => {
     // A worker finishing it afterwards delivers nothing and charges nothing.
     expect(await finishCheck(store, createJobSettlement(store, { settle }), { ...store.getJob(id)!, settlementState: 'authorized' }, path.join(dir, id, 'report.json'), '{}')).toBe(false)
     expect(settle).not.toHaveBeenCalled()
+  })
+})
+
+describe('tenth review', () => {
+  const admitRunning = (id: string) => {
+    expect(admitTestPayment(store, {
+      id, url: 'https://example.com', kind: 'check', request: {}, paymentId: `pid_${id}`, customerId: 'payer',
+      network: NET, expiresAt: Date.now() + 86_400_000, unresolvedLimit: 100, idempotencyKey: `key_${id}`,
+    })).toEqual({ admitted: true })
+    store.updateJobStatus(id, 'running', { startedAt: Date.now() })
+  }
+
+  it('answers "releasing, keep polling" between the failure write and the release', () => {
+    const id = 'cccccccc-0000-4000-8000-000000000020'
+    admitRunning(id)
+    store.updateJobStatus(id, 'failed', { error: 'browser_crashed', onlyFrom: ['running'] }) // release not yet committed
+    expect(paymentHoldBody(store.getJob(id)!, 'production')).toMatchObject({
+      status: 'failed', nextAction: 'poll_same_job', paymentOutcome: 'releasing',
+    })
+    expect(store.settlement.release(id, 'check_failed:browser_crashed')).toBe(true)
+    expect(paymentHoldBody(store.getJob(id)!, 'production')).toMatchObject({ nextAction: 'stop', paymentOutcome: 'not_charged' })
+  })
+
+  it('keeps a released job\'s answer through storage pressure and removes a late, unpublished report', async () => {
+    const { RetentionManager } = await import('../src/retention.js')
+    const id = 'cccccccc-0000-4000-8000-000000000021'
+    admitRunning(id)
+    const deadline = store.getJob(id)!.settleDeadline!
+    expect(await createJobSettlement(store, { settle: vi.fn() }, { now: () => deadline }).sweep()).toBe(1)
+    mkdirSync(path.join(dir, id), { recursive: true })
+    writeFileSync(path.join(dir, id, 'shot.png'), Buffer.alloc(64))
+    await new RetentionManager(store, dir, 0).runCleanup()
+    expect(existsSync(path.join(dir, id))).toBe(false)
+    expect(paymentHoldBody(store.getJob(id)!, 'production')).toMatchObject({ paymentOutcome: 'not_charged', nextAction: 'stop' })
+    // The worker resumes and writes its report after the release.
+    const late = path.join(dir, id, 'report-late.json')
+    mkdirSync(path.dirname(late), { recursive: true })
+    writeFileSync(late, '{}')
+    expect(await finishCheck(store, null, { ...store.getJob(id)!, settlementState: 'authorized' }, late, '{}')).toBe(false)
+    expect(existsSync(late)).toBe(false)
   })
 })

@@ -45,6 +45,8 @@ function releasedDetail(job: JobRecord): string {
   }
   return NOT_CHARGED_DETAIL
 }
+export const RELEASING_DETAIL =
+  'The check failed, so its payment is being released and will not be collected. Poll again for the final outcome.'
 export const SETTLING_DETAIL =
   'The check finished and the payment is being collected. The report is released once the payment settles.'
 
@@ -64,6 +66,19 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
       return { ...unresolvedPaymentBody(job.id, paymentMode), createdAt: base().createdAt }
     case 'authorized':
     case 'settling':
+      // A failed check whose release has not committed yet (the sweep
+      // finishes it): never a terminal answer without the payment outcome.
+      if (job.settlementState === 'authorized' && job.status === 'failed') {
+        return {
+          ...base(),
+          status: 'failed',
+          jobStatus: 'failed',
+          nextAction: 'poll_same_job',
+          retryAfterSeconds: 5,
+          paymentOutcome: 'releasing',
+          detail: RELEASING_DETAIL,
+        }
+      }
       if (job.status !== 'payment_pending') return null
       return {
         ...base(),

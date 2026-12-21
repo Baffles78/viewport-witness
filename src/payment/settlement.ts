@@ -21,6 +21,7 @@ import { readReportFile } from '../report-reader.js'
 import { reportResponse } from '../api/browser-report-response.js'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 
 export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
@@ -273,6 +274,9 @@ export async function finishCheck(
     store.updateJobStatus(job.id, 'complete', { completedAt: Date.now(), reportPath })
   } else if (store.settlement.holdCompletedCheck(job.id, reportPath, reportText === undefined ? undefined : reportDigest(reportText))) {
     await settlement?.settleFinishedJob(job.id)
+  } else {
+    // Released while it ran (deadline passed): the report was never published.
+    await rm(reportPath, { force: true }).catch(() => undefined)
   }
   return store.getJob(job.id)?.status === 'complete'
 }

@@ -22,6 +22,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { JobStore } from '../src/db.js'
 import { RetentionManager } from '../src/retention.js'
@@ -54,7 +55,7 @@ afterEach(() => vi.useRealTimers())
 
 /** How often the rarer branches ran, so the suite can prove it exercised them. */
 const coverage = {
-  crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
+  crashMidSettle: 0, outcomeKeptThroughCleanup: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
 }
 
 /** Valid JSON that cannot build a buyer response (limited coverage plus a null finding). */
@@ -291,16 +292,27 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
       }
       case 'cleanup': {
         // Storage ceiling of zero: cleanup deletes every job it is allowed to.
+        // Sometimes a finished job has passed its retention date, so cleanup may delete it (C9 then covers its replay).
+        const finished = ids.filter((jobId) => ['released', 'rejected', 'settled'].includes(store.getJob(jobId)?.settlementState ?? ''))
+        if (finished.length > 0 && random() < 0.5) {
+          const aged = new DatabaseSync(dbPath)
+          aged.prepare('UPDATE jobs SET expires_at = ? WHERE id = ?').run(Date.now() - 1, pick(finished))
+          aged.close()
+        }
         const before = new Map(ids.map((jobId) => [jobId, store.getJob(jobId)?.settlementState ?? null]))
+        const expired = new Set(ids.filter((jobId) => Number(store.getJob(jobId)?.expiresAt ?? Infinity) < Date.now()))
         await new RetentionManager(store, shots, 0).runCleanup()
         for (const [jobId, state] of before) {
-          if (state && HELD.includes(state)) {
+          if ((state === 'released' || state === 'rejected') && !expired.has(jobId)) {
+            // C7: the buyer's not-charged answer outlives storage pressure.
+            expect(store.getJob(jobId)?.settlementState, `seed ${seed} job ${jobId}: C7 outcome kept`).toBe(state)
+            coverage.outcomeKeptThroughCleanup++
+          } else if (state && HELD.includes(state)) {
             expect(store.getJob(jobId), `seed ${seed} job ${jobId}: C7 row kept`).not.toBeNull()
             expect(existsSync(path.join(shots, jobId)), `seed ${seed} job ${jobId}: C7 evidence kept`).toBe(true)
             coverage.heldThroughCleanup++
           } else if (!store.getJob(jobId)) {
             ids.splice(ids.indexOf(jobId), 1)
-            coverage.cleanupDeleted++
           }
         }
         if (ids.length === 0) return store.close()

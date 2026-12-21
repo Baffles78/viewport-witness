@@ -21,6 +21,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { JobKind, JobRecord } from '../types.js'
 import type { GrowthEvent } from '../growth.js'
+import { canonicalTransaction, migrateSettlementTables, transactionOwner } from './settlement-receipts.js'
+
+export { canonicalTransaction }
 
 export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'payment_used' | 'key_bound'
 
@@ -67,50 +70,15 @@ const UNRESOLVED = "('settling','unknown')"
 // Admission reserves capacity for every payment that may still be collected.
 const RESERVED = "('authorized','settling','unknown')"
 
-/** EVM hashes are case-insensitive hex; Solana signatures are case-sensitive base58. */
-export function canonicalTransaction(network: string, transaction: string): string {
-  const tx = transaction.trim().slice(0, 200)
-  return network.startsWith('eip155:') ? tx.toLowerCase() : tx
-}
-
 export class SettlementStore {
   constructor(
     private readonly conn: DatabaseSync,
     private readonly deps: SettlementDeps,
   ) {}
 
-  /**
-   * One transaction pays for one job, for good: receipts outlive job
-   * retention. Existing settled rows are backfilled (first job wins).
-   */
+  /** Receipt and payment-identity tables (src/db/settlement-receipts.ts). */
   migrate(): void {
-    this.conn.exec(`CREATE TABLE IF NOT EXISTS settlement_receipts (
-      transaction_id TEXT PRIMARY KEY, network TEXT NOT NULL, job_id TEXT NOT NULL, recorded_at INTEGER NOT NULL)`)
-    // Backfill in JS so legacy rows are canonicalized exactly like new ones.
-    // Rows are never changed here: legacy settled reports were already
-    // delivered under upfront settlement, so a shared transaction is only
-    // reported for the operator (see docs/PAID-ADMISSION-RECOVERY.md).
-    const legacy = this.conn
-      .prepare('SELECT id, settlement_network, settlement_tx, settlement_updated_at, created_at FROM jobs WHERE settlement_tx IS NOT NULL ORDER BY created_at ASC')
-      .all() as Array<{ id: string; settlement_network: string | null; settlement_tx: string; settlement_updated_at: number | null; created_at: number }>
-    const insert = this.conn.prepare(
-      'INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at) VALUES (?, ?, ?, ?)',
-    )
-    const conflicts: string[] = []
-    for (const row of legacy) {
-      const tx = canonicalTransaction(row.settlement_network ?? '', row.settlement_tx)
-      insert.run(tx, row.settlement_network ?? '', row.id, row.settlement_updated_at ?? row.created_at)
-      if (this.transactionOwner(tx) !== row.id) conflicts.push(row.id)
-    }
-    if (conflicts.length > 0) {
-      console.error(`[payment] ${conflicts.length} legacy job(s) share a settlement transaction with an earlier job: ${conflicts.slice(0, 20).join(', ')}`)
-    }
-    // Every payment identity ever admitted, kept after its job is deleted, so
-    // a released (uncharged) payment can never be admitted and charged later.
-    this.conn.exec(`CREATE TABLE IF NOT EXISTS payment_identities (
-      payment_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, admitted_at INTEGER NOT NULL)`)
-    this.conn.exec(`INSERT OR IGNORE INTO payment_identities (payment_id, job_id, admitted_at)
-      SELECT payment_id, id, created_at FROM jobs WHERE payment_id IS NOT NULL`)
+    migrateSettlementTables(this.conn)
   }
 
   countUnresolved(customerId?: string, states = UNRESOLVED): number {
@@ -343,10 +311,7 @@ export class SettlementStore {
   }
 
   private transactionOwner(canonicalTx: string): string | null {
-    const row = this.conn
-      .prepare('SELECT job_id FROM settlement_receipts WHERE transaction_id = ?')
-      .get(canonicalTx) as { job_id: string } | undefined
-    return row?.job_id ?? null
+    return transactionOwner(this.conn, canonicalTx)
   }
 
   /** The other job (even a deleted one) already settled by this transaction: one transaction pays for one job. */
@@ -376,6 +341,14 @@ export class SettlementStore {
            OR (settlement_state IS NULL AND payment_id IS NOT NULL AND expires_at > ?))`,
       )
       .get(id, now, now)
+    return row !== undefined
+  }
+
+  /** A released or rejected job keeps its record (its not-charged answer) until it expires; only its files may go. */
+  keepsOutcome(id: string, now = Date.now()): boolean {
+    const row = this.conn
+      .prepare("SELECT 1 AS kept FROM jobs WHERE id = ? AND settlement_state IN ('released', 'rejected') AND expires_at > ?")
+      .get(id, now)
     return row !== undefined
   }
 

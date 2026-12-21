@@ -109,9 +109,10 @@ To call `check_page`, `verify_page`, or `compare_page`, your client must send a 
 1. Client calls `tools/list` — discovers the tool and that it is paid.
 2. Client sends a tool call without payment — server returns a 402 challenge with payment requirements (network, payTo address, amount).
 3. Client signs a payment transaction using a funded wallet and resends the tool call with the payment in `_meta[x402]`.
-4. Server verifies and settles the payment, then enqueues the browser job.
-5. Server returns `{ id, status: "queued", pollUrl }`.
-6. Client polls `get_report` with the job ID until `jobStatus` is `"complete"`. The completed report's `status` is `PASS`, `FAIL`, or `INCONCLUSIVE`; a job `status` of `failed` is terminal, while `retryable` means the worker will retry.
+4. Server verifies the payment (nothing is charged yet) and enqueues the browser job.
+5. Server returns `{ id, status: "queued", pollUrl, paymentOutcome: "authorized" }`.
+6. The check runs. Only if it completes and its report is stored is the payment settled; the report is released once settlement is confirmed. A failed check is never charged.
+7. Client polls `get_report` with the job ID until `jobStatus` is `"complete"`. The completed report's `status` is `PASS`, `FAIL`, or `INCONCLUSIVE`. While the payment settles, `paymentOutcome` is `settling`. A job `status` of `failed` with `nextAction: "stop"` is terminal and `paymentOutcome: "not_charged"`; with `paymentOutcome: "releasing"` keep polling briefly. `retryable` means the worker will retry.
 
 An x402-aware SDK is required for steps 2–4. See [x402.org](https://x402.org) for client libraries.
 

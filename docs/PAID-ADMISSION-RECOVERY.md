@@ -190,6 +190,13 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 - A facilitator response that reports success together with an error reason
   or error message is contradictory and is held as `unknown`
   (`settle_contradictory_response`); the message is never stored.
+- Between a failed check's failure write and its release (normally the same
+  moment; longer if the database is briefly locked), the job answers
+  `paymentOutcome: "releasing"` with `nextAction: "poll_same_job"`, never a
+  terminal answer without the payment outcome.
+- Storage pressure removes a released or rejected job's files but keeps its
+  record until it expires, so the buyer still gets the not-charged answer. A
+  report the worker writes after its job was released is deleted unpublished.
 - The sweep also releases an authorized job still marked `running` once its
   deadline passes (for example, when the worker's failure write was lost to a
   database lock). Past the deadline the payment cannot be collected anyway; a

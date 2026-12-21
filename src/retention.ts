@@ -84,7 +84,7 @@ export class RetentionManager {
           if (dirPath === null || this.store.settlement.protectedFromEviction(dir.name)) continue
           const size = await getDirSize(dirPath)
           await fs.rm(dirPath, { recursive: true, force: true })
-          this.store.deleteJob(dir.name)
+          if (!this.store.settlement.keepsOutcome(dir.name)) this.store.deleteJob(dir.name)
           cleared += size
           freedBytes += size
           deletedJobs++
