@@ -79,7 +79,8 @@ export class RetentionManager {
         for (const dir of dirs) {
           if (cleared >= excess) break
           const dirPath = this.resolveJobDir(dir.name)
-          if (dirPath === null) continue
+          // A paid job whose payment may still be collected keeps its evidence.
+          if (dirPath === null || this.store.settlement.isHeld(dir.name)) continue
           const size = await getDirSize(dirPath)
           await fs.rm(dirPath, { recursive: true, force: true })
           this.store.deleteJob(dir.name)

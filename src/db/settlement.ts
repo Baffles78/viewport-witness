@@ -55,6 +55,8 @@ export const SETTLEMENT_COLUMNS = [
 ] as const
 
 const UNRESOLVED = "('settling','unknown')"
+// Admission reserves capacity for every payment that may still be collected.
+const RESERVED = "('authorized','settling','unknown')"
 
 export class SettlementStore {
   constructor(
@@ -62,15 +64,21 @@ export class SettlementStore {
     private readonly deps: SettlementDeps,
   ) {}
 
-  countUnresolved(customerId?: string): number {
+  countUnresolved(customerId?: string, states = UNRESOLVED): number {
     const row = (customerId
       ? this.conn
-          .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${UNRESOLVED} AND customer_id = ?`)
+          .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${states} AND customer_id = ?`)
           .get(customerId)
-      : this.conn.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${UNRESOLVED}`).get()) as {
+      : this.conn.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE settlement_state IN ${states}`).get()) as {
       n: number
     }
     return Number(row.n)
+  }
+
+  /** A row whose payment may still be (or may have been) collected: never deleted by cleanup. */
+  isHeld(id: string): boolean {
+    const row = this.conn.prepare(`SELECT 1 AS held FROM jobs WHERE id = ? AND settlement_state IN ${RESERVED}`).get(id)
+    return row !== undefined
   }
 
   listUnresolvedIds(): string[] {
@@ -121,10 +129,10 @@ export class SettlementStore {
       } else if (
         params.customerId &&
         params.payerUnresolvedLimit !== undefined &&
-        this.countUnresolved(params.customerId) >= params.payerUnresolvedLimit
+        this.countUnresolved(params.customerId, RESERVED) >= params.payerUnresolvedLimit
       ) {
         result = { admitted: false, reason: 'payer_busy' }
-      } else if (this.countUnresolved() >= params.unresolvedLimit) {
+      } else if (this.countUnresolved(undefined, RESERVED) >= params.unresolvedLimit) {
         result = { admitted: false, reason: 'capacity' }
       } else {
         this.conn

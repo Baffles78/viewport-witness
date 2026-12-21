@@ -70,7 +70,10 @@ The job `status` follows: a paid check that finished waits in
 4. At `PAYMENT_UNRESOLVED_LIMIT` (default 20) unresolved payments, new paid
    requests get 503 `payment_admission_paused` before any facilitator call. One
    payer may hold at most `PAYMENT_UNRESOLVED_PER_PAYER` (default 3) settling or
-   unknown payments; further payments get 429 `payment_payer_busy`.
+   unknown payments; further payments get 429 `payment_payer_busy`. At admission
+   (step 6) both limits also count `authorized` payments, so capacity is
+   reserved for every payment that may still be collected: a payer cannot queue
+   more uncollected payments than the limit while earlier checks are running.
 5. The facilitator verifies the payment. Invalid payments and verify outages
    stop here; nothing is stored and no key is bound.
 6. A verified payment is written as a `queued` job (`authorized`) with its key
@@ -135,3 +138,23 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 - The in-process wait is per process; a second process gets 409 or a replay.
 - `POST /v1/history` still settles before its handler (upfront). The route is
   disabled in production.
+
+## Review hardening (PR #148)
+
+- A paid browser check where no viewport ran at all (for example, every
+  browser context failed to open) fails with `no_viewport_completed` and is
+  released unpaid. A check that ran and returned FAIL or INCONCLUSIVE is still
+  charged.
+- Settlement evidence must match the authorized network and be a well-formed
+  transaction id (EVM `0x` + 64 hex; Solana base58). Anything else is held as
+  `unknown` (`settle_network_mismatch`, `settle_transaction_malformed`) and the
+  report stays withheld. The reconcile CLI applies the same check.
+- `settlement_note` stores only locally defined reasons (`settle_timeout`,
+  `settle_exception`, `settle_not_success:<code>`). Facilitator messages are
+  never stored, because some echo the signed payment.
+- Storage cleanup (expiry and the storage ceiling) never deletes a job whose
+  payment is `authorized`, `settling` or `unknown`, nor its screenshots, and
+  `deleteJob` refuses such rows inside its transaction. If held jobs alone
+  exceed `MAX_STORAGE_GB`, storage can stay over the ceiling until they resolve.
+- The settle deadline uses the earliest expiry of every authorization in the
+  envelope (Permit2 `deadline` and EIP-3009 `validBefore`).

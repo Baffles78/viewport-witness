@@ -15,7 +15,7 @@ import path from 'node:path'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { JobStore } from '../src/db.js'
 import type { Config } from '../src/config.js'
-import { fac, resetFacilitator } from './helpers/paid-facilitator.js'
+import { fac, resetFacilitator, SETTLED_TX } from './helpers/paid-facilitator.js'
 
 vi.mock('../src/ssrf.js', () => ({
   validatePublicHttpsUrl: vi.fn(async () => ({ valid: true })),
@@ -73,7 +73,7 @@ describe('charge on success: verify up front, settle only after the check succee
 
     expect(await runCheck(settlement, id)).toBe(true)
     expect(fac.settleCalls).toBe(1)
-    expect(store.getJob(id)).toMatchObject({ status: 'complete', settlementState: 'settled', settlementTx: '0xsettled' })
+    expect(store.getJob(id)).toMatchObject({ status: 'complete', settlementState: 'settled', settlementTx: `0x${'5e'.repeat(32)}` })
     const report = await poll(base, id)
     expect(report.status).toBe(200)
     expect(JSON.stringify(report.body)).toContain('paid-report-body')
@@ -112,7 +112,7 @@ describe('charge on success: verify up front, settle only after the check succee
     const required = await challenge(base)
     let releaseSettle!: () => void
     const gate = new Promise<void>((resolve) => { releaseSettle = resolve })
-    fac.settle = async (_p, r) => { await gate; return { success: true, transaction: '0xlate', network: r.network } }
+    fac.settle = async (_p, r) => { await gate; return { success: true, transaction: SETTLED_TX(r.network), network: r.network } }
     const id = (await paid(base, evmPayment(required))).body['id'] as string
     const done = runCheck(settlement, id)
     await new Promise((resolve) => setTimeout(resolve, 30))

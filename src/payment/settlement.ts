@@ -28,6 +28,23 @@ export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'released' | 'u
 
 export const AUTHORIZATION_EXPIRED = 'payment_authorization_expired'
 
+/** Only locally defined text is stored: facilitator messages can echo signed payment data. */
+function safeReason(reason: unknown): string {
+  return typeof reason === 'string' && /^[a-z0-9_.:-]{1,64}$/i.test(reason) ? reason : 'unspecified'
+}
+
+/**
+ * Settlement evidence the service accepts: a well-formed transaction id on the
+ * same network the payment was authorized for.
+ */
+export function settlementEvidenceProblem(expectedNetwork: string, network: string, transaction: string): string | null {
+  if (network !== expectedNetwork) return 'settle_network_mismatch'
+  const valid = network.startsWith('eip155:')
+    ? /^0x[0-9a-fA-F]{64}$/.test(transaction)
+    : network.startsWith('solana:') && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(transaction)
+  return valid ? null : 'settle_transaction_malformed'
+}
+
 export function authorizationExpired(job: Pick<JobRecord, 'settlementState' | 'settleDeadline'>, now = Date.now()): boolean {
   return job.settlementState === 'authorized' && typeof job.settleDeadline === 'number' && now >= job.settleDeadline
 }
@@ -74,18 +91,25 @@ export function createJobSettlement(
         }),
       ])
       if (result.success && result.transaction) {
-        const network = result.network ?? (authorization.requirements as { network?: string }).network ?? ''
-        if (store.settlement.recordSettlement(jobId, { network: String(network), transaction: result.transaction })) {
+        const expected = String((authorization.requirements as { network?: string }).network ?? '')
+        const network = String(result.network ?? expected)
+        const problem = settlementEvidenceProblem(expected, network, String(result.transaction))
+        if (problem) {
+          // Contradictory evidence is held for an operator, never delivered on.
+          store.settlement.markUnknown(jobId, problem)
+          return 'unknown'
+        }
+        if (store.settlement.recordSettlement(jobId, { network, transaction: result.transaction })) {
           return 'settled'
         }
         console.error(`[payment] settled job ${jobId} (${String(result.transaction)}) could not be recorded; reconcile`)
         store.settlement.markUnknown(jobId, 'settled_but_not_recorded')
         return 'unknown'
       }
-      store.settlement.markUnknown(jobId, `settle_not_success:${result.errorReason ?? 'unspecified'}`)
+      store.settlement.markUnknown(jobId, `settle_not_success:${safeReason(result.errorReason)}`)
       return 'unknown'
     } catch (error) {
-      const note = error instanceof Error ? error.message : 'settle_exception'
+      const note = error instanceof Error && error.message === 'settle_timeout' ? 'settle_timeout' : 'settle_exception'
       try {
         store.settlement.markUnknown(jobId, note)
       } catch {

@@ -9,14 +9,19 @@
  *  C4 A report is deliverable only once its payment is settled.
  *  C5 settled, released and rejected are terminal; a settled job stays complete.
  *  C6 A payment that may have been collected is never released as unpaid.
- *  C7 Unresolved payments (authorized, settling, unknown) never expire.
+ *  C7 Unresolved payments (authorized, settling, unknown) never expire, and
+ *     storage cleanup never deletes them or their evidence.
+ *  C8 A settle is never dispatched once the authorization's deadline passed.
+ * Settle dispatches are recorded by the fake facilitator and asserted after
+ * each event, so a production catch block cannot swallow a failed check.
  * A failing run prints its seed so it can be replayed with SEQUENCE_SEED.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { JobStore } from '../src/db.js'
+import { RetentionManager } from '../src/retention.js'
 import { createJobSettlement, finishCheck, refuseExpiredStart, type JobSettlement, type Settler } from '../src/payment/settlement.js'
 import { reportDeliverable } from '../src/payment/delivery.js'
 import type { JobRecord } from '../src/types.js'
@@ -36,44 +41,58 @@ function rng(seed: number): () => number {
 type SettleMode = 'success' | 'not_success' | 'throw' | 'timeout'
 const EVENTS = [
   'start', 'complete', 'fail', 'retryable', 'sweep', 'duplicate', 'concurrent', 'crash',
-  'crash_mid_settle', 'advance_time', 'operator', 'mode',
+  'crash_mid_settle', 'advance_time', 'operator', 'mode', 'cleanup',
 ] as const
+const HELD = ['authorized', 'settling', 'unknown']
 
-let dir = ''
-afterEach(() => {
-  vi.useRealTimers()
-  if (dir) rmSync(dir, { recursive: true, force: true })
-  dir = ''
-})
+afterEach(() => vi.useRealTimers())
+
+/** How often the rarer branches ran, so the suite can prove it exercised them. */
+const coverage = { crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0 }
+
+interface Dispatch { id: string; state?: string | null; status?: string; report: boolean; expired: boolean }
 
 async function runSequence(seed: number, steps: number): Promise<void> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'vw-seq-'))
+  try {
+    await sequence(seed, steps, dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function sequence(seed: number, steps: number, dir: string): Promise<void> {
   const random = rng(seed)
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!
   vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 21, 12) })
-  dir = mkdtempSync(path.join(os.tmpdir(), 'vw-seq-'))
   const dbPath = path.join(dir, 'vw.db')
+  const shots = path.join(dir, 'shots')
   let store = new JobStore(dbPath)
   store.init()
 
   let mode: SettleMode = 'success'
   const dispatched = new Map<string, number>()
+  const dispatches: Dispatch[] = []
   const maybeCharged = new Set<string>()
   const failedBeforeSettle = new Set<string>()
   const terminal = new Map<string, string>()
+  const tx = (id: string) => `0x${Buffer.from(id).toString('hex').padEnd(64, '0').slice(0, 64)}`
   const settler: Settler = {
     async settle(payload) {
       const id = (payload as { jobId: string }).jobId
       const job = store.getJob(id)
-      // C2: dispatched only from a held completed check.
-      expect(job?.settlementState, `seed ${seed}: settle from ${job?.settlementState}`).toBe('settling')
-      expect(job?.status, `seed ${seed}`).toBe('payment_pending')
-      expect(job?.reportPath, `seed ${seed}`).toBeTruthy()
+      // Observed here, asserted in check(): a throw here would be swallowed as a settle error.
+      dispatches.push({
+        id, state: job?.settlementState, status: job?.status, report: Boolean(job?.reportPath),
+        expired: typeof job?.settleDeadline === 'number' && Date.now() >= job.settleDeadline,
+      })
       dispatched.set(id, (dispatched.get(id) ?? 0) + 1)
       maybeCharged.add(id)
+      if (random() < 0.3) vi.setSystemTime(Date.now() + Math.floor(random() * 60_000)) // slow facilitator
       if (mode === 'throw') throw new Error('socket hang up')
-      if (mode === 'timeout') return new Promise((resolve) => setTimeout(() => resolve({ success: true, transaction: '0xlate' }), 20))
+      if (mode === 'timeout') return new Promise((resolve) => setTimeout(() => resolve({ success: true, transaction: tx(id) }), 20))
       if (mode === 'not_success') return { success: false, errorReason: 'unexpected_settle_error' }
-      return { success: true, transaction: `0x${id.slice(0, 8)}`, network: 'eip155:8453' }
+      return { success: true, transaction: tx(id), network: 'eip155:8453' }
     },
   }
   let settlement: JobSettlement = createJobSettlement(store, settler, { timeoutMs: 5 })
@@ -89,6 +108,8 @@ async function runSequence(seed: number, steps: number): Promise<void> {
       payload: { jobId: id }, settleDeadline: Date.now() + Math.floor(random() * 400_000),
     })
     expect(admitted).toEqual({ admitted: true })
+    mkdirSync(path.join(shots, id), { recursive: true })
+    writeFileSync(path.join(shots, id, 'shot.png'), Buffer.alloc(64))
     ids.push(id)
   }
 
@@ -103,6 +124,13 @@ async function runSequence(seed: number, steps: number): Promise<void> {
   }
 
   const check = (event: string): void => {
+    for (const seen of dispatches.splice(0)) {
+      const where = `seed ${seed} after ${event} job ${seen.id}`
+      expect(seen.state, `${where}: C2`).toBe('settling')
+      expect(seen.status, `${where}: C2`).toBe('payment_pending')
+      expect(seen.report, `${where}: C2`).toBe(true)
+      expect(seen.expired, `${where}: C8`).toBe(false)
+    }
     for (const id of ids) {
       const job = store.getJob(id) as JobRecord
       const where = `seed ${seed} after ${event} job ${id}`
@@ -138,12 +166,16 @@ async function runSequence(seed: number, steps: number): Promise<void> {
         if (job.status === 'queued' || job.status === 'retryable') {
           if (refuseExpiredStart(store, job)) {
             failedBeforeSettle.add(id)
+            coverage.expiredRelease++
             await settlement.settleFinishedJob(id)
           } else store.updateJobStatus(id, 'running', { startedAt: Date.now() })
         }
         break
       case 'complete':
-        if (job.status === 'running') await finishCheck(store, settlement, job, path.join(dir, id, 'report.json'))
+        // Sometimes the process stops between holding the report and settling it.
+        if (job.status === 'running') {
+          await finishCheck(store, random() < 0.3 ? null : settlement, job, path.join(dir, id, 'report.json'))
+        }
         break
       case 'fail':
         if (job.status === 'running') {
@@ -170,6 +202,7 @@ async function runSequence(seed: number, steps: number): Promise<void> {
       case 'crash_mid_settle':
         if (job.status === 'payment_pending' && store.settlement.beginSettlement(id)) {
           maybeCharged.add(id) // the settle request may have left before the crash
+          coverage.crashMidSettle++
           restart()
         }
         break
@@ -185,6 +218,23 @@ async function runSequence(seed: number, steps: number): Promise<void> {
       case 'mode':
         mode = pick(['success', 'success', 'not_success', 'throw', 'timeout'] as const)
         break
+      case 'cleanup': {
+        // Storage ceiling of zero: cleanup deletes every job it is allowed to.
+        const before = new Map(ids.map((jobId) => [jobId, store.getJob(jobId)?.settlementState ?? null]))
+        await new RetentionManager(store, shots, 0).runCleanup()
+        for (const [jobId, state] of before) {
+          if (state && HELD.includes(state)) {
+            expect(store.getJob(jobId), `seed ${seed} job ${jobId}: C7 row kept`).not.toBeNull()
+            expect(existsSync(path.join(shots, jobId)), `seed ${seed} job ${jobId}: C7 evidence kept`).toBe(true)
+            coverage.heldThroughCleanup++
+          } else if (!store.getJob(jobId)) {
+            ids.splice(ids.indexOf(jobId), 1)
+            coverage.cleanupDeleted++
+          }
+        }
+        if (ids.length === 0) return store.close()
+        break
+      }
     }
     check(event)
   }
@@ -196,5 +246,8 @@ describe('charge on success: randomized event sequences', () => {
   const seeds = Number.isInteger(fixed) && fixed > 0 ? [fixed] : Array.from({ length: 400 }, (_, i) => 1 + i * 7919)
   it(`holds the settlement contract across ${seeds.length} seeded sequences`, async () => {
     for (const seed of seeds) await runSequence(seed, 60)
+    if (seeds.length > 1) {
+      for (const [branch, count] of Object.entries(coverage)) expect(count, `${branch} never ran`).toBeGreaterThan(0)
+    }
   }, 120_000)
 })

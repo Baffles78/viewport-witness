@@ -55,13 +55,18 @@ export function settleDeadlineFor(
   if (String(requirements.network).startsWith('solana:')) {
     deadline = Math.min(deadline, admittedAt + solanaSettleWindowMs)
   }
+  // Use the earliest expiry of every authorization present, so an envelope
+  // carrying both Permit2 and EIP-3009 fields can never get a later deadline
+  // than the one that is actually settled.
   const inner = (payload as { payload?: Record<string, unknown> }).payload ?? {}
-  const authorization = (inner['authorization'] ?? inner['permit2Authorization']) as
-    | { validBefore?: unknown; deadline?: unknown }
-    | undefined
-  const validBefore = Number(authorization?.validBefore ?? authorization?.deadline)
-  if (Number.isFinite(validBefore) && validBefore > 0) {
-    deadline = Math.min(deadline, validBefore * 1000 - SETTLE_MARGIN_MS)
+  for (const field of ['permit2Authorization', 'authorization']) {
+    const authorization = inner[field] as { validBefore?: unknown; deadline?: unknown } | undefined
+    for (const value of [authorization?.validBefore, authorization?.deadline]) {
+      const seconds = Number(value)
+      if (value != null && Number.isFinite(seconds) && seconds > 0) {
+        deadline = Math.min(deadline, seconds * 1000 - SETTLE_MARGIN_MS)
+      }
+    }
   }
   return deadline
 }

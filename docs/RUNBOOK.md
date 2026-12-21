@@ -201,7 +201,8 @@ To change:
 Storage ceiling:
 
 - `MAX_STORAGE_GB=10` (default) caps total screenshot storage.
-- When exceeded, oldest jobs are deleted first automatically.
+- When exceeded, oldest jobs are deleted first automatically, except paid jobs whose payment is
+  still authorized, settling or unknown: those keep their record and screenshots until resolved.
 
 To check current storage:
 
@@ -336,7 +337,8 @@ not proven stays `payment_pending` with settlement state `unknown` and its repor
 not to pay again. Startup logs the count (`[payment] N unresolved payment(s)`). When the count reaches
 `PAYMENT_UNRESOLVED_LIMIT` (default 20) new paid requests get 503 before any charge.
 One payer may hold at most `PAYMENT_UNRESOLVED_PER_PAYER` (default 3) settling or unknown
-attempts; its further payments get 429 with nothing charged. Rows still `settling` cannot be
+attempts (authorized payments also count at admission); its further payments get 429 with
+nothing charged. Rows still `settling` cannot be
 reconciled; wait until `list` shows them as `unknown`.
 
 ```bash

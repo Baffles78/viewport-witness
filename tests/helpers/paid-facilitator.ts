@@ -7,10 +7,14 @@
 export type Verify = { isValid: boolean; invalidReason?: string }
 export type Settle = { success: boolean; transaction: string; network: string; errorReason?: string }
 
+/** A well-formed synthetic transaction id for the network (never a real one). */
+export const SETTLED_TX = (network: string): string =>
+  network.startsWith('solana:') ? '5'.repeat(88) : `0x${'5e'.repeat(32)}`
+
 export const fac = {
   verify: async (): Promise<Verify> => ({ isValid: true }),
   settle: async (_p: unknown, r: { network: string }): Promise<Settle> => ({
-    success: true, transaction: '0xsettled', network: r.network,
+    success: true, transaction: SETTLED_TX(r.network), network: r.network,
   }),
   verifyCalls: 0,
   settleCalls: 0,
@@ -18,7 +22,7 @@ export const fac = {
 
 export function resetFacilitator(): void {
   fac.verify = async () => ({ isValid: true })
-  fac.settle = async (_p, r) => ({ success: true, transaction: '0xsettled', network: r.network })
+  fac.settle = async (_p, r) => ({ success: true, transaction: SETTLED_TX(r.network), network: r.network })
   fac.verifyCalls = 0
   fac.settleCalls = 0
 }

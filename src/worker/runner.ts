@@ -320,6 +320,8 @@ export class WorkerRunner {
       checks,
       2,
     )
+    // A paid check where no viewport ran at all did none of the work: fail it so it is not charged.
+    if (job.settlementState === 'authorized' && Object.keys(viewportResults).length === 0) throw new Error('no_viewport_completed')
     const limitations: string[] = [
       'Keyboard observations measure potential focusability only; Tab traversal and keyboard activation were not tested.',
       ...viewportLimitations,

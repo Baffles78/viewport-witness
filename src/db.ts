@@ -546,12 +546,8 @@ export class JobStore {
     })
   }
   countUnresolvedPayments(customerId?: string): number { return this.settlement.countUnresolved(customerId) }
-  listUnresolvedPayments(): JobRecord[] {
-    return this.settlement.listUnresolvedIds().flatMap((id) => this.getJob(id) ?? [])
-  }
-  admitPaymentAttempt(params: Parameters<SettlementStore['admit']>[0]): AdmissionResult {
-    return this.settlement.admit(params)
-  }
+  listUnresolvedPayments(): JobRecord[] { return this.settlement.listUnresolvedIds().flatMap((id) => this.getJob(id) ?? []) }
+  admitPaymentAttempt(params: Parameters<SettlementStore['admit']>[0]): AdmissionResult { return this.settlement.admit(params) }
   recordSettlement(id: string, settlement: { network: string; transaction: string }): boolean {
     return this.settlement.recordSettlement(id, settlement)
   }
@@ -570,13 +566,15 @@ export class JobStore {
     return rows.map(rowToRecord)
   }
 
-  deleteJob(id: string): void {
+  /** Deletes a job unless its payment may still be collected; returns whether it was deleted. */
+  deleteJob(id: string): boolean {
     this.conn.exec('BEGIN IMMEDIATE')
     try {
-      this.conn.prepare('DELETE FROM screenshots WHERE job_id = ?').run(id)
-      this.conn.prepare('DELETE FROM idempotency_keys WHERE job_id = ?').run(id)
-      this.conn.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+      const held = this.settlement.isHeld(id)
+      if (!held) for (const table of ['screenshots WHERE job_id', 'idempotency_keys WHERE job_id', 'jobs WHERE id'])
+        this.conn.prepare(`DELETE FROM ${table} = ?`).run(id)
       this.conn.exec('COMMIT')
+      return !held
     } catch (error) {
       this.conn.exec('ROLLBACK')
       throw error
