@@ -16,14 +16,14 @@ or request IPs.
 
 - **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages and
   which pages are read. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
-- **Off by default in the EEA, UK and Switzerland.** Google Consent Mode v2 denies analytics storage
-  by default for visitors there, so these cookies are not set and no identifiers are stored.
+- **Off in the EEA, UK, Switzerland and nearby territories.** Google Consent Mode v2 denies
+  analytics storage for visitors there, so these cookies are not set and no identifiers are stored.
   Google may still receive cookieless pings without identifiers.
 - **No advertising.** Advertising features, ad personalisation and Google signals are off, ad
   storage is denied everywhere, and the data is not used for ads.
 - **No IP storage.** Google Analytics 4 does not log or store IP addresses.
 - **No URL query strings.** The page address and referrer sent to Google have query strings and
-  fragments removed.
+  fragments removed. A referrer from this site is sent as the site address only, without a path.
 - **Where it runs.** Only on the public pages listed above. It is never loaded on API, JSON,
   Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
   `/terms`. The service has no account, admin or checkout pages.

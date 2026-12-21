@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   GA4_INLINE_SCRIPT,
@@ -63,6 +64,43 @@ describe('Google Analytics 4 tag', () => {
     expect(tag).toContain('page_location:location.origin+location.pathname')
     expect(tag).toContain('page_referrer:_r')
     expect(tag).toContain('document.referrer.split(/[?#]/)[0]')
+  })
+
+  it('strips page URLs and reduces same-site referrers to the origin', () => {
+    const run = (href: string, referrer: string, gpc = false) => {
+      const url = new URL(href)
+      const ctx: { dataLayer: unknown[][] } & Record<string, unknown> = {
+        dataLayer: [],
+        URLSearchParams,
+        Date,
+        navigator: { globalPrivacyControl: gpc },
+        location: { origin: url.origin, pathname: url.pathname, search: url.search },
+        document: { referrer, currentScript: { dataset: { ga4Id: 'G-TEST1234' } } },
+      }
+      ctx.window = ctx
+      runInNewContext(GA4_INLINE_SCRIPT, ctx)
+      const calls = ctx.dataLayer.map((args) => Array.from(args as ArrayLike<unknown>))
+      const config = calls.find((c) => c[0] === 'config')?.[2] as Record<string, string>
+      const optedOut = calls.some((c) => c[0] === 'consent' && c[1] === 'update')
+      return { config, optedOut }
+    }
+    const page = 'https://qa.honeygate.app/agents?tracking=off&email=a@b.c#frag'
+    const sameSite = run(page, 'https://qa.honeygate.app/samples/example/?job=secret#x')
+    expect(sameSite.config.page_location).toBe('https://qa.honeygate.app/agents')
+    expect(sameSite.config.page_referrer).toBe('https://qa.honeygate.app/')
+    expect(sameSite.optedOut).toBe(true)
+    expect(run(page, 'https://qa.honeygate.app').config.page_referrer).toBe(
+      'https://qa.honeygate.app/',
+    )
+    expect(
+      run('https://qa.honeygate.app/agents', 'https://qa.honeygate.app.evil.example/p?q=1').config
+        .page_referrer,
+    ).toBe('https://qa.honeygate.app.evil.example/p')
+    const external = run('https://qa.honeygate.app/agents', 'https://example.com/post?utm=x#y')
+    expect(external.config.page_referrer).toBe('https://example.com/post')
+    expect(external.optedOut).toBe(false)
+    expect(run('https://qa.honeygate.app/agents', '', true).optedOut).toBe(true)
+    expect(run('https://qa.honeygate.app/agents', '').config.page_referrer).toBe('')
   })
 
   it('places the tag just before </body>', () => {

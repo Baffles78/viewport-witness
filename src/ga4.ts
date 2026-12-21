@@ -11,6 +11,7 @@ const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
 // never change. Ads storage is denied everywhere; analytics storage is denied by default in the
 // EEA, UK, Switzerland and their outlying regions, with Global Privacy Control, and with the
 // first-party ?tracking opt-out.
+// Same-site referrers are reduced to the origin, so internal paths never reach Google.
 // page_location and page_referrer drop query strings and fragments, so ?tracking=off, tokens
 // or emails in URLs are never sent.
 export const GA4_INLINE_SCRIPT =
@@ -21,6 +22,7 @@ export const GA4_INLINE_SCRIPT =
   "gtag('set','ads_data_redaction',true);" +
   "gtag('js',new Date());" +
   'var _r=document.referrer.split(/[?#]/)[0];' +
+  "if(_r.indexOf(location.origin+'/')===0||_r===location.origin){_r=location.origin+'/';}" +
   "gtag('config',document.currentScript.dataset.ga4Id,{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:_r});"
 
 // Must match the script-src hash in deploy/nginx/qa.honeygate.app.conf.
