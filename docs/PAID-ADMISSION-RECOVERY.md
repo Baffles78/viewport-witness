@@ -367,17 +367,13 @@ rejected). Its storage cleanup is also not payment-aware, so it can delete the
 report or the database record of a paid job whose payment is `authorized`,
 `settling` or `unknown`, or settled or waived and not yet expired. A rollback
 must therefore use a build that keeps both the settlement checks on the artifact
-routes and payment-aware retention. Do the checks before any rollback command, and never
-start an older build against a live volume that holds unexpired settled, waived or legacy
-paid reports (its cleanup would delete them): stop paid traffic, confirm no paid job is
-`authorized` (including finished jobs awaiting verification), `settling` or `unknown`,
-copy the whole volume, remove the artifacts of released and rejected jobs, and restore the
-copy only while a compatible build is serving, then verify the restored paid jobs before
-reopening paid traffic (the step-by-step procedure is in docs/RUNBOOK.md, Rollback). The
-automatic rollback controller (`deploy/vps/release_controller.py`) does not check paid-report
-retention and restores the image that was serving before, so a release of this change needs a
-managed release plan whose pinned rollback image is itself payment-aware. Moving files aside
-alone does not protect a job record from cleanup. Rehearse this with the schema step before the release.
+routes and payment-aware retention. Never start an older build against a data volume that
+holds paid jobs (the live volume or a restored copy): its cleanup would delete unexpired paid
+reports and unresolved payment records, and moving files aside does not protect a job record.
+If no compatible build can start, keep paid traffic closed and fix forward (docs/RUNBOOK.md,
+Rollback). The automatic rollback controller (`deploy/vps/release_controller.py`) does not check
+paid-report retention and restores the image that was serving before, so a release of this change
+needs a managed release plan whose pinned rollback image is itself payment-aware. Rehearse this with the schema step before the release.
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its
