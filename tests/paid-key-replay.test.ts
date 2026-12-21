@@ -66,6 +66,11 @@ describe('payment replay after a released idempotency key', () => {
     const other = await paid(base, evmPayment(required), { key: 'retry-key', body: { url: 'https://example.org/other' } })
     expect(other.status).toBe(409)
     expect(other.body).toMatchObject({ code: 'idempotency_key_conflict' })
+
+    // The ORIGINAL payment with different work under the occupied key keeps the key conflict.
+    const mismatch = await paid(base, header, { key: 'retry-key', body: { url: 'https://example.org/other' } })
+    expect(mismatch.status).toBe(409)
+    expect(mismatch.body).toMatchObject({ code: 'idempotency_key_conflict' })
     expect(fac.settleCalls).toBe(0)
   })
 })

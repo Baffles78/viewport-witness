@@ -52,8 +52,9 @@ export function answerExistingRequest(store: JobStore, req: Request, res: Respon
 }
 
 /**
- * Replays the job created by this exact signed payment, if one exists. The job
- * that already holds the key (`keyJobId`) is left to the key-conflict answer.
+ * Replays the job created by this exact signed payment, if one exists. While a
+ * job holds the key (`keyJobId`), this answers only when the payment proof and
+ * the request intent both match; anything else is left to the key conflict.
  */
 function answerByPayment(store: JobStore, req: Request, res: Response, cfg: Config, intent: JobIntent, keyJobId?: string): boolean {
   const header = req.header('payment-signature') ?? req.header('x-payment')
@@ -63,7 +64,9 @@ function answerByPayment(store: JobStore, req: Request, res: Response, cfg: Conf
     const byPayment = store.getJobByPaymentId(id)
     if (!byPayment) continue
     if (byPayment.id === keyJobId) return false
-    if (replayAllowed(byPayment, described) && sameJobIntent(byPayment, intent)) {
+    const matches = replayAllowed(byPayment, described) && sameJobIntent(byPayment, intent)
+    if (keyJobId && !matches) return false
+    if (matches) {
       res.status(202).json({ ...replayBody(byPayment, cfg.PAYMENT_MODE), paymentReplay: true })
     } else {
       res.status(409).json({ error: 'payment_replay_conflict', code: 'payment_replay_conflict', nextAction: 'stop' })
