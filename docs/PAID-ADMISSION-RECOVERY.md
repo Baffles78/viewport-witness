@@ -367,7 +367,7 @@ rejected). Its storage cleanup is also not payment-aware, so it can delete the
 report or the database record of a paid job whose payment is `authorized`,
 `settling` or `unknown`, or settled or waived and not yet expired. A rollback
 must therefore use a build that keeps both the settlement checks on the artifact
-routes and payment-aware retention. Never start an older build against a data volume that
+routes and payment-aware retention, applies the current charge rule and understands the stored payment records (a build at or after this change). Never start an older build against a data volume that
 holds paid jobs (the live volume or a restored copy): its cleanup would delete unexpired paid
 reports and unresolved payment records, and moving files aside does not protect a job record.
 If no compatible build can start, keep paid traffic closed and fix forward (docs/RUNBOOK.md,

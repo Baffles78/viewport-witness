@@ -315,13 +315,17 @@ budget in CI.
 ## Rollback
 
 **Paid jobs come first.** Roll back only to a build that keeps both the settlement checks on the
-artifact routes and payment-aware retention (a build that includes charge on success). An older
+artifact routes and payment-aware retention, applies the current charge rule (a security scan with any finding is
+charged; only an undetermined browser check is free) and understands the payment records already
+on disk (a build at or after this change). An older
 build serves artifacts without a settlement check, and its storage cleanup can delete paid
 reports and the database records of unresolved payments, so never start one against a data
 volume that holds paid jobs: not the live volume, and not a restored copy of it.
 
 If no compatible build can start, do not roll back to an older one. Keep paid traffic closed
-(for example, stop the service or switch paid mode off) and fix forward; paid reports and
+(close paid ingress, for example by disabling paid mode or blocking the paid routes at the proxy,
+and confirm from the public endpoint that a paid request is refused or gets no payment challenge;
+stopping the managed systemd unit may leave the serving container running) and fix forward; paid reports and
 unresolved payments stay safe on the volume. Unpaid free-tier work can use an older build only
 on a separate, empty volume.
 
