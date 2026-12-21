@@ -170,10 +170,11 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   client after it prepares its auth headers, the last step before the request
   leaves. A settle stopped there was provably never sent and is released
   unpaid; any later failure stays `unknown`.
-- When the check finishes, the SHA-256 of the report it wrote is kept in
-  memory with the signed payment. Right before every settle claim the stored
-  file must still match that digest byte for byte; any change (even one that
-  still parses) releases the payment unpaid.
+- When the check finishes, the SHA-256 of the exact text it serialized (the
+  bytes written to disk) is kept in memory with the signed payment. Right
+  before every settle claim the report is read once, and that one buffer must
+  match the digest, parse, and build the buyer's response; any change (even
+  one that still parses, or one made before the hold) releases it unpaid.
 - Right before every settle claim (worker and sweep) the report is read back
   with the same size and structure checks used to serve it, and the buyer's
   response is built from it (the HTTP and MCP report response). A report that
@@ -215,3 +216,14 @@ database schema hash with the approved one, so this release needs an approved
 schema-hash update and a rehearsed rollback (the old version ignores the new
 tables and columns) before deploying. Also check the start-up log for
 `legacy job(s) share a settlement transaction` (expected: none).
+
+Rollback is not automatically safe. The previous version serves screenshots
+and diffs without a settlement check, so after a rollback it would serve the
+artifacts of paid jobs that were never charged (authorized, released,
+unknown or rejected). A rollback must either use a build that keeps the
+settlement checks on those routes, or first remove the artifact directories
+of those jobs. Rehearse this with the schema step before the release.
+
+Known, non-blocking: when a report settles at once, the archive copy is taken
+from the report as written, while delivery states the extended expiry and its
+recomputed content hash, so the two hashes differ for that report.

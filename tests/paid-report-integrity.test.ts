@@ -36,21 +36,22 @@ afterEach(() => {
 })
 
 describe('reports that still serialize after damage', () => {
-  const settleAfterDamage = async (kind: 'check' | 'extract', damage: (body: string) => string) => {
+  const settleAfterDamage = async (kind: 'check' | 'extract', damage: (body: string) => string, damageBeforeHold = false) => {
     const { jobId } = admit({ kind })
     const report = kind === 'extract'
       ? { id: jobId, kind, status: 'PASS', markdown: 'body', expiresAt: new Date(Date.now() + 1e6).toISOString() }
       : makeReport({ id: jobId })
     mkdirSync(path.join(dir, jobId), { recursive: true })
     const file = path.join(dir, jobId, 'report.json')
-    writeFileSync(file, JSON.stringify(report))
+    const text = JSON.stringify(report)
+    writeFileSync(file, damageBeforeHold ? damage(text) : text)
     const { finishCheck } = await import('../src/payment/settlement.js')
     store.updateJobStatus(jobId, 'running', { startedAt: Date.now() })
     const settle = vi.fn(async () => ({ success: true, transaction: '0x' + jobId.replace(/-/g, '').padEnd(64, 'f').slice(0, 64), network: NET }))
     const settlement = createJobSettlement(store, { settle })
     // Hold without settling, damage the file, then let the sweep reach it.
-    await finishCheck(store, null, store.getJob(jobId)!, file)
-    writeFileSync(file, damage(readFileSync(file, 'utf8')))
+    await finishCheck(store, null, store.getJob(jobId)!, file, text)
+    if (!damageBeforeHold) writeFileSync(file, damage(readFileSync(file, 'utf8')))
     await settlement.sweep()
     return { settle, job: store.getJob(jobId)! }
   }
@@ -62,6 +63,12 @@ describe('reports that still serialize after damage', () => {
     ['extract', (b: string) => JSON.stringify({ id: JSON.parse(b).id, kind: 'extract' })],
   ] as const)('releases a %s report whose stored file changed', async (kind, damage) => {
     const { settle, job } = await settleAfterDamage(kind, damage)
+    expect(settle).not.toHaveBeenCalled()
+    expect(job).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
+  })
+
+  it('releases a report damaged after it was written but before it was held', async () => {
+    const { settle, job } = await settleAfterDamage('check', (b) => b.replace('"viewports"', '"Viewports"'), true)
     expect(settle).not.toHaveBeenCalled()
     expect(job).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
   })

@@ -21,7 +21,6 @@ import { readReportFile } from '../report-reader.js'
 import { reportResponse } from '../api/browser-report-response.js'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 
 export { AUTHORIZATION_EXPIRED }
 import type { JobStore } from '../db.js'
@@ -115,8 +114,8 @@ export function createJobSettlement(
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.
-      if (!digest || (await reportFileDigest(job.reportPath ?? '')) !== digest) return false
-      const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')))
+      if (!digest) return false
+      const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')), digest)
       JSON.stringify(reportResponse(report, '0'))
       return true
     } catch {
@@ -239,13 +238,9 @@ export function createJobSettlement(
   }
 }
 
-/** SHA-256 of a stored report's bytes, or undefined when it cannot be read. */
-export async function reportFileDigest(file: string): Promise<string | undefined> {
-  try {
-    return createHash('sha256').update(await readFile(file)).digest('hex')
-  } catch {
-    return undefined
-  }
+/** SHA-256 of a report's stored text (the bytes written to disk). */
+export function reportDigest(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 /** Worker hook: refuse to start paid work whose payment can no longer settle. */
@@ -265,10 +260,11 @@ export async function finishCheck(
   settlement: JobSettlement | null,
   job: JobRecord,
   reportPath: string,
+  reportText?: string,
 ): Promise<boolean> {
   if (job.settlementState !== 'authorized') {
     store.updateJobStatus(job.id, 'complete', { completedAt: Date.now(), reportPath })
-  } else if (store.settlement.holdCompletedCheck(job.id, reportPath, await reportFileDigest(reportPath))) {
+  } else if (store.settlement.holdCompletedCheck(job.id, reportPath, reportText === undefined ? undefined : reportDigest(reportText))) {
     await settlement?.settleFinishedJob(job.id)
   }
   return store.getJob(job.id)?.status === 'complete'

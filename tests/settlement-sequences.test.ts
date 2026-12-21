@@ -209,7 +209,10 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
           const body = random() < 0.1 ? '{not json' : JSON.stringify(makeReport({ id }))
           writeFileSync(reportPath, body)
           written.set(id, body)
-          await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath)
+          // Sometimes the file is damaged between writing and holding: the
+          // digest comes from the text the check produced, not the file.
+          if (random() < 0.05) writeFileSync(reportPath, body.replace('"viewports"', '"Viewports"'))
+          await finishCheck(store, random() < 0.3 ? null : settlement, job, reportPath, body)
         }
         break
       case 'fail':

@@ -34,10 +34,15 @@ function deliveredExpiry(job: JobRecord, report: StoredReport): StoredReport {
   return { ...updated, contentHash: sha256(JSON.stringify(updated)) } as StoredReport
 }
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
 
 /** The bounded, validated report file, with no delivery check (also used before settling). */
-export async function readReportFile(job: JobRecord, screenshotsDir: string): Promise<StoredReport> {
+/**
+ * `expectedDigest` (settlement): the SHA-256 of the bytes the check wrote. It
+ * is checked on the same buffer that is parsed, so the validated report is
+ * exactly the one that was written.
+ */
+export async function readReportFile(job: JobRecord, screenshotsDir: string, expectedDigest?: string): Promise<StoredReport> {
   const root = path.resolve(screenshotsDir),
     jobRoot = path.resolve(root, job.id)
   if (
@@ -66,6 +71,7 @@ export async function readReportFile(job: JobRecord, screenshotsDir: string): Pr
       bytesRead += chunk.bytesRead
     }
     if (bytesRead > 2 * 1024 * 1024) throw Error('report_unavailable')
+    if (expectedDigest !== undefined && sha256(bytes.subarray(0, bytesRead)) !== expectedDigest) throw Error('report_unavailable')
     const report = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')) as Partial<StoredReport>
     // Legacy browser checks predate the kind field.
     if (report.kind === undefined) report.kind = 'check'

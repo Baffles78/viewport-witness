@@ -3,6 +3,11 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import type { StoredReport } from '../types.js'
 
+/** The exact text a report is stored as. Settlement digests these bytes. */
+export function serializeReport(report: StoredReport): string {
+  return JSON.stringify(report, null, 2)
+}
+
 export async function persistReport(
   root: string,
   jobId: string,
@@ -19,7 +24,7 @@ export async function persistReport(
   signal.throwIfAborted()
   let renamed = false
   try {
-    await fs.writeFile(temporary, JSON.stringify(report, null, 2), { encoding: 'utf8', signal })
+    await fs.writeFile(temporary, serializeReport(report), { encoding: 'utf8', signal })
     signal.throwIfAborted()
     await fs.rename(temporary, finalPath)
     renamed = true

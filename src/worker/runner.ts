@@ -13,7 +13,7 @@ import type { ArchiveManager } from '../archive.js'
 import { buildDiagnosis } from '../report-guidance.js'
 import { fetchBoundedHtml, WEB_JOB_BUDGET_MS } from '../web-products.js'
 import { runBoundedWebAnalysis } from '../web-analysis-runner.js'
-import { persistReport } from './report-file.js'
+import { persistReport, serializeReport } from './report-file.js'
 import { SecondaryArchive } from './secondary-archive.js'
 import { finishCheck, refuseExpiredStart, type JobSettlement } from '../payment/settlement.js'
 
@@ -228,7 +228,7 @@ export class WorkerRunner {
       controller.signal.throwIfAborted()
       clearTimeout(timeoutHandle)
       // A paid report is held until its payment settles (charge on success).
-      const delivered = await finishCheck(this.store, this.settlement, job, reportPath)
+      const delivered = await finishCheck(this.store, this.settlement, job, reportPath, serializeReport(report))
       if (delivered && report.kind !== 'extract' && report.kind !== 'security') {
         await this.secondaryArchive.capture(job, report as QAReport)
       }

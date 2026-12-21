@@ -422,7 +422,7 @@ export class JobStore {
       limitations: [
         'Sources are caller-declared or protocol labels, not verified acquisition attribution.',
         'Document/challenge counts are requests, not unique visitors or a matched conversion funnel.',
-        'HTTP stage counters count attempts/responses, not unique jobs. A payment header is unverified presence; payment acceptance reads downstream settled state and may include repeated accepted responses.',
+        'HTTP stage counters count attempts/responses, not unique jobs. A payment header is unverified presence; payment acceptance counts verified payments admitted as jobs (authorized, not yet charged; charge on success) and may include repeated accepted responses.',
         'Parser rejection counters observe normalized JSON-parser error categories without changing response status. input_rejected_after_parser counts later 400/422 rejection responses.',
         'Monitor/test-client source labels are self-declared, not authenticated controlled clients. HTTP stage counters do not cover MCP payments; job metrics and anonymous daily counters have different retention windows.',
         'Job metrics cover retained jobs only; default retention is seven days. Historical unknown mode is not proven production.',
