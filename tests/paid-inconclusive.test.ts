@@ -13,7 +13,7 @@ import { JobStore } from '../src/db.js'
 import { WorkerRunner } from '../src/worker/runner.js'
 import { runViewportCheck } from '../src/worker/browser.js'
 import { createJobSettlement, finishCheck, type Settler } from '../src/payment/settlement.js'
-import { INCONCLUSIVE_FREE_DETAIL, paymentFields, paymentHoldBody, reportDeliverable } from '../src/payment/delivery.js'
+import { INCONCLUSIVE_FREE_DETAIL, paymentFields, paymentHoldBody, reportDeliverable, reportReadFailure } from '../src/payment/delivery.js'
 import { readReportFile, readStoredReport } from '../src/report-reader.js'
 import { reportResponse } from '../src/api/browser-report-response.js'
 import { buildComparison } from '../src/worker/comparison.js'
@@ -321,6 +321,20 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     const job = store.getJob(id)!
     writeFileSync(job.reportPath!, JSON.stringify(makeReport({ id })))
     await expect(buildComparison(store, dir, 'cccccccc-0000-4000-8000-00000000ffff', id, {})).rejects.toThrow('baseline_unavailable')
+  })
+
+  it('a read error while delivering a free report keeps the not-charged outcome and says to poll again; a damaged report stays final', async () => {
+    const id = admit()
+    await finish(id, createJobSettlement(store, { settle: settleOk() }, { screenshotsDir: dir }), inconclusive(id))
+    const job = store.getJob(id)!
+    expect(reportReadFailure(job, eio())).toMatchObject({
+      status: 503, body: { error: 'report_temporarily_unavailable', nextAction: 'poll_same_job', paymentOutcome: 'not_charged' },
+    })
+    expect(reportReadFailure(job, new Error('report_unavailable'))).toMatchObject({
+      status: 500, body: { error: 'report_unavailable', nextAction: 'stop', paymentOutcome: 'not_charged' },
+    })
+    // The same job answers normally on the next poll.
+    expect((await readStoredReport(job, dir)).status).toBe('INCONCLUSIVE')
   })
 
   it('answers an idempotency-key replay of a waived job with the not-charged outcome', async () => {

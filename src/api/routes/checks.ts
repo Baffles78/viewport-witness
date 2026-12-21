@@ -1,6 +1,6 @@
 import { readStoredReport } from '../../report-reader.js'
 import { promises as fs } from 'fs'
-import { paymentFields, paymentHoldBody, reportDeliverable } from '../../payment/delivery.js'
+import { paymentFields, paymentHoldBody, reportDeliverable, reportReadFailure } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
 import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import path from 'path'
@@ -321,13 +321,9 @@ export function createChecksRouter(
             })
           res.json(payload)
           return
-        } catch {
-          res.status(500).json({
-            error: 'report_unavailable',
-            detail: 'Report file could not be read.',
-            code: 'report_unavailable',
-            nextAction: 'stop',
-          })
+        } catch (error) {
+          const failure = reportReadFailure(job, error)
+          res.status(failure.status).json(failure.body)
           return
         }
       }

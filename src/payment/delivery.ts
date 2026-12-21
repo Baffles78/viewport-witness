@@ -8,6 +8,7 @@
 
 import type { JobRecord } from '../types.js'
 import { AUTHORIZED_PAYMENT_DETAIL, unresolvedPaymentBody } from './admission.js'
+import { isTransientReadError } from '../report-read-errors.js'
 
 export const AUTHORIZATION_EXPIRED = 'payment_authorization_expired'
 
@@ -23,7 +24,7 @@ export const NOT_CHARGED_DETAIL =
   'The check did not complete, so the payment was never collected and you were not charged. ' +
   'You may retry with a new payment.'
 export const EXPIRED_DETAIL =
-  'The payment authorization expired before the PASS or FAIL result could be settled (the check or its verification ' +
+  'The payment authorization expired before the result could be verified and settled (the check or its verification ' +
   'finished late), so the payment was not collected and no report is delivered. You were not charged. You may retry ' +
   'with a new payment.'
 export const EXPIRED_BEFORE_START_DETAIL =
@@ -129,4 +130,27 @@ export function paymentFields(job: JobRecord): Record<string, unknown> {
 export function unresolvedReplayBody(job: JobRecord, paymentMode: string): Record<string, unknown> | null {
   const held = paymentHoldBody(job, paymentMode)
   return held ? { ...held, idempotent: true } : null
+}
+
+/**
+ * The answer when a deliverable report cannot be read. The confirmed payment
+ * outcome (for example `not_charged` for a free INCONCLUSIVE report) is kept.
+ * An I/O error that may pass says to poll the same job again; a report that
+ * is missing or fails its digest check is final (its bytes are never served).
+ */
+export function reportReadFailure(job: JobRecord, error: unknown): { status: number; body: Record<string, unknown> } {
+  if (isTransientReadError(error)) {
+    return {
+      status: 503,
+      body: {
+        error: 'report_temporarily_unavailable', code: 'report_temporarily_unavailable', nextAction: 'poll_same_job',
+        retryAfterSeconds: 5, detail: 'The report could not be read just now. Poll the same job again; do not pay again.',
+        ...paymentFields(job),
+      },
+    }
+  }
+  return {
+    status: 500,
+    body: { error: 'report_unavailable', code: 'report_unavailable', detail: 'Report file could not be read.', nextAction: 'stop', ...paymentFields(job) },
+  }
 }

@@ -20,7 +20,8 @@ import type { PaymentPayload, PaymentRequirements } from '@x402/core/types'
 import { isSignature } from '@solana/kit'
 import { describePayment } from './identity.js'
 import { AUTHORIZATION_EXPIRED } from './delivery.js'
-import { readReportFile } from '../report-reader.js'
+import { openReportHandles, readReportFile } from '../report-reader.js'
+import { isTransientReadError } from '../report-read-errors.js'
 import { reportResponse } from '../api/browser-report-response.js'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -41,8 +42,6 @@ export interface Settler {
   }>
 }
 
-/** File-system errors that may pass on a retry; anything else about a report is final. */
-const TRANSIENT_READ_ERRORS = new Set(['EIO', 'EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN', 'EINTR', 'ETIMEDOUT', 'ENOMEM'])
 /** Report reads that may be outstanding at once: a read that stalls cannot be cancelled, so they are bounded. */
 const MAX_OUTSTANDING_READS = 8
 /** After its deadline, a held report that stays unreadable for this long is no longer kept for delivery. */
@@ -132,7 +131,8 @@ export function createJobSettlement(
   const readVerifiedReport = async (job: JobRecord, digest: string | undefined): Promise<StoredReport | 'transient' | null> => {
     let timer: NodeJS.Timeout | undefined
     // At most one read per job is outstanding (a stalled one is not repeated) and only a few overall.
-    if (digest && (outstandingReads.has(job.id) || outstandingReads.size >= MAX_OUTSTANDING_READS)) return 'transient'
+    // The cap counts handles whose close is still pending, too.
+    if (digest && (outstandingReads.has(job.id) || outstandingReads.size >= MAX_OUTSTANDING_READS || openReportHandles() >= MAX_OUTSTANDING_READS)) return 'transient'
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.
@@ -151,7 +151,7 @@ export function createJobSettlement(
       JSON.stringify(reportResponse(report, '0'))
       return report
     } catch (error) {
-      return TRANSIENT_READ_ERRORS.has((error as { code?: string } | null)?.code ?? '') ? 'transient' : null
+      return isTransientReadError(error) ? 'transient' : null
     } finally {
       if (timer) clearTimeout(timer)
     }

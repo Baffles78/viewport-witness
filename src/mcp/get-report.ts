@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { JobStore } from '../db.js'
 import { reconcileJobStatus } from '../job-reconciliation.js'
 import { jsonResult } from './tool-schemas.js'
-import { paymentFields, paymentHoldBody } from '../payment/delivery.js'
+import { paymentFields, paymentHoldBody, reportReadFailure } from '../payment/delivery.js'
 
 // Free, read-only get_report tool: poll or fetch a job without paying again.
 export function registerGetReportTool(
@@ -48,8 +48,8 @@ export function registerGetReportTool(
         if ('nextComparison' in payload && payload.nextComparison)
           store.demand?.retrieved(jobId, 'comparison-offer', growthContext.getStore()?.source)
         return jsonResult(payload)
-      } catch {
-        return jsonResult({ error: 'report_unavailable', nextAction: 'stop' }, true)
+      } catch (error) {
+        return jsonResult(reportReadFailure(job, error).body, true)
       }
     },
   )

@@ -313,6 +313,14 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   with only medium or low findings are INCONCLUSIVE and therefore free; page
   extraction reports are always PASS and are always charged.
 
+- A delivered report that cannot be read at that moment (HTTP `GET /v1/checks/{id}`
+  and MCP `get_report`) answers with the confirmed payment outcome kept
+  (`paymentOutcome: "not_charged"` for a free INCONCLUSIVE report). An I/O error
+  that may pass gets 503 `report_temporarily_unavailable` with `nextAction:
+  poll_same_job`; a missing or damaged report stays final (500, `stop`), and its
+  bytes are never served. The open-handle cap counts handles whose close is
+  still pending.
+
 ## Release note: schema change
 
 This change adds the `settlement_receipts` and `payment_identities` tables and

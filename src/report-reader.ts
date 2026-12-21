@@ -46,6 +46,10 @@ function deliveredExpiry(job: JobRecord, report: StoredReport): StoredReport {
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
 
+/** Report files currently open (a close that stalls keeps counting), so callers can bound them. */
+let openHandles = 0
+export const openReportHandles = (): number => openHandles
+
 /** The bounded, validated report file, with no delivery check (also used before settling). */
 /**
  * `expectedDigest` (settlement): the SHA-256 of the bytes the check wrote. It
@@ -70,10 +74,11 @@ export async function readReportFile(job: JobRecord, screenshotsDir: string, exp
     (await realpath(job.reportPath)) !== path.join(canonicalRoot, job.id, path.basename(job.reportPath))
   ) throw Error('report_unavailable')
   const file = await open(job.reportPath, 'r')
+  openHandles++
   // The handle is closed without being awaited: verification, and the settle
   // claim that follows it, must come right after the read, not after cleanup
   // that can stall. (A failed close only leaks a descriptor; the bytes are in memory.)
-  const closeLater = (): void => void file.close().catch(() => undefined)
+  const closeLater = (): void => void file.close().catch(() => undefined).finally(() => { openHandles-- })
   let bytes: Buffer
   let bytesRead = 0
   try {
