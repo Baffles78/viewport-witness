@@ -367,12 +367,17 @@ rejected). Its storage cleanup is also not payment-aware, so it can delete the
 report or the database record of a paid job whose payment is `authorized`,
 `settling` or `unknown`, or settled or waived and not yet expired. A rollback
 must therefore use a build that keeps both the settlement checks on the artifact
-routes and payment-aware retention, or first verify all of these: no paid job is `authorized`, `settling` or
-`unknown` (the reconcile `list` shows only `settling` and `unknown`, so also check
-queued and running paid jobs), no settled or waived report is still within
-retention (or the whole data volume, database and reports, has been copied to a
-safe place and the paid jobs will be restored after the rollback), and the
-artifacts of released and rejected jobs are removed. Moving files aside alone
+routes and payment-aware retention, or, with paid traffic stopped for the whole procedure, first verify all of these:
+no paid job is `authorized` (including finished jobs awaiting verification),
+`settling` or `unknown` (the reconcile `list` shows only `settling` and
+`unknown`), no settled, waived or legacy paid report is still within retention
+(or the whole data volume, database and reports, has been copied first and is
+restored and verified before paid traffic resumes; purchases the old build
+accepted in between would otherwise be lost), and the artifacts of released and
+rejected jobs are removed. The automatic rollback controller
+(`deploy/vps/release_controller.py`) does not check paid-report retention, so a
+release of this change needs a managed release plan that names a compatible
+rollback target. Moving files aside alone
 does not protect a job record from cleanup. Rehearse this with the schema step before the release.
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
