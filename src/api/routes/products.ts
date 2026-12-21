@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express'
-import { paymentFields, unresolvedReplayBody } from '../../payment/delivery.js'
+import { paymentFields } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
-import { existingJobFor } from '../../payment/existing-job.js'
+import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import { Router as createRouter } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { z } from 'zod'
@@ -253,18 +253,7 @@ export function createProductsRouter(
         res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
         return
       }
-      const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
-      if (unresolved) {
-        res.status(202).json(unresolved)
-        return
-      }
-      res.status(202).json({
-        id: existing.id,
-        status: existing.status,
-        pollUrl: `/v1/checks/${existing.id}`,
-        paymentMode: cfg.PAYMENT_MODE,
-        idempotent: true,
-      })
+      res.status(202).json(keyReplayBody(existing, cfg.PAYMENT_MODE))
       return
     }
     if (inFlightIdempotencyKeys.has(key)) {
@@ -295,7 +284,9 @@ export function createProductsRouter(
         })
         return
       }
-      const urlCheck = existingJobFor(store, req) ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
+      const intent = { kind: 'verify' as const, url: parsed.data.url, assertions: parsed.data.assertions }
+      if (answerExistingRequest(store, req, res, cfg, intent)) return
+      const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
           .status(400)
@@ -303,7 +294,7 @@ export function createProductsRouter(
         return
       }
       ;(req as Request & { productInput?: unknown }).productInput = parsed.data
-      req.jobIntent = { kind: 'verify', url: parsed.data.url, assertions: parsed.data.assertions }
+      req.jobIntent = intent
       next()
     }),
     idempotencyPreflight('verify'),
@@ -343,9 +334,11 @@ export function createProductsRouter(
         })
         return
       }
-      // A retry of an admitted request goes straight to its replay answer.
-      const replay = existingJobFor(store, req) !== null
-      const urlCheck = replay ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
+      const intent = { kind: 'compare' as const, url: parsed.data.url, baselineJobId: parsed.data.baselineJobId,
+        ...(parsed.data.visualExclusions ? { visualExclusions: parsed.data.visualExclusions } : {}) }
+      // A retry of an admitted request gets its replay before checks that can lapse (DNS, baseline expiry).
+      if (answerExistingRequest(store, req, res, cfg, intent)) return
+      const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
       if (!urlCheck.valid) {
         res
           .status(400)
@@ -354,11 +347,11 @@ export function createProductsRouter(
       }
       const baseline = store.getJob(parsed.data.baselineJobId)
       if (
-        !replay && (!baseline ||
+        !baseline ||
         baseline.status !== 'complete' ||
         !baseline.reportPath ||
         baseline.expiresAt <= Date.now() ||
-        !hasCompleteBaselineScreenshots(store, baseline.id))
+        !hasCompleteBaselineScreenshots(store, baseline.id)
       ) {
         res.status(400).json({
           error: 'baseline_unavailable',
@@ -368,8 +361,7 @@ export function createProductsRouter(
         return
       }
       ;(req as Request & { productInput?: unknown }).productInput = parsed.data
-      req.jobIntent = { kind: 'compare', url: parsed.data.url, baselineJobId: parsed.data.baselineJobId,
-        ...(parsed.data.visualExclusions ? { visualExclusions: parsed.data.visualExclusions } : {}) }
+      req.jobIntent = intent
       next()
     }),
     idempotencyPreflight('compare'),

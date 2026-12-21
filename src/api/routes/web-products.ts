@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Router } from 'express'
-import { unresolvedReplayBody } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
+import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import { Router as createRouter } from 'express'
 import { z } from 'zod'
 import type { Config } from '../../config.js'
@@ -51,6 +51,10 @@ export function createWebProductsRouter(
             })
           return
         }
+        const maxOutputTokens = (parsed.data as { maxOutputTokens?: number }).maxOutputTokens
+        const intent = { kind, url: parsed.data.url, ...(maxOutputTokens ? { maxOutputTokens } : {}) }
+        // A retry of an admitted request gets its replay before the fresh DNS check.
+        if (answerExistingRequest(store, req, res, cfg, intent)) return
         const valid = await validatePublicHttpsUrl(parsed.data.url)
         if (!valid.valid) {
           res
@@ -59,12 +63,7 @@ export function createWebProductsRouter(
           return
         }
         ;(req as Request & { webProductInput?: unknown }).webProductInput = parsed.data
-        const maxOutputTokens = (parsed.data as { maxOutputTokens?: number }).maxOutputTokens
-        req.jobIntent = {
-          kind,
-          url: parsed.data.url,
-          ...(maxOutputTokens ? { maxOutputTokens } : {}),
-        }
+        req.jobIntent = intent
         next()
       }),
         (req, res, next) => {
@@ -89,20 +88,7 @@ export function createWebProductsRouter(
             res.status(409).json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
             return
           }
-          const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
-          if (unresolved) {
-            res.status(202).json(unresolved)
-            return
-          }
-          res
-            .status(202)
-            .json({
-              id: existing.id,
-              status: existing.status,
-              pollUrl: `/v1/checks/${existing.id}`,
-              paymentMode: cfg.PAYMENT_MODE,
-              idempotent: true,
-            })
+          res.status(202).json(keyReplayBody(existing, cfg.PAYMENT_MODE))
           return
         }
             if (inFlight.has(key)) {

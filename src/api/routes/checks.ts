@@ -1,8 +1,8 @@
 import { readStoredReport } from '../../report-reader.js'
 import { promises as fs } from 'fs'
-import { paymentFields, paymentHoldBody, reportDeliverable, unresolvedReplayBody } from '../../payment/delivery.js'
+import { paymentFields, paymentHoldBody, reportDeliverable } from '../../payment/delivery.js'
 import { paymentAccepted } from '../../payment/index.js'
-import { existingJobFor } from '../../payment/existing-job.js'
+import { answerExistingRequest, keyReplayBody } from '../../payment/existing-job.js'
 import path from 'path'
 import type { Request, Response, Router, RequestHandler, NextFunction } from 'express'
 import { Router as createRouter } from 'express'
@@ -44,8 +44,9 @@ export function createChecksRouter(
       return
     }
 
-    // A retry of an admitted request skips the fresh DNS check; its replay never fetches.
-    const urlCheck = existingJobFor(store, req) ? { valid: true } : await validatePublicHttpsUrl(parsed.data.url)
+    // A retry of an admitted request gets its replay before the fresh DNS check.
+    if (answerExistingRequest(store, req, res, cfg, { kind: 'check', url: parsed.data.url })) return
+    const urlCheck = await validatePublicHttpsUrl(parsed.data.url)
     if (!urlCheck.valid) {
       res.status(400).json({
         error: 'invalid_url',
@@ -82,19 +83,7 @@ export function createChecksRouter(
           .json({ error: 'idempotency_key_conflict', code: 'idempotency_key_conflict' })
         return
       }
-      const unresolved = unresolvedReplayBody(existing, cfg.PAYMENT_MODE)
-      if (unresolved) {
-        res.status(202).json(unresolved)
-        return
-      }
-      res.status(202).json({
-        id: existing.id,
-        status: existing.status,
-        ...reconcileJobStatus(existing.status),
-        pollUrl: `/v1/checks/${existing.id}`,
-        paymentMode: cfg.PAYMENT_MODE,
-        idempotent: true,
-      })
+      res.status(202).json(keyReplayBody(existing, cfg.PAYMENT_MODE))
       return
     }
 

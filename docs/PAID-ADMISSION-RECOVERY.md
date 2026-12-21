@@ -202,9 +202,12 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   retention period from that moment, like a late settle, so its not-charged
   answer does not vanish at the next cleanup.
 - Retrying a request with the exact payment (or idempotency key) that already
-  created a job reaches its replay answer before the fresh URL and comparison
-  baseline checks, so a buyer who lost the first response can still recover a
-  paid comparison after its baseline expired. A new payment is still refused.
+  created a job is answered (replay or conflict) before the fresh DNS and
+  comparison-baseline checks, on every paid route (checks, verify, compare,
+  extract, security gate). A buyer who lost the first response can still
+  recover the paid job after DNS fails or the baseline expires. The answer
+  comes from a single lookup: a request that matches no job at that moment
+  goes through full validation, so no new job ever skips a check.
 - The bundled release-check client keeps polling while a failed check's
   payment is `releasing` and reports the final not-charged outcome.
 - The sweep also releases an authorized job still marked `running` once its
