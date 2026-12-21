@@ -1,0 +1,126 @@
+# Viewport Witness website design system
+
+Version 1, 20 December 2026. Scope: the human pages, `/agents` (`agents.html`), `/quickstart`, `/samples/example/` and `/samples/release-demo/`. Machine surfaces stay as they are: `/` (JSON), `/samples/release-brief/` (plain text), `/llms.txt`, `/openapi.json`, `/skill.md`, `/mcp`.
+
+Today `agents.html` uses slate and teal tokens (`#0f172a`, `#0f766e`, `#2dd4bf`), the stock Tailwind palette. This file replaces that look.
+
+## Direction: The Contact Sheet
+
+Viewport Witness takes pictures of a web page at three sizes and says whether it is safe to ship. The site should look like a photographer's contact sheet on a light table: frames in a row, crop marks, findings circled in grease pencil, and a stamp at the end that says PASS or BLOCK. It is evidence, laid out for review.
+
+Who it is for: developers who run AI coding agents (Claude Code, Codex, Cursor) and want a cheap check before merge, plus the agents themselves reading the machine routes. Humans skim; they want to see what a report looks like, what it costs, and how to call it, in under a minute.
+
+Where the boldness goes: the **contact strip** in the hero, three real screenshots (phone portrait, phone landscape, desktop) of the release demo, with numbered findings circled and a BLOCK stamp, next to the same page fixed with a PASS stamp. Everything else is quiet and laid out on a strict grid.
+
+Mode by page: `/agents` persuades; `/quickstart` is for doing; the samples are the product itself on show, so the report leads and the page chrome stays small.
+
+## Color
+
+Contrast is WCAG 2.2, checked 20 Dec 2026.
+
+| Token | Hex | Role | Checked pairs |
+| --- | --- | --- | --- |
+| `--table` | #e7eae8 | Page background (light table, cool grey-green) | |
+| `--sheet` | #ffffff | Frames, panels, code surrounds | |
+| `--ink` | #15191c | Text | 14.6:1 on table, 17.7:1 on sheet |
+| `--ink-2` | #525c63 | Secondary text, captions | 5.7:1 on table, 6.8:1 on sheet |
+| `--edge` | #8a949a | Frame edges, input borders | 3.1:1 on sheet (UI only) |
+| `--grease` | #c8102e | BLOCK, findings, errors | 5.9:1 on sheet, 4.9:1 on table; white on it 5.9:1 |
+| `--pass` | #096b4a | PASS, success | 6.5:1 on sheet, 5.4:1 on table; white on it 6.5:1 |
+| `--link` | #0067a3 | Links | 6.1:1 on sheet |
+| `--crop` | #00a3b4 | Crop and registration marks only | decorative, never text |
+| `--code` | #15191c | Code blocks (dark in both schemes) | `--table` text on it 13.4:1 |
+
+Dark scheme (`prefers-color-scheme: dark`): `--table` #1c2124, `--sheet` #15191c, `--ink` #e7eae8, `--ink-2` #9aa5ab (7.0:1 on sheet), `--grease` #ff6b7d (6.4:1), `--pass` #4fd1a1 (9.2:1), `--link` #5fb0e8 (7.5:1). Screenshots keep a white frame in both schemes.
+
+Rules:
+- Red and green mean BLOCK and PASS. They appear on findings and verdicts only, always with the word.
+- No gradients, glows or shadows larger than a 1px frame lift.
+- `color-scheme: light dark`. Forced colors: frames get `CanvasText` borders, stamps keep their words.
+
+## Type
+
+| Role | Font | Size (mobile → desktop) | Notes |
+| --- | --- | --- | --- |
+| Display (h1) | Archivo 800, width 112 (expanded) | `clamp(2.25rem, 6.5vw, 4.25rem)`, line-height 1.02 | Plain statement of what it does |
+| h2 | Archivo 700, width 100 | `clamp(1.5rem, 3.4vw, 2.25rem)` | |
+| h3 | Archivo 600 | 1.1875rem | Sentence case |
+| Body | Archivo 400 | 1.0625rem, line-height 1.55 | Max 68ch |
+| Stamps | Archivo 800, width 125, uppercase | 1.5rem to 3rem | Only the words PASS and BLOCK |
+| Evidence | IBM Plex Mono 400/500 | 0.875rem to 0.9375rem | Viewport sizes (`390x844`), selectors, axe rule IDs, timings, prices in USDC, commands |
+
+- Archivo (variable width and weight) and IBM Plex Mono are SIL OFL; self-host woff2 subsets. Preload Archivo only.
+- `font-size-adjust: from-font` on body; `text-wrap: balance` on headings. Sizes in `rem`.
+- Mono only where the text is machine output or something to copy.
+
+## Spacing
+
+8px base, widening steps: `--s-1: 4px`, `--s-2: 8px`, `--s-3: 16px`, `--s-4: 24px`, `--s-5: 40px`, `--s-6: 64px`, `--s-7: 104px`.
+
+- Frame gutters `--s-3`; section gaps `--s-6` mobile, `--s-7` desktop.
+- Radii: frames 2px (photo prints), buttons 6px, stamps 4px.
+
+## Layout
+
+- Mobile first. Check at 375, 768, 1280px (the same three sizes the product checks, on purpose). Max width 1200px.
+- **Contact strip.** Three frames in a row on desktop, sized to their real aspect ratios so they line up on the bottom edge. On phones they become a horizontal scroll-snap strip with visible frame numbers and next/previous buttons.
+- `/agents` order: hero (h1, one sentence, contact strip, "Run the free preview" + "Read the quickstart") → what a run returns (an annotated sample report) → choose a tool by intent (a table of the six tools: what it answers, price, sample call) → install for Claude Code / Codex / Cursor (tabs) → machine-readable discovery links → footer.
+- `/quickstart`: numbered steps (it is a real sequence), each with one command block and the expected output under it.
+- Samples: the report fills the page. A slim header names the sample and links back to `/agents`.
+- Text is left-aligned. Frames align to a 12-column grid with crop marks at the corners.
+
+## Components
+
+**Frame.** White sheet, 1px `--edge` border, 2px radius, small crop marks in `--crop` at the corners (CSS, decorative). Caption below in mono: viewport name and size.
+
+**Finding marker.** A grease-pencil circle (SVG stroke, slightly irregular, `--grease`) around the problem area, with a numbered pin. Numbers match the findings list next to the strip. Under the image, the list gives each finding in plain words plus the rule ID in mono.
+
+**Verdict stamp.** Rectangle with a 3px border, Archivo expanded uppercase, PASS in `--pass` or BLOCK in `--grease`, tilted -4 degrees. Exactly one per report, never decorative.
+
+**Tool table.** Real `<table>`: tool, what it answers, price (mono, USDC), when to use it. `get_report` shown as free.
+
+**Command block.** `--code` background, Plex Mono, copy button with a visible label and an `aria-live="polite"` "Copied" message. Expected output shown in a lighter block below, labelled "You should see".
+
+**Buttons.** Primary: `--ink` fill, white text, 44px min height, 6px radius. Secondary: 1px `--ink` border. Labels say the action: "Run the free preview", "Copy install command".
+
+**Install tabs.** Native tab pattern (`role="tablist"`, arrow-key navigation) for Claude Code / Codex / Cursor.
+
+## Motion
+
+- The one orchestrated moment: on load, the grease-pencil circles draw around each finding (stroke-dashoffset, 600ms each, staggered), then the BLOCK stamp lands (scale 1.08 to 1, 180ms). Opted in under `prefers-reduced-motion: no-preference`; otherwise circles and stamp are already drawn.
+- Elsewhere: tab switch and copy confirmation only, 150ms.
+- No looping animation, no scroll-triggered fades, no typing effect on commands.
+
+## Imagery
+
+- Real captures only, made by Viewport Witness itself from `examples/release-demo/broken.html` and `fixed.html`. Regenerate them when the product's output changes; label them as sample pages.
+- No illustrations, robots, eyes, magnifying glasses, or AI sparkle icons.
+- Formats: AVIF/WebP via `<picture>`, explicit `width`/`height`. The first frame of the contact strip gets `fetchpriority="high"`; the rest load normally; samples below the fold use `loading="lazy"`.
+
+## Never do
+
+- Slate-and-teal Tailwind defaults, dark navy with a glowing accent, or purple gradients.
+- Inter, Roboto, Geist, Space Grotesk.
+- Mock browser windows with three colored dots, or fake terminal chrome.
+- Robot, eye or "AI magic" imagery. The product is a camera and a checklist.
+- Identical feature cards in a grid. The tools are a table.
+- Claims without evidence: no "catches every bug", no invented customer counts. Show a real report instead.
+- A PASS/BLOCK stamp used as decoration or on anything that isn't a verdict.
+- Long all-caps labels. The only capitals are the stamp words.
+- Breaking the machine routes: `/` stays JSON, the release brief stays `text/plain`.
+
+## Performance and accessibility budget
+
+The product checks other people's pages for these things, so its own pages must pass them, and the refresh should be verified with Viewport Witness itself.
+
+Targets at the 75th percentile, mid-range phone on 4G:
+- LCP under 2.0s (first contact-strip frame, under 90 KB AVIF).
+- INP under 150ms. No client framework on these pages; tabs and copy buttons are small vanilla scripts.
+- CLS under 0.05: frames reserve their aspect ratio; font fallbacks metric-matched.
+- Page weight under 400 KB on `/agents` including images.
+
+Accessibility (WCAG 2.2 AA), zero axe-core violations on `wcag2a`, `wcag2aa`, `wcag21aa`:
+- Contrast per the table above. Focus: 2px `--ink` outline, 2px offset (white on dark).
+- Targets at least 44x44px.
+- Every screenshot has alt text naming the page and viewport; the findings list carries the meaning in text, so the circles are decorative (`aria-hidden`).
+- One h1 per page, landmarks, skip link, `lang="en"`.
