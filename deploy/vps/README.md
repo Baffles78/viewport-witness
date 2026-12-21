@@ -48,7 +48,10 @@ exits before the controller starts the incoming container.
 
 1. Verify CI and obtain independent Peer Review for the exact source. Build
    that revision as `viewport-witness:release-<sha>` and retain the verified
-   image used by the serving revision as the rollback target.
+   image used by the serving revision as the rollback target, but only if the
+   rollback gate below accepts it. The serving image is not automatically a
+   safe target: a build older than the charge-on-success change (PR #148,
+   commit `981dd78`) can delete or serve paid reports it does not understand.
 2. Prepare the reviewed candidate in the inactive slot, with Docker restart
    disabled and the same environment, volume and isolation settings as the
    active slot. Leave it stopped. Keep the previous slot until any active
@@ -58,6 +61,11 @@ exits before the controller starts the incoming container.
    and container IDs, review receipt, SQLite schema hash and backup receipt
    hash in `approved/<sha>.json`. Keep these records under the root-managed
    release directory.
+   Record the rollback gate in the plan as `rollbackPolicy`: `payment-aware`
+   when the previous revision contains `981dd78`, otherwise `pre-paid-window`.
+   The controller computes the right value itself and refuses the release if
+   the plan disagrees, or if the volume already holds paid records an older
+   previous build could harm (see "Rollback gate" below).
 4. Check `release_controller.py preflight --sha <sha>`. Write `queue.json`
    atomically with the approved `sha` at the root of the release directory.
    The timer performs the cutover and records the state in `queue-result.json`.
@@ -69,6 +77,54 @@ checks live requests and resources for 15 minutes. It requests rollback when
 those checks fail. It waits while active work or unsettled payments make it
 unsafe to move the SQLite writer. After rollback it verifies the restored
 release and records the failed revision under `rejected/`.
+
+## Rollback gate for paid reports
+
+`paid_retention.py` decides whether a previous release is a safe rollback target.
+A target is payment-aware when its source contains `981dd78`: it applies the
+current charge rule (a definite answer is charged, an undetermined result is
+free), understands the stored payment records (`settlement_state` including
+`waived`, `report_digest`), keeps payment-aware retention and checks settlement on
+the artifact routes. The controller checks the revision with
+`git merge-base --is-ancestor` in `/opt/viewport-witness`, so that checkout needs
+full history.
+
+A target that is not payment-aware may run only while the volume holds no paid
+record it could harm: any `authorized`, `settling` or `unknown` row, and any
+`settled`, `waived`, `released` or `rejected` row that has not expired. The gate
+runs at preflight, at switch, and again before every rollback. If it fails at
+rollback time the controller returns `rollback-blocked` (exit 1) without holding
+traffic or starting the old build. The live release service then closes paid
+ingress itself (`paid_ingress.py`), records `rollback-blocked` with
+`paidIngressClosed` in `queue-result.json`, retries the closure until it is
+confirmed publicly, and the fix goes forward on a payment-aware build.
+
+## Paid ingress switch
+
+The managed unit clears `ExecStop`, so stopping `viewport-witness` leaves the
+container serving and paid ingress open. Use `paid_ingress.py` instead. nginx
+refuses every paid route (`POST /v1/checks|verify|compare|extract|security-gate|history`,
+any non-read method under those paths, and `POST /mcp`) with
+`503 {"error":"paid_ingress_closed"}` before the application sees it, so nothing is
+verified or charged. Reads, documentation and `/health` stay open.
+
+```bash
+python3 -B /opt/viewport-witness-release/paid_ingress.py close   # close, reload nginx, confirm publicly
+python3 -B /opt/viewport-witness-release/paid_ingress.py status  # read-only public confirmation
+python3 -B /opt/viewport-witness-release/paid_ingress.py open    # reopen, confirm 402 challenges are back
+```
+
+Each command exits non-zero unless the public endpoint shows the wanted state.
+An nginx change that fails `nginx -t` is rolled back automatically. A failed
+confirmation leaves the new state in place: treat paid ingress as unverified, not closed.
+Payments already admitted keep settling; the switch stops only new ones. Wait for
+`release_controller.py preflight` to report idle before retiring a build.
+
+One-time install (a live change): copy `deploy/nginx/viewport-witness-paid-ingress-map.conf`
+and `-server.conf` to `/etc/nginx/snippets/`, create `/etc/viewport-witness/paid-ingress.geo`
+containing exactly `default open;`, install the updated vhost (two new `include` lines),
+run `nginx -t`, reload, and renew the route proof, because the controller binds it to
+the vhost's hash. Install the new `*.py` files in `/opt/viewport-witness-release/`.
 
 Keep the supervised boot drop-in installed. On the managed host, restarting by
 running Compose can replace a pinned slot or take down the serving container.

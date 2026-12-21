@@ -314,24 +314,56 @@ budget in CI.
 
 ## Rollback
 
-**Paid jobs come first.** Roll back only to a build that keeps both the settlement checks on the
-artifact routes and payment-aware retention, applies the current charge rule (a security scan with any finding is
-charged; only an undetermined browser check is free) and understands the payment records already
-on disk (a build at or after this change). An older
-build serves artifacts without a settlement check, and its storage cleanup can delete paid
-reports and the database records of unresolved payments, so never start one against a data
-volume that holds paid jobs: not the live volume, and not a restored copy of it.
+**Paid jobs come first.** A rollback target must (1) apply the current charge rule (a security scan with any
+finding is charged; only an undetermined browser check is free), (2) understand the payment records on disk
+(`settlement_state` including `waived`, and `report_digest`), and (3) keep payment-aware retention and the settlement
+checks on the artifact routes. In practice: its source contains commit `981dd78` (charge on success, PR #148).
+An older build serves artifacts without a settlement check, and its cleanup deletes paid reports and the records of
+unresolved payments (proved on a real database: with storage over the ceiling it deleted waived, settled, unknown,
+authorized and released records, and without pressure it still deleted an expired `authorized` one). So the image that
+was serving before the charge-on-success release is **not** a safe rollback target once the volume holds a paid record.
 
-If no compatible build can start, do not roll back to an older one. Keep paid traffic closed
-(close paid ingress, for example by disabling paid mode or blocking the paid routes at the proxy,
-and confirm from the public endpoint that a paid request is refused or gets no payment challenge;
-stopping the managed systemd unit may leave the serving container running) and fix forward; paid reports and
-unresolved payments stay safe on the volume. Unpaid free-tier work can use an older build only
-on a separate, empty volume.
+The managed release enforces this (`deploy/vps/paid_retention.py`, see `deploy/vps/README.md`):
 
-The automatic rollback controller (`deploy/vps/release_controller.py`) does not check
-paid-report retention and restores the image that was serving before, so a release of this change
-needs a managed release plan whose pinned rollback image is itself payment-aware (release blocker).
+- The release plan records `rollbackPolicy`: `payment-aware` when the previous revision contains `981dd78`,
+  `pre-paid-window` when it does not. The controller computes the expected value and refuses a plan that disagrees.
+- A non-payment-aware previous build may be restored only while the volume holds no paid record it could harm
+  (`authorized`, `settling`, `unknown`, or an unexpired `settled`, `waived`, `released`, `rejected`). The gate runs at
+  preflight, at switch and before every rollback, and fails closed if the volume cannot be read.
+- Rollback to an unsafe build never starts. The controller returns `rollback-blocked`, the live release service
+  closes paid ingress and records `paidIngressClosed` in `queue-result.json`, and the fix goes forward on a
+  payment-aware build.
+
+Choosing the target: for every release after the first charge-on-success release, the previous release is already
+payment-aware, so the normal quick rollback applies. For the first charge-on-success release the quick undo is the old
+image, available only until the first paid record exists (the "pre-paid window"). A paid job admitted during the
+15-minute watch closes that window; if the candidate then fails, paid ingress closes and the fix goes forward.
+Unpaid free-tier work can use an older build only on a separate, empty volume. A dedicated old-version compatibility
+build was not made: it would need new retention and settlement code in a build we would then have to maintain.
+
+## Closing paid ingress
+
+The managed systemd unit clears `ExecStop`, so `systemctl stop viewport-witness` leaves the container serving and paid
+ingress open. Do not rely on it. Use the nginx switch (`deploy/vps/paid_ingress.py`; install steps in
+`deploy/vps/README.md`):
+
+```bash
+python3 -B /opt/viewport-witness-release/paid_ingress.py close    # exit 0 only if the public endpoint refuses every paid route
+python3 -B /opt/viewport-witness-release/paid_ingress.py status
+python3 -B /opt/viewport-witness-release/paid_ingress.py open     # exit 0 only if the 402 challenges are back
+```
+
+Closed means `POST /v1/checks|verify|compare|extract|security-gate|history` (and any non-read method under those
+paths, in any letter case) and `POST /mcp` answer `503 paid_ingress_closed` from nginx, before the application sees
+the request, so nothing is verified or charged. `/health`, reports (`GET /v1/checks/{id}`), documentation and free
+routes stay up. The MCP endpoint is closed as a whole, so free MCP tools pause too. The script rewrites
+`/etc/viewport-witness/paid-ingress.geo` atomically, runs `nginx -t` (restoring the old state if it fails), reloads,
+and probes the public hostname; a failed probe exits non-zero and leaves the new state in place, so unverified is
+never reported as closed. Payments admitted before the switch keep settling. Confirm no paid job is unsettled with
+`release_controller.py preflight` before taking a build down.
+
+Tested in a real nginx container against the repository's vhost (`python3 -B deploy/vps/test_paid_ingress.py`; on a
+Mac with Colima set `VW_DOCKER_TMP` to a folder under your home directory).
 
 Tag images before major upgrades:
 
@@ -348,7 +380,8 @@ docker compose up -d
 ```
 
 On the VPS (compatible image only): `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
-`git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks.
+`git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks. On the managed host
+use the release controller, not this manual path.
 
 ---
 

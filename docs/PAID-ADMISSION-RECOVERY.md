@@ -371,9 +371,23 @@ routes and payment-aware retention, applies the current charge rule and understa
 holds paid jobs (the live volume or a restored copy): its cleanup would delete unexpired paid
 reports and unresolved payment records, and moving files aside does not protect a job record.
 If no compatible build can start, keep paid traffic closed and fix forward (docs/RUNBOOK.md,
-Rollback). The automatic rollback controller (`deploy/vps/release_controller.py`) does not check
-paid-report retention and restores the image that was serving before, so a release of this change
-needs a managed release plan whose pinned rollback image is itself payment-aware. Rehearse this with the schema step before the release.
+Rollback and Closing paid ingress). The release controller enforces this: the plan records `rollbackPolicy`
+(`payment-aware`, or `pre-paid-window` for a previous build older than commit `981dd78`), a non-payment-aware
+previous build can be restored only while the volume holds no unresolved or unexpired paid record, and a blocked
+rollback closes paid ingress at nginx and is reported as `rollback-blocked`.
+
+What the release itself needs (decisions for the release, not for this change):
+
+- Approve the new schema hash. `jobs.report_digest` (a new column) and the `waived` value of `settlement_state` change
+  the hash the controller compares (`schemaSha256` in `approved/<sha>.json`). Compute it from a rehearsed copy of
+  the live volume after the new build has migrated it, then record it with the review receipt and backup receipt.
+- Install the paid-ingress switch on the host (nginx snippets, the state file, two vhost `include` lines, renewed
+  route proof, the new `*.py` files) and confirm `paid_ingress.py close` then `open` against the public hostname.
+- Set `rollbackPolicy` in the plan (`pre-paid-window` for the first release from the pre-#148 image), and decide when
+  to release: the quick undo to the old image exists only until the first paid record.
+- `src/release-check.ts` (the client) still needs a follow-up: handling of a permanent report-read error, and of a
+  settled report with no `paymentOutcome` field. Shipping it is a separate client release; the server does not depend on it.
+- Rehearse the rollback with the schema step (`deploy/vps/rehearse_release.py`).
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its

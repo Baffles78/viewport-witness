@@ -69,6 +69,34 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(replayed["reason"], "previously-rolled-back")
             operate.assert_awaited_once_with("rollback", self.new["sha"])
 
+    async def test_blocked_rollback_closes_paid_ingress_and_stops_retrying_once_confirmed(self):
+        blocked = {"state": "rollback-blocked", "reason": "2 paid record(s) on the volume"}
+        with (patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked),
+              patch("live_release.paid_ingress.switch", return_value=[]) as close):
+            result = await self.service.rollback(self.new["sha"])
+        close.assert_called_once_with(True)
+        self.assertEqual((result["state"], result["paidIngressClosed"]), ("rollback-blocked", True))
+        self.assertEqual(result["reason"], blocked["reason"])
+        saved = {"sha": self.new["sha"], "state": "rollback-blocked", "paidIngressClosed": True}
+        with (patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, saved]),
+              patch("live_release.controller.operate", new_callable=AsyncMock) as operate):
+            self.assertEqual(await self.service.tick(), saved)
+        operate.assert_not_awaited()
+
+    async def test_an_unconfirmed_closure_is_reported_and_retried(self):
+        blocked = {"state": "rollback-blocked", "reason": "paid records"}
+        with (patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked),
+              patch("live_release.paid_ingress.switch", return_value=["POST /mcp answered 402"])):
+            result = await self.service.rollback(self.new["sha"])
+        self.assertFalse(result["paidIngressClosed"])
+        saved = {"sha": self.new["sha"], "state": "rollback-blocked", "paidIngressClosed": False}
+        with (patch("live_release.optional_record", side_effect=[{"sha": self.new["sha"]}, saved]),
+              patch("live_release.controller.operate", new_callable=AsyncMock, return_value=blocked) as operate,
+              patch("live_release.paid_ingress.switch", return_value=[])):
+            retried = await self.service.tick()
+        operate.assert_awaited_once_with("rollback", self.new["sha"])
+        self.assertTrue(retried["paidIngressClosed"])
+
 
 if __name__ == "__main__":
     unittest.main()

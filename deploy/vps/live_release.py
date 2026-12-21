@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
+import paid_ingress
 import release_controller as controller
 from release_router import save_marker
 from release_slots import WarmSlots
@@ -114,6 +115,11 @@ class ReleaseService:
 
     async def rollback(self, sha):
         result = await controller.operate("rollback", sha)
+        if result.get("state") == "rollback-blocked":
+            # The previous build cannot keep the paid reports safe: fail closed and fix forward.
+            problems = await asyncio.to_thread(paid_ingress.switch, True)
+            return self.receipt(sha, "rollback-blocked", reason=result["reason"],
+                                paidIngressClosed=not problems, problems=problems)
         if result.get("state") == "rollback-deferred":
             return self.receipt(sha, "rollback-pending")
         if result.get("state") != "rolled-back":
@@ -136,9 +142,10 @@ class ReleaseService:
             raise RuntimeError("The queue requires an exact approved revision.")
         saved = optional_record(self.state / "queue-result.json")
         status = saved.get("state") if saved and saved.get("sha") == sha else None
-        if status in {"deployed", "rolled-back", "rejected"}:
+        if status in {"deployed", "rolled-back", "rejected"} or (
+                status == "rollback-blocked" and saved.get("paidIngressClosed") is True):
             return saved
-        if status in {"rollback-pending", "rollback-unverified"}:
+        if status in {"rollback-pending", "rollback-unverified", "rollback-blocked"}:
             return await self.rollback(sha)
         journal = optional_record(self.state / "switch.json")
         if journal and journal["candidate"]["sha"] == sha and journal["state"] == "rolled-back":

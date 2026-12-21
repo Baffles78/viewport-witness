@@ -15,6 +15,7 @@ import struct
 import subprocess
 from pathlib import Path
 
+from paid_retention import payment_aware, required_policy, rollback_gate
 from release_switch import ReleaseSwitch
 from release_slots import IMAGE_ID, SLOTS, WarmSlots
 from release_telemetry import SHA, readiness
@@ -219,6 +220,11 @@ class DockerBackend:
         await asyncio.to_thread(run, "docker", "tag", image_id, IMAGE)
 
 
+def retention_block(sha):
+    """Why rolling back to this source revision would endanger paid reports, or None."""
+    return rollback_gate(payment_aware(sha, APP), DATABASE)
+
+
 def release_plan_matches(plan, previous, candidate):
     if (plan.get("previous"), plan.get("previousImage"), plan.get("candidate"), plan.get("image")) != (
             previous["sha"], previous["image"], candidate["sha"], candidate["image"]):
@@ -249,6 +255,8 @@ async def operate(command, sha):
         plan = trusted_json(STATE / "approved" / (candidate["sha"] + ".json"))
         if not release_plan_matches(plan, previous, candidate):
             return False
+        if await asyncio.to_thread(retention_block, previous["sha"]):
+            return False
         idle, schema = await asyncio.to_thread(database_ready)
         return idle and schema == plan.get("schemaSha256")
 
@@ -267,6 +275,11 @@ async def operate(command, sha):
     if warm and active["port"] != relay_status["upstreamPort"]:
         raise RuntimeError("The selected traffic slot does not match the active application.")
     if command == "rollback":
+        saved = json.loads(journal.read_text(encoding="utf-8"))
+        blocked = await asyncio.to_thread(retention_block, saved["previous"]["sha"]) if saved["state"] == "switched" else None
+        if blocked:
+            # Never start a build that cannot keep paid reports. Close paid ingress and fix forward.
+            return {**saved, "state": "rollback-blocked", "reason": blocked}
         return await switch.rollback(sha, ready_to_rollback=can_restore)
     plan = trusted_json(STATE / "approved" / (sha + ".json"))
     if (plan.get("candidate") != sha or plan.get("previous") != active["sha"] or plan.get("previousImage") != active["image"]
@@ -277,6 +290,12 @@ async def operate(command, sha):
         raise RuntimeError("The approved image changed.")
     if active["image"] != await asyncio.to_thread(DockerBackend.image_for, active["sha"]):
         raise RuntimeError("The pinned rollback artifact does not match the running image.")
+    aware = await asyncio.to_thread(payment_aware, active["sha"], APP)
+    if plan.get("rollbackPolicy") != required_policy(aware):
+        raise RuntimeError("The release plan must record the rollback policy that matches the previous release.")
+    blocked = await asyncio.to_thread(retention_block, active["sha"])
+    if blocked:
+        raise RuntimeError("The previous release is not a safe rollback target: " + blocked)
     candidate = await backend.candidate(active, sha, plan["image"]) if warm else {"sha": sha, "image": plan["image"]}
     if not release_plan_matches(plan, active, candidate):
         raise RuntimeError("The prepared containers do not match the approved release.")
@@ -293,7 +312,8 @@ async def operate(command, sha):
 
     ready = await verified_idle()
     if command == "preflight":
-        return {"approvedImage": plan["image"], "candidate": sha, "ready": ready}
+        return {"approvedImage": plan["image"], "candidate": sha, "ready": ready,
+                "rollbackPolicy": plan["rollbackPolicy"]}
     if not ready:
         return {"state": "active-work"}
     return await switch.switch(candidate, ready_to_switch=verified_idle)
