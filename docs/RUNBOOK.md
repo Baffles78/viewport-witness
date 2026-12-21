@@ -314,21 +314,46 @@ budget in CI.
 
 ## Rollback
 
+**Paid jobs come first. Do these checks before running any rollback command.**
+
+Never roll back to a build older than charge on success while any paid job is `authorized`
+(queued, running, or finished and awaiting verification), `settling` or `unknown`, or a settled,
+waived or legacy paid report is still within retention. The old build serves artifacts without a
+settlement check, and its storage cleanup can delete paid reports and unresolved job records.
+Roll back only to a build that keeps both the settlement checks and payment-aware retention.
+The automatic rollback controller (`deploy/vps/release_controller.py`) does not check paid-report
+retention and restores the image that was serving before, so a release of this change needs a
+managed release plan whose pinned rollback image is itself payment-aware (release blocker).
+
+If no compatible build exists, a manual rollback to an older build is allowed only like this:
+
+1. Stop paid traffic and keep it stopped until step 6.
+2. Check that `payment-reconcile-cli list` is empty and that no paid job is `authorized`
+   (including finished jobs awaiting verification).
+3. Copy the whole data volume (database and reports) to a safe place. Remove the artifacts of
+   released and rejected jobs.
+4. Stop the service. Do not start the older build against the live volume while any unexpired
+   settled, waived or legacy paid report is on it: its cleanup would delete them.
+5. Start the older build only on a volume without those paid reports (or not at all), and bring
+   the compatible build back before the paid reports are restored.
+6. Restore the copied volume only while a compatible build is serving, verify the restored paid
+   jobs (reports readable, outcomes unchanged), and only then reopen paid traffic. Purchases the
+   older build accepted in between would be lost on restore, which is why paid traffic stays
+   stopped.
+
 Tag images before major upgrades:
 
 ```bash
 docker tag viewport-witness-viewport-witness:latest viewport-witness-viewport-witness:backup-YYYYMMDD
 ```
 
-To rollback:
+To roll back (only after the paid-job checks above):
 
 ```bash
 docker compose down
 docker tag viewport-witness-viewport-witness:backup-YYYYMMDD viewport-witness-viewport-witness:latest
 docker compose up -d
 ```
-
-Paid jobs: do not roll back to a build older than charge on success. A rollback to an older build is a release blocker until the managed release plan names a compatible target (the automatic rollback controller does not check paid-report retention). In particular, never roll back while any paid job is `authorized` (queued, running, or finished and awaiting verification), `settling` or `unknown`, or a settled, waived or legacy paid report is still within retention. The old build serves artifacts without a settlement check and its storage cleanup can delete paid reports and unresolved job records. Roll back only to a build that keeps both the settlement checks and payment-aware retention. If no compatible build exists, a manual rollback to an older build is allowed only with paid traffic stopped for the whole procedure and after you have checked all of these: `payment-reconcile-cli list` is empty, no paid job is `authorized` (including finished jobs awaiting verification), no settled, waived or legacy paid report is still within retention (or you have copied the whole data volume, database and reports, first and will restore it, then verified the restored paid jobs, before paid traffic resumes; purchases accepted by the old build in between would otherwise be lost), and the artifacts of released and rejected jobs are removed (see docs/PAID-ADMISSION-RECOVERY.md, rollback).
 
 On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
 `git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks.
