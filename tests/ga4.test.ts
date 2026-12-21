@@ -53,7 +53,9 @@ describe('Google Analytics 4 tag', () => {
     expect(tag).toContain(
       "gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'})",
     )
-    expect(tag).toMatch(/analytics_storage:'denied'[^)]*region:\[[^\]]*'DE'[^\]]*'GB','CH'\]/)
+    expect(tag).toMatch(
+      /analytics_storage:'denied'[^)]*region:\[[^\]]*'DE'[^\]]*'GB','CH','RE','GP','MQ','GF','YT','MF','AX','GI','JE','GG','IM'\]/,
+    )
     expect(tag).toContain('navigator.globalPrivacyControl')
     expect(tag).toContain("has('tracking')")
     expect(tag).toContain("gtag('set','ads_data_redaction',true)")

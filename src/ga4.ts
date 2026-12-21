@@ -9,13 +9,14 @@ const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
 
 // Fixed inline bootstrap. The ID comes from the data attribute, so this text and its CSP hash
 // never change. Ads storage is denied everywhere; analytics storage is denied by default in the
-// EEA, UK and Switzerland, with Global Privacy Control, and with the first-party ?tracking opt-out.
+// EEA, UK, Switzerland and their outlying regions, with Global Privacy Control, and with the
+// first-party ?tracking opt-out.
 // page_location and page_referrer drop query strings and fragments, so ?tracking=off, tokens
 // or emails in URLs are never sent.
 export const GA4_INLINE_SCRIPT =
   'window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}' +
   "gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});" +
-  "gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',region:['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH']});" +
+  "gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',region:['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH','RE','GP','MQ','GF','YT','MF','AX','GI','JE','GG','IM']});" +
   "if(navigator.globalPrivacyControl||new URLSearchParams(location.search).has('tracking')){gtag('consent','update',{analytics_storage:'denied'});}" +
   "gtag('set','ads_data_redaction',true);" +
   "gtag('js',new Date());" +
