@@ -64,7 +64,10 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 "previousContainer": previous["container"], "candidate": candidate["sha"],
                 "image": candidate["image"], "candidateContainer": candidate["container"],
                 "independentReview": "test receipt", "schemaSha256": "c"*64,
-                "backupCiphertextSha256": "d"*64, "rollbackPolicy": policy}
+                "backupCiphertextSha256": "d"*64, "rollbackPolicy": policy,
+                "migratedSchemaSha256": "e"*64}
+        if policy == "pre-paid-window":
+            plan["rollbackException"] = "Decision recorded on issue 150 (test receipt)"
         backend = AsyncMock()
         backend.current.return_value = previous
         backend.candidate.return_value = candidate
@@ -106,6 +109,43 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "rollback policy"):
                 await operate("preflight", candidate["sha"])
 
+    async def test_plan_without_the_post_migration_hash_is_refused(self):
+        previous, candidate, plan, backend = self.release()
+        del plan["migratedSchemaSha256"]
+        with self.operation(plan, backend):
+            with self.assertRaisesRegex(RuntimeError, "after the candidate has migrated"):
+                await operate("preflight", candidate["sha"])
+
+    async def test_a_previous_build_that_is_not_payment_aware_needs_a_recorded_exception(self):
+        previous, candidate, plan, backend = self.release()
+        for missing in ("rollbackException",):
+            broken = {key: value for key, value in plan.items() if key != missing}
+            with self.operation(broken, backend):
+                with self.assertRaisesRegex(RuntimeError, "rollbackException"):
+                    await operate("preflight", candidate["sha"])
+        blank = {**plan, "rollbackException": "  "}
+        with self.operation(blank, backend):
+            with self.assertRaisesRegex(RuntimeError, "rollbackException"):
+                await operate("preflight", candidate["sha"])
+
+    async def test_paid_job_finishing_after_the_early_checks_stops_the_switch(self):
+        previous, candidate, plan, backend = self.release(policy="payment-aware")
+        # The early checks pass; after the relay is held and drained the volume holds a paid report.
+        verdicts = iter([None, None, None, None, "paid records on the volume", None])
+        seen = {}
+
+        class Capture:
+            def __init__(self, *_args, **_kwargs):
+                pass
+            async def switch(self, _candidate, ready_to_switch=None):
+                seen["ready"] = await ready_to_switch()
+                return {"state": "active-work"}
+
+        with self.operation(plan, backend, aware=True, ready=True), patch("release_controller.ReleaseSwitch", Capture), \
+                patch("release_controller.retention_block", side_effect=lambda _sha: next(verdicts, None)):
+            await operate("switch", candidate["sha"])
+        self.assertFalse(seen["ready"])
+
     async def test_release_is_refused_when_the_previous_build_cannot_keep_paid_reports(self):
         previous, candidate, plan, backend = self.release()
         with self.operation(plan, backend, aware=False, block="2 paid record(s) at risk"):
@@ -138,7 +178,6 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_rollback_after_migration_accepts_the_migrated_schema_hash(self):
         previous, candidate, plan, backend = self.release(policy="payment-aware")
-        plan["migratedSchemaSha256"] = "e"*64
         seen = {}
 
         class Capture:

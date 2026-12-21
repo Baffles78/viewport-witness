@@ -341,7 +341,8 @@ payment-aware, so the normal quick rollback applies. For the first charge-on-suc
 image, available only in the "pre-paid window": no unexpired paid record of any kind on the volume. Paid reports
 live for `RETENTION_DAYS` (7), so the window opens only after 7 days without a paid job, and a paid job admitted
 during the 15-minute watch closes it again. If the window is closed at release time the controller refuses to queue a
-release whose previous build is not payment-aware, so wait for the records to expire (there is no override, by design). If the window closes during the watch and the candidate then fails, paid ingress closes
+release whose previous build is not payment-aware, so wait for the records to expire, or cite a recorded owner decision in the plan's `rollbackException` (the
+controller refuses a non-payment-aware rollback image without one). If the window closes during the watch and the candidate then fails, paid ingress closes
 and the fix goes forward.
 Unpaid free-tier work can use an older build only on a separate, empty volume. A dedicated old-version compatibility
 build was not made: it would need new retention and settlement code in a build we would then have to maintain.

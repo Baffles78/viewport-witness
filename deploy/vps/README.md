@@ -64,9 +64,13 @@ exits before the controller starts the incoming container.
    Record the schema hashes in the plan: `schemaSha256` is the volume's hash before the candidate starts
 (checked at preflight and switch); `migratedSchemaSha256` is the hash after the candidate has migrated it
 (accepted when checking a rollback). Take both from a rehearsed copy:
-`python3 -c "from release_controller import database_ready; from pathlib import Path; print(database_ready(Path('vw.db'))[1])"`.
+`python3 -c "from release_controller import database_ready; from pathlib import Path; print(database_ready(Path('vw.db').resolve())[1])"`.
+Both hashes are required (equal when the candidate does not change the schema).
 Record the rollback gate in the plan as `rollbackPolicy`: `payment-aware`
    when the previous revision contains `981dd78`, otherwise `pre-paid-window`.
+   A `pre-paid-window` plan is an exception to the payment-aware rollback rule and is
+   refused unless `rollbackException` names the recorded decision (for example the
+   comment URL on issue #150).
    The controller computes the right value itself and refuses the release if
    the plan disagrees, or if the volume already holds paid records an older
    previous build could harm (see "Rollback gate" below).

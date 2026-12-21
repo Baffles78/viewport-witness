@@ -293,6 +293,9 @@ async def operate(command, sha):
             or not isinstance(plan.get("independentReview"), str) or not plan["independentReview"].strip()
             or not re.fullmatch(r"[a-f0-9]{64}", plan.get("schemaSha256", ""))):
         raise RuntimeError("The recorded release review does not match these two commits.")
+    if not re.fullmatch(r"[a-f0-9]{64}", plan.get("migratedSchemaSha256", "")):
+        # Equal to schemaSha256 when the candidate does not change the schema.
+        raise RuntimeError("The plan must record the schema hash expected after the candidate has migrated the volume.")
     if plan.get("image") != await asyncio.to_thread(DockerBackend.image_for, sha):
         raise RuntimeError("The approved image changed.")
     if active["image"] != await asyncio.to_thread(DockerBackend.image_for, active["sha"]):
@@ -300,6 +303,9 @@ async def operate(command, sha):
     aware = await asyncio.to_thread(payment_aware, active["sha"], APP)
     if plan.get("rollbackPolicy") != required_policy(aware):
         raise RuntimeError("The release plan must record the rollback policy that matches the previous release.")
+    if not aware and not (isinstance(plan.get("rollbackException"), str) and plan["rollbackException"].strip()):
+        # A previous build that is not payment-aware is an exception to the rollback rule on issue #150.
+        raise RuntimeError("A rollback image that is not payment-aware needs the recorded decision in rollbackException.")
     blocked = await asyncio.to_thread(retention_block, active["sha"])
     if blocked:
         raise RuntimeError("The previous release is not a safe rollback target: " + blocked)
@@ -318,7 +324,10 @@ async def operate(command, sha):
 
     async def verified_idle():
         idle, schema = await asyncio.to_thread(database_ready)
-        return (idle and schema == plan["schemaSha256"] and await backend.current() == active
+        # Repeated after the relay is held and drained: a paid job can finish after the early checks.
+        safe = not await asyncio.to_thread(retention_block, active["sha"]) and not await asyncio.to_thread(
+            retention_block, sha)
+        return (idle and safe and schema == plan["schemaSha256"] and await backend.current() == active
                 and valid_backup(backup, datetime.datetime.now(datetime.timezone.utc)))
 
     ready = await verified_idle()

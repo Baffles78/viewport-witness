@@ -382,11 +382,12 @@ What the release itself needs (decisions for the release, not for this change):
   `payment_identities` tables change the SQLite schema hash (the `waived` value of `settlement_state` is data in a
   TEXT column and does not). The controller compares the volume's hash with the plan at preflight, before the
   candidate has migrated it, and again at rollback, after it has. The plan therefore records both:
-  `schemaSha256` (before) and `migratedSchemaSha256` (after), each taken from a rehearsed copy of the live volume
+  `schemaSha256` (before) and `migratedSchemaSha256` (after; required, equal when nothing changes), each taken from a rehearsed copy of the live volume
   (commands in `deploy/vps/README.md`). Rehearse the rollback with both.
 - Install the paid-ingress switch on the host (nginx snippets, the state file, two vhost `include` lines and one log
   map line, renewed route proof, the new `*.py` files, the `viewport-witness-paid-ingress@.service` unit) and confirm `paid_ingress.py close` then `open` against the public hostname.
-- Set `rollbackPolicy` in the plan (`pre-paid-window` for the first release from the pre-#148 image), and decide when
+- Set `rollbackPolicy` in the plan. The first release from the pre-#148 image has no payment-aware rollback image, so it
+  is `pre-paid-window` and the controller refuses it unless `rollbackException` cites the decision recorded on #150. Decide when
   to release: the controller queues the first release only after 7 days with no paid record, and the quick undo to the old
   image lasts only until the first new paid record.
 - `src/release-check.ts` (the client) still needs a follow-up: handling of a permanent report-read error, and of a
