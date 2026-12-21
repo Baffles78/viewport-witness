@@ -51,9 +51,11 @@ function releasedDetail(job: JobRecord): string {
 }
 export const RELEASING_DETAIL =
   'The check failed, so its payment is being released and will not be collected. Poll again for the final outcome.'
+export const VERIFYING_DETAIL =
+  'The check finished and its report is being verified. If the result is INCONCLUSIVE it is delivered at once, ' +
+  'free of charge; otherwise the payment is collected and the report is released once it settles.'
 export const SETTLING_DETAIL =
-  'The check finished and the payment is being collected. The report is released once the payment settles, or ' +
-  'at once and free of charge if the result is INCONCLUSIVE.'
+  'The check finished and the payment is being collected. The report is released once the payment settles.'
 
 /**
  * The public body for a paid job whose payment is not settled, or null when
@@ -92,7 +94,8 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
         nextAction: 'poll_same_job',
         retryAfterSeconds: 5,
         paymentOutcome: 'settling',
-        detail: SETTLING_DETAIL,
+        // Until the settle is claimed, an INCONCLUSIVE result can still turn out free.
+        detail: job.settlementState === 'authorized' ? VERIFYING_DETAIL : SETTLING_DETAIL,
       }
     case 'released':
     case 'rejected': {

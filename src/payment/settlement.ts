@@ -43,8 +43,10 @@ export interface Settler {
 
 /** File-system errors that may pass on a retry; anything else about a report is final. */
 const TRANSIENT_READ_ERRORS = new Set(['EIO', 'EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN', 'EINTR', 'ETIMEDOUT', 'ENOMEM'])
-const MAX_TRANSIENT_READS = 3
-const RETRY_SPACING_MS = 5_000
+/** Reads of a held report per attempt, tried again in place when the error may pass. */
+const MAX_READS = 3
+/** After its deadline, a held report that stays unreadable for this long is no longer kept for delivery. */
+const UNREADABLE_GRACE_MS = 10 * 60_000
 
 export type SettlementOutcome = 'none' | 'pending' | 'settled' | 'waived' | 'released' | 'unknown' | 'busy'
 
@@ -118,49 +120,52 @@ export function createJobSettlement(
   store: JobStore,
   settler: Settler | null,
   {
-    timeoutMs = 30_000, now = Date.now, screenshotsDir, runningGraceMs = 5 * 60_000,
-  }: { timeoutMs?: number; now?: () => number; screenshotsDir?: string; runningGraceMs?: number } = {},
+    timeoutMs = 30_000, now = Date.now, screenshotsDir, runningGraceMs = 5 * 60_000, readTimeoutMs = 5_000, readRetryMs = 5_000,
+  }: {
+    timeoutMs?: number; now?: () => number; screenshotsDir?: string; runningGraceMs?: number; readTimeoutMs?: number; readRetryMs?: number
+  } = {},
 ): JobSettlement {
   // The report must read back and build the exact response the buyer will
   // get (HTTP and MCP share reportResponse), right before each claim.
-  // null = not the report the check wrote (or unusable); 'transient' = an I/O error that may pass.
+  // null = not the report the check wrote (or unusable); 'transient' = an I/O error (or a stall) that may pass.
   const readVerifiedReport = async (job: JobRecord, digest: string | undefined): Promise<StoredReport | 'transient' | null> => {
+    let timer: NodeJS.Timeout | undefined
     try {
       // Byte-for-byte the report the check wrote: any later change, even one
       // that still parses and serializes, is not what the buyer paid for.
       if (!digest) return null
-      const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')), digest)
+      const dir = screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.'))
+      // A stalled read is bounded; a late result is ignored (it decides nothing).
+      const report = await Promise.race([
+        readReportFile(job, dir, digest),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('report_read_timeout'), { code: 'ETIMEDOUT' })), readTimeoutMs)
+        }),
+      ])
       JSON.stringify(reportResponse(report, '0'))
       return report
     } catch (error) {
       return TRANSIENT_READ_ERRORS.has((error as { code?: string } | null)?.code ?? '') ? 'transient' : null
+    } finally {
+      if (timer) clearTimeout(timer)
     }
   }
-  // A held report is never discarded on a read error that may pass: it stays
-  // pending, retried at least RETRY_SPACING_MS apart, up to MAX_TRANSIENT_READS
-  // failures; only then (or on a verified verdict) is it resolved.
-  const transientReads = new Map<string, { failures: number; at: number }>()
-  const keepPending = (jobId: string): boolean => {
-    const failures = (transientReads.get(jobId)?.failures ?? 0) + 1
-    transientReads.set(jobId, { failures, at: now() })
-    return failures < MAX_TRANSIENT_READS
+  // The one digest-verified read of an attempt: it decides waive, charge or release. An I/O error that may pass is
+  // tried again in place (a few seconds apart); if it persists the report is kept pending, never discarded on it.
+  const verifyHeld = async (job: JobRecord): Promise<StoredReport | 'transient' | null | 'none'> => {
+    if (job.status !== 'payment_pending' || !job.reportPath) return 'none'
+    for (let attempt = 1; ; attempt++) {
+      const report = await readVerifiedReport(job, job.reportDigest ?? undefined)
+      if (report !== 'transient' || attempt >= MAX_READS) return report
+      await new Promise((resolve) => setTimeout(resolve, readRetryMs))
+    }
   }
   // Only a report the check wrote (digest-verified) can waive a charge, and
-  // only an explicit INCONCLUSIVE status does. The waiver keeps that digest.
-  const waive = (job: JobRecord, report: StoredReport, digest: string | undefined): SettlementOutcome | null => {
-    if (!digest || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
-    return store.settlement.waiveInconclusive(job.id, digest) ? 'waived' : 'busy'
-  }
-  // No signed payment is needed: the waiver uses the digest stored with the
-  // held report, so it also works after a restart. 'unreadable' = the report
-  // could not be verified on this read (maybe transient).
-  const waiveIfInconclusive = async (job: JobRecord): Promise<SettlementOutcome | 'unreadable' | null> => {
-    if (job.status !== 'payment_pending' || !job.reportPath || !job.reportDigest) return null
-    const last = transientReads.get(job.id)
-    if (last && now() - last.at < RETRY_SPACING_MS) return 'pending'
-    const report = await readVerifiedReport(job, job.reportDigest)
-    if (report === 'transient') return keepPending(job.id) ? 'pending' : 'unreadable'
-    return report ? waive(job, report, job.reportDigest) : 'unreadable'
+  // only an explicit INCONCLUSIVE status does. No signed payment is needed, so
+  // it also works after a restart. The waiver keeps that digest.
+  const waive = (job: JobRecord, report: StoredReport): SettlementOutcome | null => {
+    if (!job.reportDigest || !('status' in report) || report.status !== 'INCONCLUSIVE') return null
+    return store.settlement.waiveInconclusive(job.id, job.reportDigest) ? 'waived' : 'busy'
   }
   const active = new Set<string>()
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
@@ -171,8 +176,11 @@ export function createJobSettlement(
     }
     // Free either way, so it comes before the deadline check: a slow check is
     // the usual cause of an inconclusive result, and nothing is collected.
-    const waived = await waiveIfInconclusive(job)
-    if (waived && waived !== 'unreadable') return waived
+    const held = await verifyHeld(job)
+    const waived = held && held !== 'none' && held !== 'transient' ? waive(job, held) : null
+    if (waived) return waived
+    // An I/O error that may pass never discards a held report; it stays pending (bounded: past its deadline plus a grace it is final).
+    if (held === 'transient' && now() < (job.settleDeadline ?? job.createdAt) + UNREADABLE_GRACE_MS) return 'pending'
     if (authorizationExpired(job, now())) {
       // The worker may still be finishing this check (a late INCONCLUSIVE result is free): wait out its timeout.
       if (job.status === 'running' && now() - (job.startedAt ?? job.createdAt) < runningGraceMs) return 'pending'
@@ -187,14 +195,9 @@ export function createJobSettlement(
       return store.settlement.release(jobId, 'payment_authorization_unavailable') ? 'released' : 'none'
     }
     if (!settler) return 'pending'
-    // One digest-verified read decides the payment: a charge needs an explicit
-    // PASS or FAIL; INCONCLUSIVE is waived (also if the first read failed
-    // transiently); anything else is never charged for.
-    const report = await readVerifiedReport(job, authorization.reportDigest)
-    if (report === 'transient' && keepPending(jobId)) return 'pending'
-    const waivedNow = report && report !== 'transient' ? waive(job, report, authorization.reportDigest) : null
-    if (waivedNow) return waivedNow
-    if (!report || report === 'transient' || !('status' in report) || (report.status !== 'PASS' && report.status !== 'FAIL')) {
+    // That one verified read decides the payment: a charge needs an explicit
+    // PASS or FAIL; anything else is never charged for.
+    if (!held || held === 'none' || held === 'transient' || !('status' in held) || (held.status !== 'PASS' && held.status !== 'FAIL')) {
       return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
     if (!store.settlement.beginSettlement(jobId, now())) {
@@ -278,7 +281,6 @@ export function createJobSettlement(
       active.add(jobId)
       try {
         const outcome = await settleFinishedJob(jobId)
-        if (outcome !== 'pending' && outcome !== 'busy') transientReads.delete(jobId)
         return outcome
       } catch {
         // Store failure: the row keeps its last durable state for the sweep.

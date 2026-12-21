@@ -204,40 +204,66 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     restarted.close()
   })
 
-  it('a transient read failure never discards a held report, before or after the deadline', async () => {
+  it('a read error that may pass never discards a held report, before or after the deadline; it is delivered once the read recovers', async () => {
     for (const lapsed of [false, true]) {
       const settle = settleOk()
-      const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, ...(lapsed ? { now: () => Date.now() + 60_000 } : {}) })
+      const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, readRetryMs: 0, ...(lapsed ? { now: () => Date.now() + 60_000 } : {}) })
       const id = admit(lapsed ? 1_000 : 285_000)
       await finish(id, null, inconclusive(id))
-      // The first sweep after a restart reads twice (waiver, then charge path) and both fail: still pending.
-      vi.mocked(readReportFile).mockRejectedValueOnce(eio()).mockRejectedValueOnce(eio())
+      vi.mocked(readReportFile).mockClear()
+      vi.mocked(readReportFile).mockRejectedValue(eio()) // the whole attempt fails (3 reads)
       expect(await settlement.settleFinishedJob(id)).toBe('pending')
+      expect(vi.mocked(readReportFile)).toHaveBeenCalledTimes(3)
       expect(store.getJob(id)).toMatchObject({ status: 'payment_pending', settlementState: 'authorized' })
       expect(store.getJob(id)?.idempotencyKey).not.toBeNull()
-      const reads = vi.mocked(readReportFile).mock.calls.length
-      expect(await settlement.settleFinishedJob(id)).toBe('pending') // too soon: no new read, no burnt retry
-      expect(vi.mocked(readReportFile).mock.calls.length).toBe(reads)
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      vi.mocked(readReportFile).mockReset() // the outage ends
+      expect(await settlement.settleFinishedJob(id)).toBe('waived')
       expect(settle).not.toHaveBeenCalled()
     }
   })
 
-  it('delivers the held report once the read recovers, and overlapping calls do not use up the retries', async () => {
+  it('a read that fails once is retried in place within the same attempt', async () => {
+    const settle = settleOk()
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, readRetryMs: 0 })
+    const id = admit()
+    await finish(id, null, inconclusive(id))
+    vi.mocked(readReportFile).mockRejectedValueOnce(eio())
+    expect(await settlement.settleFinishedJob(id)).toBe('waived')
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('overlapping calls share one attempt, and an unreadable report is final only ten minutes after its deadline', async () => {
     let clock = Date.now()
     const settle = settleOk()
-    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, now: () => clock })
-    const id = admit()
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, readRetryMs: 0, now: () => clock })
+    const id = admit(1_000)
     await finish(id, null, inconclusive(id))
     vi.mocked(readReportFile).mockRejectedValue(eio())
     const burst = await Promise.all([1, 2, 3, 4, 5].map(() => settlement.settleFinishedJob(id)))
-    expect(burst.every((o) => o === 'pending' || o === 'busy')).toBe(true)
-    expect(store.getJob(id)?.settlementState).toBe('authorized')
-    vi.mocked(readReportFile).mockReset() // the outage ends
-    clock += 6_000
-    expect(await settlement.settleFinishedJob(id)).toBe('waived')
-    expect(store.getJob(id)).toMatchObject({ status: 'complete', settlementState: 'waived' })
+    expect(burst.filter((o) => o === 'busy')).toHaveLength(4)
+    expect(vi.mocked(readReportFile)).toHaveBeenCalledTimes(3) // one attempt, not five
+    clock += 5 * 60_000 // past the deadline, within the grace
+    expect(await settlement.settleFinishedJob(id)).toBe('pending')
+    clock += 11 * 60_000 // the outage never ended: no longer kept
+    expect(await settlement.settleFinishedJob(id)).toBe('released')
     expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('a stalled read is cut off, counted as a failed read, and cannot decide anything later', async () => {
+    const settle = settleOk()
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, readTimeoutMs: 10, readRetryMs: 0 })
+    const id = admit()
+    await finish(id, null, inconclusive(id))
+    let late: (report: unknown) => void = () => undefined
+    vi.mocked(readReportFile).mockImplementation(() => new Promise((resolve) => { late = resolve as typeof late }))
+    expect(await settlement.settleFinishedJob(id)).toBe('pending') // returns instead of hanging
+    expect(store.getJob(id)).toMatchObject({ status: 'payment_pending', settlementState: 'authorized' })
+    late(makeReport({ id, status: 'PASS' })) // a late result is ignored
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(store.getJob(id)?.settlementState).toBe('authorized')
+    expect(settle).not.toHaveBeenCalled()
+    vi.mocked(readReportFile).mockReset()
+    expect(await settlement.settleFinishedJob(id)).toBe('waived') // the job is not stuck busy
   })
 
   it('a deadline sweep leaves a still-running check alone: a late INCONCLUSIVE report is free, a late PASS stays withheld', async () => {
@@ -270,19 +296,20 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     restarted.close()
   })
 
-  it('a PASS report whose charge-time read fails transiently is held, not released, then charged once the read recovers', async () => {
-    const { readReportFile: realRead } = await vi.importActual<typeof import('../src/report-reader.js')>('../src/report-reader.js')
-    let clock = Date.now()
+  it('a PASS report is charged on the one verified read, even if that read needed a retry; a persistent failure holds it', async () => {
     const settle = settleOk()
-    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, now: () => clock })
+    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, readRetryMs: 0 })
     const id = admit()
     await finish(id, null, makeReport({ id, status: 'PASS' }))
-    vi.mocked(readReportFile).mockImplementationOnce(realRead).mockRejectedValueOnce(eio()) // waiver read ok, charge-path read fails
-    expect(await settlement.settleFinishedJob(id)).toBe('pending')
-    expect(store.getJob(id)).toMatchObject({ status: 'payment_pending', settlementState: 'authorized' })
-    expect(settle).not.toHaveBeenCalled()
-    clock += 6_000
+    vi.mocked(readReportFile).mockRejectedValueOnce(eio())
     expect(await settlement.settleFinishedJob(id)).toBe('settled')
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(readReportFile)).toHaveBeenCalledTimes(2) // one failed, one verified: no second verification read
+    const held = admit()
+    await finish(held, null, makeReport({ id: held, status: 'PASS' }))
+    vi.mocked(readReportFile).mockRejectedValue(eio())
+    expect(await settlement.settleFinishedJob(held)).toBe('pending')
+    expect(store.getJob(held)).toMatchObject({ status: 'payment_pending', settlementState: 'authorized' })
     expect(settle).toHaveBeenCalledTimes(1)
   })
 
@@ -320,31 +347,14 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
     expect(store.getJob(id)).toMatchObject({ status: 'failed', settlementState: 'released', settlementNote: 'report_unreadable' })
   })
 
-  it('waives, never charges, when a read of an INCONCLUSIVE report fails once and the retry succeeds', async () => {
-    const settle = settleOk()
-    let clock = Date.now()
-    const settlement = createJobSettlement(store, { settle }, { screenshotsDir: dir, now: () => clock })
+  it('while the report waits for its verdict, polling says it is being verified, then collected only once the settle is claimed', async () => {
     const id = admit()
-    await finish(id, null, inconclusive(id)) // held
-    vi.mocked(readReportFile).mockRejectedValueOnce(eio()) // the waiver's read fails once
-    expect(await settlement.settleFinishedJob(id)).toBe('pending')
-    clock += 6_000
-    expect(await settlement.settleFinishedJob(id)).toBe('waived')
-    expect(settle).not.toHaveBeenCalled()
-    expect(store.getJob(id)).toMatchObject({ status: 'complete', settlementState: 'waived' })
-    // A read that keeps failing is kept pending (never charged), then released once the retries are used up.
-    clock = Date.now()
-    const retrying = createJobSettlement(store, { settle }, { screenshotsDir: dir, now: () => clock })
-    const stuck = admit()
-    await finish(stuck, null, inconclusive(stuck))
-    vi.mocked(readReportFile).mockRejectedValue(eio())
-    for (let i = 0; i < 2; i++) {
-      expect(await retrying.settleFinishedJob(stuck)).toBe('pending')
-      clock += 6_000
-    }
-    expect(await retrying.settleFinishedJob(stuck)).toBe('released')
-    expect(settle).not.toHaveBeenCalled()
-    vi.mocked(readReportFile).mockReset()
+    await finish(id, null, makeReport({ id, status: 'PASS' }))
+    const held = paymentHoldBody(store.getJob(id)!, 'production')
+    expect(held).toMatchObject({ paymentOutcome: 'settling' })
+    expect(String(held?.['detail'])).toContain('being verified')
+    expect(store.settlement.beginSettlement(id)).toBe(true)
+    expect(String(paymentHoldBody(store.getJob(id)!, 'production')?.['detail'])).toContain('being collected')
   })
 
   it('an expiry sweep that saw the job running cannot discard the report the worker held meanwhile', async () => {

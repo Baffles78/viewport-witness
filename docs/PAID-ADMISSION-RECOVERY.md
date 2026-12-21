@@ -48,10 +48,13 @@ These rules hold for every paid job, over HTTP and MCP:
    past its deadline until the worker's timeout (`WORKER_TIMEOUT_MS` plus a
    minute) has passed, so a late INCONCLUSIVE report is free while a late
    PASS or FAIL report is released unpaid. A held report that cannot be read
-   because of an I/O error that may pass (EIO, EBUSY, EMFILE and similar) is
-   never discarded on it: one attempt per job at a time, retried at least five
-   seconds apart, and only the third failed read lets the ordinary release
-   apply. A tampered, missing or unparseable report is final at once. A held
+   because of an I/O error that may pass (EIO, EBUSY, EMFILE, a stalled read
+   cut off after five seconds) is never discarded on it: each attempt makes
+   one digest-verified read (tried up to three times, five seconds apart) and
+   that single read decides waive, charge or release; one attempt per job runs
+   at a time; if the read still fails the report stays pending and every sweep
+   tries again, until ten minutes after the authorization deadline. A
+   tampered, missing or unparseable report is final at once. A held
    INCONCLUSIVE report is waived even after the authorization deadline.
 7. **Uncertain is held, never guessed.** If a settle throws, times out or does
    not report success, the row becomes `unknown`: the report stays withheld,
@@ -249,10 +252,14 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   characters is refused (`key_too_long`) before any replay lookup.
 - The bundled release-check client keeps polling while a failed check's
   payment is `releasing` and reports the final not-charged outcome.
-- The sweep also releases an authorized job still marked `running` once its
-  deadline passes (for example, when the worker's failure write was lost to a
-  database lock). Past the deadline the payment cannot be collected anyway; a
-  worker finishing that job later finds it released and delivers nothing.
+- The sweep also releases an authorized job still marked `running`, but only
+  after its deadline has passed and the worker's own timeout (`WORKER_TIMEOUT_MS`
+  plus a minute) has run out since the check started (for example, when the
+  worker's failure write was lost to a database lock). Until then a worker
+  that finishes late is left to: its INCONCLUSIVE report is waived and
+  delivered free, its PASS or FAIL report is released unpaid and withheld
+  (the payment cannot be collected after the deadline). A worker finishing
+  after the release finds the job released and delivers nothing.
 - Known gap: if the database is locked while a successful settle is being
   recorded, the row can stay `settling` until the next restart turns it into
   `unknown`. It is never re-sent and its report stays withheld.
