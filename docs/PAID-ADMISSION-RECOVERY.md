@@ -58,7 +58,7 @@ These rules hold for every paid job, over HTTP and MCP:
    only those exact bytes, for charged (`settled`) reports as well. A charge needs the same verified read to classify
    as `charge`; a report that is unreadable, or has no PASS, FAIL
    or INCONCLUSIVE status, is never charged and is released (withheld). Page
-   text extraction is always PASS, so it is never waived (it is charged when its payment settles, and released unpaid if the settlement deadline passes first). Expiry never
+   text extraction is always PASS, so it is never waived (it is charged when its payment settles, and not sent for settlement, so released unpaid, if the settlement deadline passes first; a request already sent settles or stays unresolved). Expiry never
    discards a finished report: the expiry release applies only to the status
    the sweep observed, and a check the worker is still running is left alone
    past its deadline until the worker's timeout (`WORKER_TIMEOUT_MS` plus a
@@ -163,7 +163,7 @@ and never written to disk. Consequences:
 
 ## Operator reconciliation
 
-An `unknown` row is resolved only by an operator with authoritative evidence:
+An `unknown` row is resolved only by an operator with authoritative evidence tied to this job's exact authorization (payer address and authorization nonce on EVM, the exact signed transaction on Solana). A request sent just before the settle deadline can land after it, so a time window or a transfer with the same price and recipient is not proof; if the match cannot be proven, leave the job unresolved:
 
 ```bash
 docker exec viewport-witness node dist/payment-reconcile-cli.js list
@@ -338,7 +338,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   rewrite treat a waived report like a settled one. Web security-gate reports
   with only medium or low findings keep the label INCONCLUSIVE but are charged,
   because the scan confirmed real issues (a definite answer); page extraction
-  reports are always PASS and are always charged.
+  reports are always PASS: they are never waived and are charged when their payment settles.
 
 - A delivered report that cannot be read at that moment (HTTP `GET /v1/checks/{id}`
   and MCP `get_report`) answers with the confirmed payment outcome kept
