@@ -337,7 +337,7 @@ On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-
 
 Paid checks are charged on success: a payment is verified up front and settled only after the
 check completes; a failed check is released unpaid, and a completed check that reached no conclusion is waived
-(settlement state `waived`: never settled, report delivered free). A definite answer is charged: PASS, FAIL, and a security-gate
+(settlement state `waived`: never settled, report delivered free). A definite answer is charged when its payment settles (otherwise the job stays `unknown`, below): PASS, FAIL, and a security-gate
 scan with any confirmed finding, even though its status is INCONCLUSIVE when only medium or low findings were found
 (`src/payment/charge-class.ts` is the one place that decides). A completed check whose settlement outcome is
 not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer

@@ -102,8 +102,9 @@ Response (202 Accepted):
    until then). A failed check is never settled: it ends `failed` with
    `paymentOutcome: "not_charged"`, and you may retry with a new payment. A check that completes with an
    INCONCLUSIVE browser-check result is not charged either: you still get its report, free, with
-   `paymentOutcome: "not_charged"` (PASS and FAIL are charged, and so is a web_release_gate scan that confirmed
-   any finding, even when its status is INCONCLUSIVE for medium or low findings).
+   `paymentOutcome: "not_charged"` (PASS and FAIL are charged when their payment settles, and so is a web_release_gate scan that confirmed
+   any finding, even when its status is INCONCLUSIVE for medium or low findings; if settlement cannot be
+   confirmed the job stays `paymentOutcome: "unresolved"` and its report is held: do not pay again).
 3. On missing/invalid payment: 402 with PAYMENT-REQUIRED header containing requirements.
 
 See GET https://qa.honeygate.app/.well-known/x402 for the current price and every enabled

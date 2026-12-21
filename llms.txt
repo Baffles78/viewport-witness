@@ -256,7 +256,7 @@ same job. The job is never expired automatically while its payment is unresolved
 - INCONCLUSIVE — partial results or check errors. A paid browser check that completes INCONCLUSIVE (overall verdict
   undetermined, even if one viewport showed a problem) is not charged: its payment is released uncollected and the report is delivered free
   (`paymentOutcome: "not_charged"`). PASS and FAIL are charged when their payment settles. The exception is web_release_gate: it reports
-  INCONCLUSIVE when it confirmed only medium or low findings, which is a definite answer, so that scan is charged.
+  INCONCLUSIVE when it confirmed only medium or low findings, which is a definite answer, so that scan is charged when its payment settles. If settlement cannot be confirmed, the job stays unresolved and its report is held; do not pay again.
 
 ## Payment modes
 

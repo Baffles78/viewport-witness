@@ -261,10 +261,10 @@ stored. Attribution is best-effort and never blocks delivery after a verified pa
 this secret starts a new measurement series and does not rewrite old jobs.
 A paid request is verified and recorded durably; nothing is charged until its check completes
 (charge on success). Only a completed check with a definite answer is settled, and only if it can be sent for settlement before its settlement deadline (set before the payment authorization expires; a request already sent settles or stays unresolved); its report is released once settlement
-is confirmed. A failed check, or one that outlives the settlement deadline, is never settled and
-ends with `paymentOutcome: not_charged`. A completed check that reached no conclusion (an `INCONCLUSIVE` browser-check
+is confirmed. A failed check, or one whose payment could not be sent for settlement before the settlement deadline, is not charged and
+ends with `paymentOutcome: not_charged` (a request already sent settles or stays unresolved: keep the job ID and do not pay again). A completed check that reached no conclusion (an `INCONCLUSIVE` browser-check
 result, even if one viewport showed a problem) is not charged either: its payment is released and the report is delivered free with
-`paymentOutcome: not_charged`. A definite answer is charged: `PASS` (including a clean security scan), `FAIL`, and a security-gate scan that
+`paymentOutcome: not_charged`. A definite answer is charged when its payment settles: `PASS` (including a clean security scan), `FAIL`, and a security-gate scan that
 confirmed any finding (its `INCONCLUSIVE` status, for medium or low findings only, is still charged). If the settlement outcome cannot be proven, the job stays `payment_pending` with `paymentOutcome: unresolved` until an operator
 reconciles it; the buyer is told not to pay again. See
 [docs/PAID-ADMISSION-RECOVERY.md](docs/PAID-ADMISSION-RECOVERY.md).

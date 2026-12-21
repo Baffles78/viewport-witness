@@ -96,7 +96,7 @@ seed, replayable with `SEQUENCE_SEED=<seed>`.
 ```
 authorized --check complete (definite answer)--> settling --success--> settled      (report delivered)
 authorized --check complete (no conclusion)--> waived                 (never charged, report delivered free)
-authorized --check failed / authorization lapsed / restart--> released  (never charged)
+authorized --check failed / settlement deadline passed before sending / restart--> released  (never charged)
 settling --error, timeout, not success, crash--> unknown          (report withheld)
 unknown --operator: settled--> settled
 unknown --operator: unpaid--> rejected                            (never charged)
@@ -216,7 +216,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
 
 - A paid browser check where no viewport ran at all (for example, every
   browser context failed to open) fails with `no_viewport_completed` and is
-  released unpaid. A check that ran and gave a definite answer is charged; one that
+  released unpaid. A check that ran and gave a definite answer is charged when its payment settles (otherwise it stays unresolved and held); one that
   reached no conclusion is waived (free, report delivered).
 - Settlement evidence is bound to the payment. It must match the authorized
   network and be a well-formed transaction id (EVM `0x` + 64 hex; a Solana
@@ -294,7 +294,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   worker's failure write was lost to a database lock). Until then a worker
   that finishes late is left to: its report that reached no conclusion is waived and
   delivered free, a report with a definite answer is released unpaid and withheld
-  (the payment cannot be collected after the deadline). A worker finishing
+  (it is not sent for settlement after the deadline). A worker finishing
   after the release finds the job released and delivers nothing.
 - Known gap: if the database is locked while a successful settle is being
   recorded, the row can stay `settling` until the next restart turns it into
@@ -314,8 +314,8 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   `expiresAt`, so it is recomputed when the stored hash is intact (otherwise
   the report is served unchanged). The server's minute sweep gives it the
   archive copy the worker would have made, trying each job once per process.
-- Released payments explain what happened: authorization expired before the
-  check started, before it could finish, or after it finished; lost on
+- Released payments explain what happened: the settlement deadline (set before the
+  authorization expires) passed before the check started, before it could finish, or after it finished; lost on
   restart; check failed; or confirmed not collected.
 - The settle deadline uses the earliest expiry of every authorization in the
   envelope (Permit2 `deadline` and EIP-3009 `validBefore`).
@@ -359,10 +359,12 @@ tables and columns) before deploying. Also check the start-up log for
 
 Rollback is not automatically safe. The previous version serves screenshots
 and diffs without a settlement check, so after a rollback it would serve the
-artifacts of paid jobs that were never charged (authorized, released,
-unknown or rejected). A rollback must either use a build that keeps the
-settlement checks on those routes, or first remove the artifact directories
-of those jobs. Rehearse this with the schema step before the release.
+artifacts of paid jobs that were never charged (authorized, released or
+rejected) and of `unknown` jobs, which may already be paid. A rollback must
+either use a build that keeps the settlement checks on those routes, or first
+remove the artifact directories of the authorized, released and rejected jobs
+and move aside (do not delete) those of `unknown` jobs so they can be restored
+after reconciliation. Rehearse this with the schema step before the release.
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its
