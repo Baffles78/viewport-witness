@@ -1,15 +1,11 @@
 import express from 'express'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.js'
 import { createReleaseBriefSampleRouter } from '../src/api/routes/release-brief-sample.js'
 import { GA4_INLINE_SCRIPT_HASH, sendPublicHtml } from '../src/ga4.js'
 import { JobStore } from '../src/db.js'
+import { GA4_MEASUREMENT_ID } from '../src/public.js'
 import { servers, makeConfig, startServer } from './helpers/info-server.js'
-
-vi.mock('../src/public.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/public.js')>()),
-  GA4_MEASUREMENT_ID: 'G-TEST1234',
-}))
 
 afterEach(async () => {
   await Promise.all(
@@ -17,7 +13,7 @@ afterEach(async () => {
   )
 })
 
-const TAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-TEST1234'
+const TAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-N6MX6WSGWF'
 
 async function guideServer() {
   const store = new JobStore(':memory:')
@@ -31,7 +27,11 @@ async function guideServer() {
   return `http://127.0.0.1:${(listener.address() as { port: number }).port}`
 }
 
-describe('Google Analytics 4 tag with a measurement ID set', () => {
+describe('Google Analytics 4 tag with the default measurement ID', () => {
+  it('uses the qa.honeygate.app property ID', () => {
+    expect(GA4_MEASUREMENT_ID).toBe('G-N6MX6WSGWF')
+  })
+
   it('loads before </body> on the public human HTML pages only', async () => {
     const { port } = await startServer(makeConfig())
     const base = `http://127.0.0.1:${port}`
