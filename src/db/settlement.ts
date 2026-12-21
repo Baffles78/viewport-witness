@@ -58,8 +58,6 @@ const UNRESOLVED = "('settling','unknown')"
 // Admission reserves capacity for every payment that may still be collected.
 const RESERVED = "('authorized','settling','unknown')"
 
-const CANONICAL_TX = "CASE WHEN settlement_network LIKE 'eip155:%' THEN lower(trim(settlement_tx)) ELSE trim(settlement_tx) END"
-
 /** EVM hashes are case-insensitive hex; Solana signatures are case-sensitive base58. */
 export function canonicalTransaction(network: string, transaction: string): string {
   const tx = transaction.trim().slice(0, 200)
@@ -79,21 +77,24 @@ export class SettlementStore {
   migrate(): void {
     this.conn.exec(`CREATE TABLE IF NOT EXISTS settlement_receipts (
       transaction_id TEXT PRIMARY KEY, network TEXT NOT NULL, job_id TEXT NOT NULL, recorded_at INTEGER NOT NULL)`)
-    this.conn.exec(`INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at)
-      SELECT ${CANONICAL_TX},
-        COALESCE(settlement_network, ''), id, COALESCE(settlement_updated_at, created_at)
-      FROM jobs WHERE settlement_tx IS NOT NULL ORDER BY created_at ASC`)
-    // Legacy rows that share one transaction: none of them is proven paid on
-    // its own, so all are withheld as unknown for an operator to reconcile.
-    // The transaction moves into the note (evidence kept, and the rows no
-    // longer conflict on the next start).
-    const conflicts = this.conn.prepare(`UPDATE jobs SET settlement_state = 'unknown',
-        settlement_note = 'settle_transaction_conflict:' || settlement_tx, settlement_tx = NULL, settlement_updated_at = ?,
-        status = CASE WHEN status = 'complete' THEN 'payment_pending' ELSE status END
-      WHERE settlement_state = 'settled' AND ${CANONICAL_TX} IN (
-        SELECT ${CANONICAL_TX} FROM jobs WHERE settlement_tx IS NOT NULL GROUP BY ${CANONICAL_TX} HAVING COUNT(*) > 1)`).run(Date.now())
-    if (Number(conflicts.changes) > 0) {
-      console.error(`[payment] ${Number(conflicts.changes)} settled job(s) share a transaction; held for reconciliation`)
+    // Backfill in JS so legacy rows are canonicalized exactly like new ones.
+    // Rows are never changed here: legacy settled reports were already
+    // delivered under upfront settlement, so a shared transaction is only
+    // reported for the operator (see docs/PAID-ADMISSION-RECOVERY.md).
+    const legacy = this.conn
+      .prepare('SELECT id, settlement_network, settlement_tx, settlement_updated_at, created_at FROM jobs WHERE settlement_tx IS NOT NULL ORDER BY created_at ASC')
+      .all() as Array<{ id: string; settlement_network: string | null; settlement_tx: string; settlement_updated_at: number | null; created_at: number }>
+    const insert = this.conn.prepare(
+      'INSERT OR IGNORE INTO settlement_receipts (transaction_id, network, job_id, recorded_at) VALUES (?, ?, ?, ?)',
+    )
+    const conflicts: string[] = []
+    for (const row of legacy) {
+      const tx = canonicalTransaction(row.settlement_network ?? '', row.settlement_tx)
+      insert.run(tx, row.settlement_network ?? '', row.id, row.settlement_updated_at ?? row.created_at)
+      if (this.transactionOwner(tx) !== row.id) conflicts.push(row.id)
+    }
+    if (conflicts.length > 0) {
+      console.error(`[payment] ${conflicts.length} legacy job(s) share a settlement transaction with an earlier job: ${conflicts.slice(0, 20).join(', ')}`)
     }
     // Every payment identity ever admitted, kept after its job is deleted, so
     // a released (uncharged) payment can never be admitted and charged later.

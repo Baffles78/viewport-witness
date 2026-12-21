@@ -30,6 +30,7 @@ import { reportDeliverable } from '../src/payment/delivery.js'
 import type { JobRecord } from '../src/types.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
 import { makeReport } from './helpers/qa-report-fixtures.js'
+import { reportResponse } from '../src/api/browser-report-response.js'
 
 function rng(seed: number): () => number {
   let a = seed >>> 0
@@ -56,9 +57,21 @@ const coverage = {
   crashMidSettle: 0, cleanupDeleted: 0, expiredRelease: 0, heldThroughCleanup: 0, readmitAfterDelete: 0, corruptedHeld: 0,
 }
 
+/** Valid JSON that cannot build a buyer response (limited coverage plus a null finding). */
+function damagedReport(id: string) {
+  const base = makeReport({ id })
+  return {
+    ...base,
+    viewports: Object.fromEntries(Object.entries(base.viewports).map(([v, r]) =>
+      [v, { ...r, scanCoverage: { complete: false, blockedRequests: 1, reasons: ['url_policy'] } }])),
+    diagnosis: { ...base.diagnosis, findings: [null] },
+  }
+}
+
 function readable(file: string | null | undefined): boolean {
   try {
-    return Boolean(file) && Boolean(JSON.parse(readFileSync(file!, 'utf8')))
+    // Readable means the buyer's response can actually be built from it.
+    return Boolean(file) && Boolean(JSON.stringify(reportResponse(JSON.parse(readFileSync(file!, 'utf8')), '0')))
   } catch {
     return false
   }
@@ -252,13 +265,18 @@ async function sequence(seed: number, steps: number, dir: string): Promise<void>
         expect(again.admitted, `seed ${seed} after readmit of ${original}: C9`).toBe(false)
         break
       }
-      case 'corrupt':
-        // The held report is damaged before its settle: it must never be charged.
-        if (job.status === 'payment_pending' && job.settlementState === 'authorized' && job.reportPath) {
-          writeFileSync(job.reportPath, '{not json')
+      case 'corrupt': {
+        // A held report is damaged before its settle: it must never be charged.
+        const held = ids.map((jobId) => store.getJob(jobId)!).filter((j) =>
+          j && j.status === 'payment_pending' && j.settlementState === 'authorized' && j.reportPath)
+        if (held.length) {
+          const target = pick(held)
+          writeFileSync(target.reportPath!, random() < 0.5 ? '{not json' : JSON.stringify(damagedReport(target.id)))
           coverage.corruptedHeld++
+          await settlement.settleFinishedJob(target.id) // the sweep reaches it next
         }
         break
+      }
       case 'cleanup': {
         // Storage ceiling of zero: cleanup deletes every job it is allowed to.
         const before = new Map(ids.map((jobId) => [jobId, store.getJob(jobId)?.settlementState ?? null]))

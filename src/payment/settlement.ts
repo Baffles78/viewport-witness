@@ -18,6 +18,7 @@ import { isSignature } from '@solana/kit'
 import { describePayment } from './identity.js'
 import { AUTHORIZATION_EXPIRED } from './delivery.js'
 import { readReportFile } from '../report-reader.js'
+import { reportResponse } from '../api/browser-report-response.js'
 import path from 'node:path'
 
 export { AUTHORIZATION_EXPIRED }
@@ -106,9 +107,17 @@ export function createJobSettlement(
   settler: Settler | null,
   { timeoutMs = 30_000, now = Date.now, screenshotsDir }: { timeoutMs?: number; now?: () => number; screenshotsDir?: string } = {},
 ): JobSettlement {
-  // The report must read back exactly as it would be served, right before each claim.
-  const reportReadable = (job: JobRecord): Promise<boolean> =>
-    readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.'))).then(() => true, () => false)
+  // The report must read back and build the exact response the buyer will
+  // get (HTTP and MCP share reportResponse), right before each claim.
+  const reportReadable = async (job: JobRecord): Promise<boolean> => {
+    try {
+      const report = await readReportFile(job, screenshotsDir ?? path.dirname(path.dirname(job.reportPath ?? '.')))
+      JSON.stringify(reportResponse(report, '0'))
+      return true
+    } catch {
+      return false
+    }
+  }
   const settleFinishedJob = async (jobId: string): Promise<SettlementOutcome> => {
     const job = store.getJob(jobId)
     if (!job || job.settlementState !== 'authorized') return 'none'

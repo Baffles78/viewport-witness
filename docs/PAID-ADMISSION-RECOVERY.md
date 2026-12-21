@@ -152,9 +152,12 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   only, for good: a `settlement_receipts` table (EVM hashes lower-cased,
   Solana signatures kept as is) is written in the same transaction as the
   settlement and outlives job retention. Existing settled rows are backfilled
-  at start-up. Legacy settled rows that share one transaction are all moved to
-  `unknown` (`settle_transaction_conflict:<tx>`, the transaction kept in the
-  note) and withheld for the operator, who can assign it to one job.
+  at start-up, canonicalized in code exactly like new receipts. Legacy rows are
+  never changed: they were settled and delivered under the old upfront flow.
+  If legacy rows share a transaction, the first keeps the receipt and start-up
+  logs the others (`[payment] N legacy job(s) share a settlement transaction`).
+  Before releasing this change, check the production log line (expected: none)
+  and reconcile any by hand.
 - Every admitted payment identity is kept in `payment_identities` after its
   job is deleted. A payment already used for an earlier request, even one that
   was released uncharged, gets 409 `payment_already_used`; the buyer retries
@@ -168,8 +171,10 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   leaves. A settle stopped there was provably never sent and is released
   unpaid; any later failure stays `unknown`.
 - Right before every settle claim (worker and sweep) the report is read back
-  with the same size and structure checks used to serve it. A report that
-  cannot be read is released unpaid (`report_unreadable`).
+  with the same size and structure checks used to serve it, and the buyer's
+  response is built from it (the HTTP and MCP report response). A report that
+  cannot be read or turned into that response is released unpaid
+  (`report_unreadable`).
 - `settlement_note` stores only locally defined reasons (`settle_timeout`,
   `settle_exception`, `settle_not_success:<code>` where `<code>` is a known x402
   reason or `unspecified`). Facilitator text is never stored, because some

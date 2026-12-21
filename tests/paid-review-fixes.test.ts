@@ -423,27 +423,42 @@ describe('fourth review', () => {
     expect(store.getJob(jobId)?.settlementNote).toBe('settle_not_success:unspecified')
   })
 
-  it('withholds legacy jobs that share one transaction, once, keeping the evidence', () => {
+  it('reports legacy rows sharing one transaction without changing them, and keeps it to one owner', () => {
     const conn = (store as unknown as { conn: { prepare(s: string): { run(...a: unknown[]): void } } }).conn
-    const legacy = [id(), id()]
+    const legacy = [id(), id(), id()]
+    const variants = [TX, `\t${TX.toUpperCase().replace('0X', '0x')}\n`, ` ${TX} `]
     legacy.forEach((jobId, i) => {
       store.createJob({ id: jobId, url: 'https://example.com', idempotencyKey: null, paymentId: `pid_l${i}`, expiresAt: Date.now() + 1e6 })
       store.updateJobStatus(jobId, 'complete', { reportPath: path.join(dir, jobId, 'report.json') })
       conn.prepare("UPDATE jobs SET settlement_state = 'settled', settlement_network = ?, settlement_tx = ? WHERE id = ?")
-        .run(NET, i ? TX.toUpperCase().replace('0X', '0x') : TX, jobId)
+        .run(NET, variants[i], jobId)
     })
-    const dbFile = path.join(dir, 'vw.db')
-    for (let reopen = 0; reopen < 2; reopen++) {
-      store.close()
-      store = new JobStore(dbFile)
-      store.init()
-      for (const jobId of legacy) {
-        expect(store.getJob(jobId)).toMatchObject({ settlementState: 'unknown', status: 'payment_pending', settlementTx: null })
-        expect(store.getJob(jobId)?.settlementNote?.toLowerCase()).toBe(`settle_transaction_conflict:${TX}`)
-      }
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    store.close()
+    store = new JobStore(path.join(dir, 'vw.db'))
+    store.init()
+    expect(logged.mock.calls.flat().join(' ')).toContain('2 legacy job(s) share a settlement transaction')
+    for (const jobId of legacy) expect(store.getJob(jobId)).toMatchObject({ settlementState: 'settled', status: 'complete' })
+    expect(store.settlement.transactionUsedBy(NET, `  ${TX.toUpperCase().replace('0X', '0x')}\t`, 'new-job')).toBe(legacy[0])
+    const { jobId } = admit()
+    makeUnknown(store, jobId)
+    expect(store.recordSettlement(jobId, { network: NET, transaction: TX })).toBe(false)
+  })
+
+  it('never charges for a report that reads but cannot build the buyer response', async () => {
+    const { jobId } = admit()
+    const base = makeReport({ id: jobId })
+    const damaged = {
+      ...base,
+      viewports: Object.fromEntries(Object.entries(base.viewports).map(([v, r]) =>
+        [v, { ...r, scanCoverage: { complete: false, blockedRequests: 1, reasons: ['url_policy'] } }])),
+      diagnosis: { ...base.diagnosis, findings: [null] },
     }
-    // The operator can assign the transaction to exactly one of them.
-    expect(store.recordSettlement(legacy[0]!, { network: NET, transaction: TX })).toBe(true)
-    expect(store.recordSettlement(legacy[1]!, { network: NET, transaction: TX })).toBe(false)
+    writeReport(jobId, JSON.stringify(damaged))
+    completed(jobId)
+    const settle = vi.fn(async () => ({ success: true, transaction: TX, network: NET }))
+    expect(await settleOnce(jobId, { settle })).toBe('released')
+    expect(settle).not.toHaveBeenCalled()
+    expect(store.getJob(jobId)).toMatchObject({ settlementState: 'released', error: 'report_unreadable' })
   })
 })
