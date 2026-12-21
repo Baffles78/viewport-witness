@@ -5,7 +5,7 @@ success"), refined the same day to "middle" (owner reply "middel": "charge for a
 clear pass or fail, and make an unclear result free ... you pay when you get an
 answer"). The charge follows whether the buyer got a definite answer, not the
 label alone: PASS, FAIL and a security-gate scan with any confirmed finding are
-charged; a completed check that reached no conclusion is not (its report is
+charged when their payment settles; a completed check that reached no conclusion is not (its report is
 delivered free). `src/payment/charge-class.ts` is the one place that decides. Verified offline against the real pinned x402 2.32.0 packages with a
 scripted facilitator, including seeded randomized event sequences. Not yet
 verified with a funded payment on either rail.
@@ -39,8 +39,8 @@ These rules hold for every paid job, over HTTP and MCP:
 
    | Report | Decision |
    | --- | --- |
-   | status PASS or FAIL (any product) | charged |
-   | security gate, status INCONCLUSIVE, at least one finding (medium or low only) | charged: the scan found real issues, a definite answer |
+   | status PASS or FAIL (any product) | charged when its payment settles |
+   | security gate, status INCONCLUSIVE, at least one finding (medium or low only) | charged when its payment settles: the scan found real issues, a definite answer |
    | browser check (check, verify, compare) with status INCONCLUSIVE (limited scanner coverage, page not ready, missing viewport or evidence, incomplete baseline comparison), even if one viewport showed a problem: the overall verdict is undetermined | `waived`: free |
    | no explicit PASS, FAIL or INCONCLUSIVE status | never charged, released (withheld) |
 
@@ -97,6 +97,7 @@ seed, replayable with `SEQUENCE_SEED=<seed>`.
 authorized --check complete (definite answer)--> settling --success--> settled      (report delivered)
 authorized --check complete (no conclusion)--> waived                 (never charged, report delivered free)
 authorized --check failed / settlement deadline passed before sending / restart--> released  (never charged)
+settling --guard proves nothing was sent (deadline passed)--> released  (never charged)
 settling --error, timeout, not success, crash--> unknown          (report withheld)
 unknown --operator: settled--> settled
 unknown --operator: unpaid--> rejected                            (never charged)
@@ -135,7 +136,7 @@ The job `status` follows: a paid check that finished waits in
    `paymentOutcome: "authorized"`. No settlement receipt header is sent.
 7. The worker runs the check. Before starting, it refuses work whose
    authorization has already lapsed. On success the report is stored and held
-   (`payment_pending`), then settled (a definite answer) or waived (no conclusion:
+   (`payment_pending`), then sent for settlement if that can happen before the settlement deadline (a definite answer: settled, or `unknown` until confirmed) or waived (no conclusion:
    delivered free, never settled). On failure the job is released unpaid.
 
 ## The signed payment is held in memory only
@@ -233,11 +234,13 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   and reconcile any by hand.
 - Every admitted payment identity is kept in `payment_identities` after its
   job is deleted. A payment already used for an earlier request, even one that
-  was released uncharged, gets 409 `payment_already_used`; the buyer retries
-  with a newly signed payment. Anything else is held
+  was released uncharged, gets 409 `payment_already_used`; the buyer signs a
+  new payment only if the earlier job is confirmed not charged (an earlier job
+  may have been charged and its report since expired: then keep its job ID and
+  do not pay again). Anything else is held
   as `unknown` (`settle_network_mismatch`, `settle_transaction_malformed`,
   `settle_payer_mismatch`, `settle_amount_mismatch`, `settle_transaction_reused`)
-  and the report stays withheld. The reconcile CLI applies the same checks.
+  and the report stays withheld. The reconcile CLI checks only the network, the transaction id format and that no other job used the transaction. It does not verify payer or amount, so before `settled` the operator must prove the transfer belongs to this job (payer and nonce on EVM, the exact signed transaction on Solana).
 - The settle deadline is part of the atomic `authorized -> settling` claim, and
   the clock is read again after the claim and once more by the facilitator
   client after it prepares its auth headers, the last step before the request
@@ -336,7 +339,7 @@ docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> -
   payment cannot start a second job. Waived jobs do not count as paid jobs in
   growth and revenue measures. Cleanup, the archive copy and the late-expiry
   rewrite treat a waived report like a settled one. Web security-gate reports
-  with only medium or low findings keep the label INCONCLUSIVE but are charged,
+  with only medium or low findings keep the label INCONCLUSIVE but are charged when their payment settles,
   because the scan confirmed real issues (a definite answer); page extraction
   reports are always PASS: they are never waived and are charged when their payment settles.
 
@@ -360,11 +363,13 @@ tables and columns) before deploying. Also check the start-up log for
 Rollback is not automatically safe. The previous version serves screenshots
 and diffs without a settlement check, so after a rollback it would serve the
 artifacts of paid jobs that were never charged (authorized, released or
-rejected) and of `unknown` jobs, which may already be paid. A rollback must
-either use a build that keeps the settlement checks on those routes, or first
-remove the artifact directories of the authorized, released and rejected jobs
-and move aside (do not delete) those of `unknown` jobs so they can be restored
-after reconciliation. Rehearse this with the schema step before the release.
+rejected). Its storage cleanup is also not payment-aware, so it can delete the
+report or the database record of a paid job whose payment is `authorized`,
+`settling` or `unknown`, or settled or waived and not yet expired. A rollback
+must therefore use a build that keeps both the settlement checks on the artifact
+routes and payment-aware retention, or wait until no paid job is `authorized`,
+`settling` or `unknown` and remove the artifacts of released and rejected jobs
+first. Moving files aside alone does not protect a job record from cleanup. Rehearse this with the schema step before the release.
 
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its

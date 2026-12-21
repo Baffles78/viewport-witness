@@ -328,6 +328,8 @@ docker tag viewport-witness-viewport-witness:backup-YYYYMMDD viewport-witness-vi
 docker compose up -d
 ```
 
+Paid jobs: do not roll back to a build older than charge on success while any paid job is `authorized`, `settling` or `unknown`, or a settled or waived report is still within retention. The old build serves artifacts without a settlement check and its storage cleanup can delete paid reports and unresolved job records. Roll back only to a build that keeps both the settlement checks and payment-aware retention, or wait until `payment-reconcile-cli list` is empty (see docs/PAID-ADMISSION-RECOVERY.md, rollback).
+
 On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-viewport-witness:latest`,
 `git checkout --detach <sha>`, `systemctl restart viewport-witness`, then repeat the public checks.
 
@@ -337,7 +339,7 @@ On the VPS: `docker tag viewport-witness:rollback-<date>-<sha> viewport-witness-
 
 Paid checks are charged on success: a payment is verified up front and settled only after the
 check completes; a failed check is released unpaid, and a completed check that reached no conclusion is waived
-(settlement state `waived`: never settled, report delivered free). A definite answer is charged when its payment settles (otherwise the job stays `unknown`, below): PASS, FAIL, and a security-gate
+(settlement state `waived`: never settled, report delivered free). A definite answer is charged when its payment settles (if the request was sent and cannot be confirmed the job stays `unknown`, below; if it could not be sent before the settlement deadline it is released unpaid): PASS, FAIL, and a security-gate
 scan with any confirmed finding, even though its status is INCONCLUSIVE when only medium or low findings were found
 (`src/payment/charge-class.ts` is the one place that decides). A completed check whose settlement outcome is
 not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer

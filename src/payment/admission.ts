@@ -135,7 +135,7 @@ export function notAdmittedReply(reason: AdmissionRefusal | 'store_error'): {
       body: {
         error: 'payment_already_used', code: 'payment_already_used',
         detail: 'This payment was already used for an earlier request. If that request was not charged, sign a new ' +
-          'payment to retry. Nothing was charged for this request.',
+          'payment to retry; if it was charged, keep that job ID and do not pay again. Nothing was charged for this request.',
       },
     }
   }

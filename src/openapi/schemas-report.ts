@@ -7,7 +7,7 @@ export const freeReportPaymentProperties = {
     type: 'string',
     const: 'not_charged',
     description:
-      'Present only when the check completed without reaching a conclusion (an INCONCLUSIVE browser check, whose overall verdict is undetermined even if one viewport showed a problem): the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports are charged and omit this field, and so does a security-gate report with INCONCLUSIVE status that confirmed medium or low findings (a definite answer, charged).',
+      'Present only when the check completed without reaching a conclusion (an INCONCLUSIVE browser check, whose overall verdict is undetermined even if one viewport showed a problem): the payment authorization was released and never collected, and this report is delivered free. PASS and FAIL reports omit this field (in paid modes they are charged when their payment settles; test-mode reports are free), and so does a security-gate report with INCONCLUSIVE status that confirmed medium or low findings (a definite answer, charged when its payment settles).',
   },
   paymentDetail: { type: 'string' },
 } as const
