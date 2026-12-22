@@ -23,8 +23,9 @@ def inspect(p):
 
 def transfer(source, destination):
     try:
-        subprocess.run(['rclone', 'copyto', str(source), str(destination)], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        command = ['/usr/bin/python3','/opt/backups/r2-retention-guard.py','upload',str(source),str(destination)] if str(destination).startswith('r2:') else ['rclone','copyto',str(source),str(destination)]
+        subprocess.run(command, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240)
     except (subprocess.SubprocessError, OSError): raise RuntimeError('OFFSITE_TRANSFER_FAILED') from None
 
 def backup(database=DATABASE, work_root=WORK_ROOT, key_path=KEY, destination=DESTINATION, transport=transfer):
@@ -71,6 +72,8 @@ def backup(database=DATABASE, work_root=WORK_ROOT, key_path=KEY, destination=DES
                    'object': target, 'ciphertext_sha256': sha, 'bytes': enc.stat().st_size,
                    'online_sqlite_backup': True, 'full_r2_readback': True, 'authenticated_decryption': True,
                    'restored_integrity': 'ok', 'row_counts': counts}
+        if transport is transfer:
+            subprocess.run(['/usr/bin/python3','/opt/backups/r2-retention-guard.py','prune',target],check=True,timeout=120)
         tmp = work_root / ('receipt-' + stamp + '.tmp')
         with tmp.open('x') as out: json.dump(receipt, out, indent=2); out.write('\n'); out.flush(); os.fsync(out.fileno())
         os.replace(tmp, work_root / 'latest-success.json')

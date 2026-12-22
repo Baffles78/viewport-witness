@@ -30,6 +30,8 @@ the managed release process below.
 5. Build once with `docker compose -f deploy/docker-compose.vps.yml build`.
 6. Start `viewport-witness-egress`, then `viewport-witness`.
 7. Install the Nginx vhost and both Cloudflare snippets, run `nginx -t`, and reload Nginx.
+   The vhost forwards to the release relay on port 3403; on a first, unmanaged instance with no
+   relay, change `proxy_pass` to port 3402. It also needs the paid ingress snippets (see "Paid ingress switch").
 8. Add the proxied Cloudflare DNS record for `qa.honeygate.app`.
 9. Verify origin health, public TLS, payment discovery, 402 behavior, and a paid
    Base Sepolia request before considering mainnet.
@@ -142,6 +144,19 @@ sandbox and the systemd start were not exercised here (no systemd on the test ma
 
 Keep the supervised boot drop-in installed. On the managed host, restarting by
 running Compose can replace a pinned slot or take down the serving container.
+
+## Files that must keep Unix line endings
+
+Install files from a checkout with LF line endings (`.gitattributes` enforces this for `deploy/`
+and `operations/`), so that a hash comparison of the host against this repository means something.
+
+## Host-only dependencies and extras
+
+- `operations/backup_sqlite.py` uploads and prunes R2 copies through
+  `/opt/backups/r2-retention-guard.py`, which is shared host tooling outside this repository.
+  Install `viewport-witness-backup.service.d/95-r2-backup-guard.conf` with the backup unit.
+- `viewport-witness-pilot-public.service` and `.timer` run `operations/pilot_public_reply_notify.py`
+  from `/opt/viewport-witness-pilot`. The script does nothing after 7 December 2026.
 
 ## Retiring an unmanaged instance
 

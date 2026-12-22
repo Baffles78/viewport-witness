@@ -32,6 +32,10 @@ class BackupTests(unittest.TestCase):
   with patch.dict(os.environ, {'SERVICE_RESULT':'timeout'}), patch('subprocess.run') as call:
    runpy.run_path(str(pathlib.Path(__file__).with_name('report_backup_failure.py')))
    self.assertEqual(call.call_count,1);self.assertEqual(call.call_args.args[0][1],'viewport-witness-backup')
+ def test_r2_uploads_go_through_the_retention_guard(self):
+  with patch.object(m.subprocess,'run') as call:
+   m.transfer('local','r2:bucket/object');m.transfer('r2:bucket/object','local')
+  self.assertEqual(call.call_args_list[0].args[0][1:3],['/opt/backups/r2-retention-guard.py','upload']);self.assertEqual(call.call_args_list[1].args[0][:2],['rclone','copyto'])
  def test_success_hook_is_silent(self):
   with patch.dict(os.environ, {'SERVICE_RESULT':'success'}), patch('subprocess.run') as call:
    runpy.run_path(str(pathlib.Path(__file__).with_name('report_backup_failure.py')))

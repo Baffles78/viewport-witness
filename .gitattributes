@@ -1,1 +1,4 @@
 deploy/serve-exclusive.sh text eol=lf
+# Host files are compared by hash; a Windows checkout must not turn them into CRLF.
+deploy/** text eol=lf
+operations/** text eol=lf
