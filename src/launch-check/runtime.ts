@@ -6,15 +6,19 @@ import { WorkerRunner } from '../worker/runner.js'
 import { RetentionManager } from '../retention.js'
 import { readBrowserReport } from '../report-reader.js'
 import { resolvePublicAddresses } from '../ssrf.js'
+import type { PassiveOmissions } from '../report-coverage.js'
 import { VIEWPORT_NAMES } from '../types.js'
-import { LaunchOrders } from './orders.js'
+import { LaunchOrders, type LaunchOrder } from './orders.js'
 import { LaunchStripe, type LaunchStripeConfig } from './stripe.js'
 import { verifyOwnership } from './ownership.js'
 import { passiveCheck } from './passive.js'
 import { checkOwnedBundles } from './bundles.js'
 
+const scanReservationBytes = 24 * 1024 ** 2
+const scanDeadlineMs = 10 * 60_000
+
 export interface LaunchEvidence {
-  viewports: Array<{ name: string; width: number; height: number; overflow: boolean; axe: Array<{ id: string; description: string }> }>
+  viewports: Array<{ name: string; width: number; height: number; overflow: boolean; omissions?: PassiveOmissions; axe: Array<{ id: string; description: string }> }>
   security: Awaited<ReturnType<typeof passiveCheck>>
   bundle: Awaited<ReturnType<typeof checkOwnedBundles>>
 }
@@ -42,6 +46,9 @@ export class LaunchRuntime {
   private readonly runner: WorkerRunner
   private readonly retention: RetentionManager
   private readonly lifetime: number
+  private readonly reportCapacity: number
+  private workerIncident = false
+  private nextFailedCleanup = 0
   private timer?: NodeJS.Timeout
   private task?: Promise<void> | undefined
   private readonly shutdown = new AbortController()
@@ -54,9 +61,9 @@ export class LaunchRuntime {
     this.screenshots = path.join(dir, 'reports')
     this.lifetime = cfg.RETENTION_DAYS * 24 * 3600_000
     this.runner = new WorkerRunner(this.jobStore, this.screenshots,
-      cfg.WORKER_TIMEOUT_MS, 'test', null, null, true)
-    this.retention = new RetentionManager(this.jobStore, this.screenshots,
-      Math.min(cfg.MAX_STORAGE_GB, 0.2) * 1024 ** 3)
+      cfg.WORKER_TIMEOUT_MS, 'test', null, null, { wrapper: cfg.LAUNCH_CHECK_BROWSER_WRAPPER })
+    this.reportCapacity = Math.min(cfg.MAX_STORAGE_GB, 0.2) * 1024 ** 3
+    this.retention = new RetentionManager(this.jobStore, this.screenshots, this.reportCapacity, false)
   }
 
   static async start(cfg: Config): Promise<LaunchRuntime | null> {
@@ -66,7 +73,15 @@ export class LaunchRuntime {
     const runtime = new LaunchRuntime(cfg, launchStripeConfig(cfg), dir)
     try {
       await runtime.retention.runCleanup()
-      if (runtime.stripe) await runtime.runner.start()
+      if (runtime.stripe) {
+        for (const job of runtime.jobStore.listJobsByStatuses(['running']))
+          runtime.jobStore.markJobRetryable(job.id)
+        try {
+          await runtime.runner.start()
+        } catch {
+          console.error('[launch-check] error: owner browser failed to start; checkout is paused')
+        }
+      }
       runtime.retention.startAutoCleanup(60_000)
       runtime.timer = setInterval(() => runtime.sweep(), 2000)
       runtime.timer.unref()
@@ -87,33 +102,55 @@ export class LaunchRuntime {
     this.jobStore.close()
   }
 
+  private async reportSlots(): Promise<number> {
+    const written = await this.retention.getTotalStorageBytes()
+    return Math.floor((this.reportCapacity - written) / scanReservationBytes)
+  }
+
+  async admitCheckout(order: LaunchOrder): Promise<boolean> {
+    return this.runner.isHealthy() && this.orders.admitCheckout(order, await this.reportSlots())
+  }
+
+  async reserveScan(order: LaunchOrder, key: string) {
+    const slots = this.runner.isHealthy() ? await this.reportSlots() : 0
+    return this.orders.reserve(order, key, Date.now(), slots)
+  }
+
   sweep(): void {
     if (!this.stripe || this.task || this.shutdown.signal.aborted) return
     this.task = this.advance().catch(() => {
-      console.warn('[launch-check] report processing will retry')
+      console.error('[launch-check] error: report processing will retry')
     }).finally(() => { this.task = undefined })
   }
 
   private async advance(): Promise<void> {
+    await this.advanceRefund()
+    await this.cleanupFailedScans()
     this.orders.prune(Date.now(), this.lifetime)
     this.runner.recoverQueuedJobs()
     const attempt = this.orders.next()
+    const healthy = this.runner.isHealthy()
+    if (healthy) this.workerIncident = false
+    else if (!this.workerIncident) {
+      this.workerIncident = true
+      console.error('[launch-check] error: owner browser unavailable; queued scans expire and restore credits')
+    }
     if (!attempt) return
     const order = this.orders.get(attempt.order_id)
-    if (order?.state !== 'paid' || Date.now() >= attempt.created + 10 * 60_000) {
-      this.orders.finish(attempt.id, null)
+    if (order?.state !== 'paid' || Date.now() >= attempt.created + scanDeadlineMs) {
+      await this.failScan(attempt.id, 'The report did not start within the allowed window or payment was reversed.')
       return
     }
 
     const job = this.jobStore.getJob(attempt.id)
-    if (!job) {
-      if (!this.runner.isHealthy()) return
+    if (!job || job.status === 'queued' || job.status === 'retryable') {
+      if (!healthy) return
       if (!(await verifyOwnership(order.url, order.challenge))) {
-        this.orders.finish(attempt.id, null)
+        await this.failScan(attempt.id, 'The site ownership record is unavailable.')
         return
       }
       if (this.orders.get(order.id)?.state !== 'paid') return
-      this.jobStore.createJob({
+      if (!job) this.jobStore.createJob({
         id: attempt.id, url: order.url, idempotencyKey: null,
         expiresAt: attempt.created + this.lifetime,
       })
@@ -121,7 +158,7 @@ export class LaunchRuntime {
       return
     }
     if (job.status === 'failed') {
-      this.orders.finish(attempt.id, null)
+      await this.failScan(attempt.id, 'The browser could not finish the page checks.')
       return
     }
     if (job.status !== 'complete') return
@@ -136,6 +173,7 @@ export class LaunchRuntime {
           || new URL(entry.finalUrl).origin !== url.origin)
           throw new Error('incomplete_viewport')
         return { name, ...entry.dimensions, overflow: entry.overflowDetected,
+          ...(entry.passiveOmissions ? { omissions: entry.passiveOmissions } : {}),
           axe: entry.accessibility.violations.map(({ id, description }) => ({ id, description })) }
       })
       const resolver: typeof resolvePublicAddresses = (host) => host === url.hostname
@@ -147,8 +185,46 @@ export class LaunchRuntime {
       const evidence: LaunchEvidence = { viewports, security, bundle }
       this.shutdown.signal.throwIfAborted()
       this.orders.finish(attempt.id, JSON.stringify(evidence))
-    } catch {
-      if (!this.shutdown.signal.aborted) this.orders.finish(attempt.id, null)
+    } catch (error) {
+      if (!this.shutdown.signal.aborted) await this.failScan(attempt.id,
+        error instanceof Error && error.message === 'incomplete_viewport'
+          ? 'One or more browser views could not be measured within the safe page limits.'
+          : 'The passive release or script checks could not finish.')
     }
   }
+  private async cleanupFailedScans(): Promise<void> {
+    if (Date.now() < this.nextFailedCleanup) return
+    this.nextFailedCleanup = Date.now() + 60_000
+    for (const id of this.orders.failedScanIds()) {
+      const job = this.jobStore.getJob(id)
+      if (job && job.status !== 'running') await this.retention.discardJob(id)
+    }
+  }
+
+  private async failScan(id: string, reason: string): Promise<void> {
+    this.orders.finish(id, null, reason)
+    if (this.jobStore.getJob(id)?.status !== 'running') await this.retention.discardJob(id)
+  }
+
+  private async advanceRefund(): Promise<void> {
+    if (!this.stripe || this.shutdown.signal.aborted) return
+    const refund = this.orders.refunds.claim()
+    if (!refund) return
+    const refundable = this.orders.get(refund.order_id)?.state === 'paid'
+    try {
+      const shouldFind = !refund.stripe_id && (!refundable || Date.now() - refund.created >= 22 * 3600_000)
+      const result = shouldFind ? await this.stripe.findRefund(refund) : await this.stripe.refund(refund)
+      if (!result) {
+        this.orders.refunds.observe(refund.order_id, null, 'needs_review')
+        console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
+        return
+      }
+      this.orders.finishRefund(refund, result.id, result.status, result.failed)
+      if (result.status === 'needs_review')
+        console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
+    } catch {
+      console.warn('[launch-check] refund outcome unconfirmed', refund.order_id)
+    }
+  }
+
 }

@@ -134,12 +134,18 @@ describe('Google Analytics 4 tag', () => {
     expect(conf).toContain(`default "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";`)
   })
 
-  it('gives the page policy to the four HTML pages only; every other route keeps the default', () => {
+  it('gives the GA4 page policy only to the four existing HTML pages', () => {
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8').replace(/\r\n/g, '\n')
     const map = conf.match(/map \$uri \$viewport_witness_csp \{\n([\s\S]*?)\n\}/)?.[1] ?? ''
     const rules = map.split('\n').filter(Boolean)
-    // One page rule plus the default: nothing else can relax the policy.
-    expect(rules).toHaveLength(2)
+    expect(rules).toHaveLength(3)
+    const launch = new RegExp(rules[1]!.match(/^\s*~\*(\S+)\s/)![1]!, 'i')
+    for (const path of ['/launch-check', '/launch-check/terms', '/Launch-Check/orders/screenshot'])
+      expect(launch.test(path), path).toBe(true)
+    expect(launch.test('/launch-check-other')).toBe(false)
+    expect(rules[1]).toContain("img-src 'self'")
+    expect(rules[1]).toContain("form-action 'self' https://checkout.stripe.com")
+    expect(rules[1]).not.toContain('script-src')
     const pages = new RegExp(rules[0]!.match(/^\s*~(\S+)\s/)![1]!)
     const html = ['/agents', '/quickstart', '/samples/example/', '/samples/release-demo/']
     for (const path of html) expect(pages.test(path), path).toBe(true)
@@ -159,6 +165,9 @@ describe('Google Analytics 4 tag', () => {
       '/samples/release-demo/proof.json',
       '/agents/x',
     ]
-    for (const path of strict) expect(pages.test(path), path).toBe(false)
+    for (const path of strict) {
+      expect(pages.test(path), path).toBe(false)
+      expect(launch.test(path), path).toBe(false)
+    }
   })
 })

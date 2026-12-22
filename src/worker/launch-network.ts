@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from 'playwright'
 import { resolvePublicAddresses, validateUrl } from '../ssrf.js'
 import { requestPinned } from '../web-products.js'
-import { MAX_BROWSER_REQUESTS, MAX_BROWSER_RESPONSE_BYTES, type ScanRestriction } from '../report-coverage.js'
+import { MAX_BROWSER_REQUESTS, MAX_BROWSER_RESPONSE_BYTES, type PassiveOmission, type ScanRestriction } from '../report-coverage.js'
 import type { BrowserObservation } from './browser-observation.js'
 
 /** Serve bounded, pinned public GET responses to the owner-report browser. */
@@ -13,7 +13,10 @@ export async function installLaunchNetwork(
   let bytes = 0
   let pending = 0
   const waiters: Array<() => void> = []
-  await context.routeWebSocket('**/*', async (socket) => socket.close())
+  await context.routeWebSocket('**/*', async (socket) => {
+    observations.omit('websocket')
+    await socket.close()
+  })
   await context.route('**/*', async (route) => {
     const request = route.request()
     const target = new URL(request.url())
@@ -23,11 +26,18 @@ export async function installLaunchNetwork(
     }
     if (++count > MAX_BROWSER_REQUESTS || bytes >= MAX_BROWSER_RESPONSE_BYTES)
       return block('request_limit')
-    if (request.method() !== 'GET' || !validateUrl(target.href).valid) return block('url_policy')
-    if (request.isNavigationRequest() && target.origin !== origin) return block('url_policy')
+    if (!validateUrl(target.href).valid) return block('url_policy')
+    const omit = async (reason: PassiveOmission): Promise<void> => {
+      observations.omit(reason)
+      await route.abort('blockedbyclient').catch(() => undefined)
+    }
+    if (request.method() !== 'GET') return omit('non_get_request')
     // The test browser reads only resources loaded in the owner page's frame tree.
     try {
-      if (request.frame().page() !== page) return await block('url_policy')
+      const frame = request.frame()
+      if (frame.page() !== page) return await block('url_policy')
+      if (request.isNavigationRequest() && target.origin !== origin)
+        return await (frame === page.mainFrame() ? block('url_policy') : omit('third_party_frame'))
     } catch {
       return block('url_policy')
     }

@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { chromium, type Browser } from 'playwright'
+import { launchBrowserOptions, type LaunchBrowserOptions } from './launch-browser-options.js'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
@@ -37,7 +38,7 @@ export class WorkerRunner {
     private readonly paymentMode: string,
     archive: ArchiveManager | null = null,
     private readonly settlement: JobSettlement | null = null,
-    private readonly ownerReportsOnly = false,
+    private readonly ownerBrowser: LaunchBrowserOptions | null = null,
   ) {
     this.secondaryArchive = new SecondaryArchive(archive)
   }
@@ -48,7 +49,7 @@ export class WorkerRunner {
     const recoverable = this.store.listJobsByStatuses(['queued', 'running', 'retryable'])
     for (const job of recoverable) {
       if (job.status === 'running') this.store.markJobRetryable(job.id)
-      this.queue.push({ jobId: job.id, paymentMode: this.paymentMode })
+      if (!this.ownerBrowser) this.queue.push({ jobId: job.id, paymentMode: this.paymentMode })
     }
     if (this.queue.length > 0) void this.processNext()
   }
@@ -56,6 +57,7 @@ export class WorkerRunner {
   private async ensureBrowser(): Promise<void> {
     if (this.browser?.isConnected() || this.shuttingDown) return
     this.browserLaunch ??= chromium.launch({
+      ...(this.ownerBrowser ? launchBrowserOptions(this.ownerBrowser) : {}),
       headless: true,
       timeout: 15_000,
       args: [
@@ -79,8 +81,7 @@ export class WorkerRunner {
     }
   }
 
-  // The existing queue sweep attempts recovery even when the browser is not
-  // ready. Do not consume durable queued jobs before the replacement connects.
+  // Keep durable jobs queued until a replacement browser connects.
   private async recoverBrowser(): Promise<void> {
     if (this.browserLaunch || this.shuttingDown) return
     try {
@@ -177,15 +178,13 @@ export class WorkerRunner {
     }
   }
 
-  /**
-   * Pick up durable queued work that is not in memory, for example a payment an
-   * operator reconciled as settled while the service was running.
-   */
+  // Pick up durable agent API jobs that are outside the in-memory queue.
   recoverQueuedJobs(): number {
     if (!this.isHealthy()) {
       void this.recoverBrowser()
       return 0
     }
+    if (this.ownerBrowser) return 0
     let added = 0
     for (const job of this.store.listJobsByStatuses(['queued'])) {
       if (this.currentJobId === job.id || this.queue.some((item) => item.jobId === job.id)) continue
@@ -318,7 +317,7 @@ export class WorkerRunner {
       signal,
       checks,
       2,
-      this.ownerReportsOnly ? new URL(job.url).origin : undefined,
+      this.ownerBrowser ? new URL(job.url).origin : undefined,
     )
     // A paid check where no viewport ran at all did none of the work: fail it so it is not charged.
     if (job.settlementState === 'authorized' && Object.keys(viewportResults).length === 0) throw new Error('no_viewport_completed')

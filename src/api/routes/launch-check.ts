@@ -41,7 +41,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     return value
   }
   const orderPage = (res: Response, item: LaunchOrder, message?: string, status = 200): void => {
-    html(res, launchOrderPage(item, runtime.orders.list(item.id), !!runtime.stripe, message), status)
+    html(res, launchOrderPage(item, runtime.orders.list(item.id), !!runtime.stripe, message, runtime.orders.refunds.get(item.id)), status)
   }
   const limited = (req: Request, action: string, limit: number): boolean =>
     !rate.take(action + ':' + (req.ip ?? req.socket.remoteAddress ?? 'unknown'), limit)
@@ -69,7 +69,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
         const result = handleLaunchWebhook(runtime.orders, req.body,
           req.get('Stripe-Signature'), runtime.billing.signingSecret)
         if (result === 'paid') track('launch_paid')
-        res.sendStatus(result === 'invalid' ? 400 : 200)
+        res.sendStatus(result === 'invalid' ? 400 : result === 'hold' ? 503 : 200)
       } catch (error) {
         next(error)
       }
@@ -166,6 +166,10 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       orderPage(res, item, 'Use the final public page address. Owner reports require a page that loads without redirecting.', 422)
       return
     }
+    if (!(await runtime.admitCheckout(item))) {
+      orderPage(res, item, 'The report service is busy. Try again later.', 503)
+      return
+    }
     try {
       const session = await runtime.stripe.checkout(item)
       if (runtime.orders.bindCheckout(item.id, session.id)) track('launch_checkout_start')
@@ -195,7 +199,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       return
     }
     const prior = runtime.orders.list(item.id)
-    if (!runtime.orders.reserve(item, key.data)) {
+    if (!(await runtime.reserveScan(item, key.data))) {
       orderPage(res, item, 'No scan slot is available. Check your credits or try again shortly.', 409)
       return
     }
@@ -203,6 +207,18 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     runtime.sweep()
     res.redirect(303, orderPath(item.id))
   }))
+
+  router.post(orderRoute + '/refund', (req, res) => {
+    const item = order(req, res)
+    if (!item) return
+    if (!runtime.stripe || limited(req, 'refund', 8)) { res.sendStatus(429); return }
+    if (!runtime.orders.requestRefund(item)) {
+      orderPage(res, item, 'A refund is available for unused credits after any running scan finishes.', 409)
+      return
+    }
+    runtime.sweep()
+    res.redirect(303, orderPath(item.id))
+  })
 
   router.get(reportRoute, (req, res) => {
     const item = order(req, res)

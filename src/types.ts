@@ -158,6 +158,7 @@ export interface LayoutDetails {
 export interface ViewportResult {
   captureReadiness?: CaptureReadiness
   scanCoverage?: import('./report-coverage.js').ScanCoverage
+  passiveOmissions?: import('./report-coverage.js').PassiveOmissions
   javascriptErrorCount?: number
   annotations?: import('./worker/annotations.js').ScreenshotAnnotations
   viewport: Viewport

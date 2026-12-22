@@ -4,6 +4,9 @@ export const MAX_BROWSER_REQUESTS = 100
 export const MAX_BROWSER_RESPONSE_BYTES = 15 * 1024 * 1024
 export type ScanRestriction =
   'request_limit' | 'response_limit' | 'redirect_limit' | 'url_policy' | 'validation_error'
+export type PassiveOmission = 'non_get_request' | 'third_party_frame' | 'websocket'
+export type PassiveOmissions = Partial<Record<PassiveOmission, number>>
+
 export interface ScanCoverage {
   complete: boolean
   blockedRequests: number

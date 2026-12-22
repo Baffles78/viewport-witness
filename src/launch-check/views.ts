@@ -1,3 +1,5 @@
+import type { PassiveOmission } from '../report-coverage.js'
+import type { LaunchRefund } from './refunds.js'
 import { randomUUID } from 'node:crypto'
 import type { LaunchOrder, LaunchScan } from './orders.js'
 import { plans } from './orders.js'
@@ -50,7 +52,7 @@ export function launchHome(result?: Awaited<ReturnType<typeof passiveCheck>>, ur
   ${error ? `<p role="alert">${escape(error)}</p>` : ''}</section>${score}
   <section class="panel"><h2>Full owner report</h2>
   <p>See your page at three widths, including 375px. Get accessibility findings, release checks,
-  redacted bundle findings and prompts you can paste into your coding tool.</p>
+  redacted bundle findings and prompts you can paste into your coding tool. The browser skips third-party embeds, live connections and requests that could change data.</p>
   <form method="post" action="/launch-check/orders">${urlField(url?.href).replaceAll('id="url"', 'id="order-url"').replaceAll('for="url"', 'for="order-url"')}
   <div class="offer-list">
   <div class="offer"><h3>Single report</h3><p class="price">$19</p>
@@ -60,15 +62,20 @@ export function launchHome(result?: Awaited<ReturnType<typeof passiveCheck>>, ur
   </form></section>`)
 }
 
-export function launchOrderPage(order: LaunchOrder, scans: LaunchScan[], billing: boolean, message?: string): string {
+export function launchOrderPage(order: LaunchOrder, scans: LaunchScan[], billing: boolean, message?: string, refund?: LaunchRefund | null): string {
   const url = '/launch-check/orders/' + order.id
   const plan = plans[order.plan]
   const remaining = plan.scans - scans.filter(({ state }) => state !== 'failed').length
   const records = scans.map((scan) => scan.state === 'complete'
     ? scan.evidence ? `<li><a href="${url}/reports/${scan.id}">View report</a></li>` : '<li>Report expired</li>'
-    : scan.state === 'failed' ? '<li>Scan incomplete. Its credit was returned.</li>' : '<li>Scan in progress</li>').join('')
+    : scan.state === 'failed' ? `<li>Scan incomplete. Its credit was returned. ${escape(scan.evidence ?? '')}</li>` : '<li>Scan in progress</li>').join('')
   let body: string
-  if (order.state === 'revoked') body = '<p>Payment was reversed. This order is closed.</p>'
+  if (refund) {
+    const status = refund.status === 'succeeded'
+      ? 'Your unused credits were refunded.'
+      : refund.status === 'needs_review' ? 'Your refund needs follow-up.' : 'Your refund is being processed.'
+    body = `<h2>Refund</h2><p>${status}</p>${order.state === 'paid' && records ? `<ul>${records}</ul>` : ''}`
+  } else if (order.state === 'revoked') body = '<p>Payment was reversed. This order is closed.</p>'
   else if (order.state === 'pending') {
     body = `<h2>Prove site control</h2>
       <p>Add the following DNS TXT record. Keep it published until you’ve used your scans.</p>
@@ -82,10 +89,19 @@ export function launchOrderPage(order: LaunchOrder, scans: LaunchScan[], billing
     ${remaining > 0 && !scans.some(({ state }) => state === 'queued')
       ? `<form method="post" action="${url}/scans"><input type="hidden" name="key" value="${randomUUID()}">
       <button type="submit">Run ${scans.length ? 'another' : 'full'} scan</button></form>` : ''}
-    ${scans.some(({ state }) => state === 'queued') ? `<p><a href="${url}">Refresh status</a></p>` : ''}`
+    ${scans.some(({ state }) => state === 'queued') ? `<p><a href="${url}">Refresh status</a></p>` : ''}
+    ${remaining > 0 && !scans.some(({ state }) => state === 'queued') ? `<form method="post" action="${url}/refund">
+    <p>Download any completed reports before closing this order. Refunding unused scans closes its report links.</p>
+    <button type="submit">Refund unused scans</button></form>` : ''}`
   return layout('Your launch check', `<h1>Your launch check</h1><p>${escape(new URL(order.url).hostname)}</p>
     <p>Test mode. No funds are collected.</p>
     ${message ? `<p role="alert">${escape(message)}</p>` : ''}<section class="panel">${body}</section>`)
+}
+
+const omissionLabel: Record<PassiveOmission, string> = {
+  non_get_request: 'Background requests that could change data',
+  third_party_frame: 'Third-party embedded pages',
+  websocket: 'Live connections',
 }
 
 export function launchReportPage(order: LaunchOrder, attempt: LaunchScan, report: LaunchEvidence): string {
@@ -95,6 +111,8 @@ export function launchReportPage(order: LaunchOrder, attempt: LaunchScan, report
     <figcaption><strong class="measure">${item.width} × ${item.height}</strong><br>
     ${item.axe.length} accessibility rules flagged<br>${item.overflow ? 'Horizontal overflow found' : 'No horizontal overflow observed'}
     ${item.axe.length ? `<ul>${item.axe.map(({ id, description }) => `<li>${escape(id)} · ${escape(description)}</li>`).join('')}</ul>` : ''}
+    ${item.omissions && Object.keys(item.omissions).length ? `<p>Skipped in this passive check</p><ul>
+    ${Object.entries(item.omissions).map(([reason, count]) => `<li>${escape(omissionLabel[reason as PassiveOmission] ?? 'Other content')}: ${count}</li>`).join('')}</ul>` : ''}
     </figcaption></figure>`).join('')
   const issues = report.security.issues.map(({ remediation }) => `<li>${escape(remediation)}</li>`).join('')
   const warnings = report.bundle.signals.map((label) => `<li>Possible ${escape(label)} in a client script</li>`).join('')
