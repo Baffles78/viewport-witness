@@ -37,6 +37,10 @@ export const GROWTH_EVENTS = [
   'job_failed',
   'payment_pending_failed',
   'parser_rejected_response',
+  'mcp_initialize',
+  'mcp_tools_list',
+  'mcp_tool_call',
+  'mcp_payment_attempt',
 ] as const
 export type GrowthSource = (typeof GROWTH_SOURCES)[number]
 export type GrowthProduct = (typeof GROWTH_PRODUCTS)[number]
@@ -69,6 +73,7 @@ const documentPaths = new Set([
   '/llms.txt',
   '/.well-known/x402',
   '/.well-known/mcp.json',
+  '/.well-known/mcp/server-card.json',
   '/samples/release-brief/',
   '/samples/release-brief/preview.json',
 ])

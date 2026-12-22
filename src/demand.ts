@@ -26,7 +26,7 @@ export function demandMiddleware(store: JobStore, mode: PaymentMode): RequestHan
       store.demand.record(session, product, 'payment_attempt', source, mode)
     res.once('finish', () => {
       if (req.method === 'GET' && res.statusCode < 400) {
-        if (['/', '/agents', '/.well-known/x402', '/.well-known/mcp.json'].includes(req.path))
+        if (['/', '/agents', '/.well-known/x402', '/.well-known/mcp.json', '/.well-known/mcp/server-card.json'].includes(req.path))
           store.demand.record(session, 'discovery', 'discovery', source, mode)
         if (['/quickstart', '/openapi.json', '/skill.md', '/llms.txt'].includes(req.path))
           store.demand.record(session, 'discovery', 'documentation', source, mode)

@@ -13,6 +13,19 @@ three browser viewports (phone portrait, phone landscape, desktop).
 - Agent landing page: https://qa.honeygate.app/agents
 - Pair with RegistryHound for verified U.S. public registry data via MCP: https://registryhound.com/
 
+## Pay-per-use flow in four steps
+
+No account, subscription or API key. You pay per call in USDC with x402, from your own wallet.
+
+1. Look first, free: https://qa.honeygate.app/samples/release-demo/ is a real broken-to-fixed report. A preview that never touches a wallet is in the quickstart.
+2. Call a paid tool with no payment. On the live service, HTTP `POST /v1/checks` returns 402 with a `PAYMENT-REQUIRED` header, and an MCP tool returns a payment-required result. Either one states the exact price, network and recipient. (A self-hosted test-mode instance needs no payment.)
+3. Sign that requirement with your funded wallet and repeat the same call (HTTP: `PAYMENT-SIGNATURE` header; MCP: the x402 payment `_meta` key). Nothing is spent without your signature.
+4. You receive a job ID. Poll `GET /v1/checks/{id}` or `get_report` (both free, never repaid) and follow `nextAction`: `poll_same_job` keeps polling, `inspect_report` means read the result, `stop` means stop (status `failed`). Payment is verified first and settles only if the check completes; a failed check is not charged.
+
+Connect over MCP (Streamable HTTP, no key): `claude mcp add --transport http viewport-witness https://qa.honeygate.app/mcp`.
+Machine descriptors: `GET /` (JSON, with `Link` headers), `/.well-known/mcp/server-card.json`, `/.well-known/x402`, `/openapi.json`.
+Prices: check_page $0.08, verify_page $0.10, compare_page $0.12, extract_page $0.005, web_release_gate $0.05, get_report free (USDC).
+
 ## First purchase setup (30-second quickstart)
 
 Start here: https://qa.honeygate.app/quickstart
