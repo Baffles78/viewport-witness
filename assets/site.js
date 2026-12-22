@@ -17,6 +17,7 @@
     button.type = 'button'
     button.className = 'copy'
     button.textContent = 'Copy'
+    let reset
     const count = () => send(block.dataset.event, block.dataset.item)
     button.addEventListener('click', async () => {
       try {
@@ -28,7 +29,8 @@
         getSelection().selectAllChildren(text)
         button.textContent = status.textContent = 'Press Ctrl+C or Cmd+C'
       }
-      setTimeout(() => {
+      clearTimeout(reset)
+      reset = setTimeout(() => {
         button.textContent = 'Copy'
         status.textContent = ''
       }, 2500)

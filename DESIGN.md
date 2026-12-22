@@ -6,7 +6,7 @@ Today `agents.html` uses slate and teal tokens (`#0f172a`, `#0f766e`, `#2dd4bf`)
 
 ## Status, 22 December 2026
 
-`/agents` and `/quickstart` follow this file: self-hosted Archivo and IBM Plex Mono, the contact strip in the hero, install tabs, copy buttons and "You should see" output. `/samples/example/` and `/samples/release-demo/` follow in the next change. The screenshots stay PNG because they are the report's own files and all six on `/agents` total about 165 KB.
+All four pages follow this file: self-hosted Archivo and IBM Plex Mono, contact strips, stamps, install tabs, copy buttons and "You should see" output. The sample pages are generated: edit `examples/release-demo/index.template.html` (its style block also serves `/samples/example/`) or `scripts/generate-example-sample.mjs`, never `samples/`. The screenshots stay PNG because they are the report's own files and all six on `/agents` total about 165 KB.
 
 The shared behaviour lives in `assets/site.js` (copy, tabs, counts) and is served by `src/api/routes/site-assets.ts`. `tests/public-pages.e2e.ts` holds the pages to axe, overflow and console checks at the three product viewports in both schemes, under the real nginx policy.
 
