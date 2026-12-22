@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Resolver } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { fetchBoundedHtml } from '../web-products.js'
 import { validateUrl, resolvePublicAddresses } from '../ssrf.js'
 
 export function launchTarget(raw: unknown): URL | null {
@@ -27,5 +28,18 @@ export async function verifyOwnership(url: string, challenge: string): Promise<b
     return false
   } finally {
     clearTimeout(timeout)
+  }
+}
+
+export async function verifyLaunchPage(url: string): Promise<boolean> {
+  const owner = new URL(url).hostname
+  try {
+    const page = await fetchBoundedHtml(url, AbortSignal.timeout(6_000), {
+      resolver: (host) => host === owner ? resolvePublicAddresses(host)
+        : Promise.resolve({ safe: false, reason: 'owner_origin_required', addresses: [] }),
+    })
+    return page.redirects === 0
+  } catch {
+    return false
   }
 }

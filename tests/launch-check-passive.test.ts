@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LaunchRateLimit } from '../src/launch-check/rate-limit.js'
 import { launchTarget, ownershipName, ownershipToken } from '../src/launch-check/ownership.js'
-import { bundleSignals } from '../src/launch-check/bundles.js'
+import { bundleSignals, checkOwnedBundles } from '../src/launch-check/bundles.js'
 import { launchHome, launchTerms } from '../src/launch-check/views.js'
 
 describe('Launch Check public-page boundaries', () => {
@@ -22,6 +22,13 @@ describe('Launch Check public-page boundaries', () => {
     for (let index = 0; index < 4095; index++) expect(limiter.take(String(index), 1, 0)).toBe(true)
     expect(limiter.take('additional', 1, 0)).toBe(false)
     expect(limiter.take('additional', 1, 600_000)).toBe(true)
+  })
+
+  it('does not start or complete bundle analysis after shutdown', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(checkOwnedBundles(new URL('https://example.com/'), controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('returns only redacted bundle categories and escapes page error text', () => {

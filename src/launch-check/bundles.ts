@@ -18,6 +18,7 @@ export function bundleSignals(source: string): string[] {
 export async function checkOwnedBundles(url: URL, signal: AbortSignal): Promise<{
   scanned: number; skipped: number; signals: string[]
 }> {
+  signal.throwIfAborted()
   const ownedResolver: typeof resolvePublicAddresses = (host) => host === url.hostname
     ? resolvePublicAddresses(host)
     : Promise.resolve({ safe: false, reason: 'owner_origin_required', addresses: [] })
@@ -48,8 +49,10 @@ export async function checkOwnedBundles(url: URL, signal: AbortSignal): Promise<
       scanned++
       for (const label of bundleSignals(body)) signals.add(label)
     } catch {
+      signal.throwIfAborted()
       skipped++
     }
   }
+  deadline.throwIfAborted()
   return { scanned, skipped, signals: [...signals] }
 }

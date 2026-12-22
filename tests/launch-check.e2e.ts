@@ -13,7 +13,8 @@ import { LaunchStripe } from '../src/launch-check/stripe.js'
 import type { WorkerRunner } from '../src/worker/runner.js'
 
 const fixtureUrl = 'https://launch-fixture.example.com/'
-const fixture = '<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main></body></html>'
+const fixture = '<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main>' +
+  Array.from({ length: 24 }, (_, index) => `<img alt="" src="/tile/${index}">`).join('') + '</body></html>'
 const signing = 'whsec_fixture_for_launch_checkout'
 
 vi.mock('../src/launch-check/ownership.js', async (importOriginal) => {
@@ -22,6 +23,7 @@ vi.mock('../src/launch-check/ownership.js', async (importOriginal) => {
     ...source,
     verifyOwnership: async (url: string, token: string): Promise<boolean> =>
       url === fixtureUrl && token.startsWith('vw-launch=') && sourceTestControl.allowed,
+    verifyLaunchPage: async (url: string) => url === fixtureUrl,
   }
 })
 const sourceTestControl = { allowed: false }
@@ -41,10 +43,15 @@ vi.mock('../src/web-products.js', async (importOriginal) => {
   const headers = () => new Headers({ 'content-type': 'text/html', 'x-content-type-options': 'nosniff' })
   return {
     ...source,
-    requestPinned: async (url: URL) => ({
-      status: url.href === fixtureUrl ? 200 : 404, url: url.href, headers: headers(),
-      body: Buffer.from(fixture),
-    }),
+    requestPinned: async (url: URL) => {
+      if (url.pathname.startsWith('/tile/')) {
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        return { status: 200, url: url.href, headers: new Headers({ 'content-type': 'image/gif' }),
+          body: Buffer.from('R0lGODlhAQABAAAAACwAAAAAAQABAAA=', 'base64') }
+      }
+      return { status: url.href === fixtureUrl ? 200 : 404, url: url.href,
+        headers: headers(), body: Buffer.from(fixture) }
+    },
     fetchBoundedHtml: async (url: string) => {
       if (url !== fixtureUrl) throw new Error('non_fixture_only')
       return { finalUrl: url, html: fixture, inputBytes: Buffer.byteLength(fixture),

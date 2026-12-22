@@ -12,6 +12,7 @@ export async function installLaunchNetwork(
   let count = 0
   let bytes = 0
   let pending = 0
+  const waiters: Array<() => void> = []
   await context.routeWebSocket('**/*', async (socket) => socket.close())
   await context.route('**/*', async (route) => {
     const request = route.request()
@@ -20,7 +21,7 @@ export async function installLaunchNetwork(
       observations.blocked(reason, target.origin)
       await route.abort('blockedbyclient').catch(() => undefined)
     }
-    if (++count > MAX_BROWSER_REQUESTS || bytes >= MAX_BROWSER_RESPONSE_BYTES || pending >= 8)
+    if (++count > MAX_BROWSER_REQUESTS || bytes >= MAX_BROWSER_RESPONSE_BYTES)
       return block('request_limit')
     if (request.method() !== 'GET' || !validateUrl(target.href).valid) return block('url_policy')
     if (request.isNavigationRequest() && target.origin !== origin) return block('url_policy')
@@ -31,8 +32,11 @@ export async function installLaunchNetwork(
       return block('url_policy')
     }
 
-    pending++
+    if (pending < 8) pending++
+    else await new Promise<void>((resolve) => waiters.push(resolve))
     try {
+      if (signal?.aborted || bytes >= MAX_BROWSER_RESPONSE_BYTES)
+        return await block('response_limit')
       const timeout = AbortSignal.timeout(5_000)
       const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout
       const addresses = await resolvePublicAddresses(target.hostname)
@@ -50,7 +54,9 @@ export async function installLaunchNetwork(
     } catch {
       await block('validation_error')
     } finally {
-      pending--
+      const next = waiters.shift()
+      if (next) next()
+      else pending--
     }
   })
 }

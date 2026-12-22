@@ -1,11 +1,11 @@
 # Launch Check
 
-Launch Check is a passive pre-launch check for a public HTTPS page. The free score summarizes header and cookie findings. The owner report adds the existing release gate, redacted client bundle checks, and Chromium screenshots, layout and axe-core results at 375 × 812, 812 × 375, and 1440 × 900. It includes prompts for reviewing and fixing the findings.
+Launch Check is a passive pre-launch check for a public HTTPS page. The free score summarizes header and cookie findings. The owner report requires the final page address with no redirect or query string. The owner report adds the existing release gate, redacted client bundle checks, and Chromium screenshots, layout and axe-core results at 375 × 812, 812 × 375, and 1440 × 900. It includes prompts for reviewing and fixing the findings.
 
 ## Card payment contract
 
 - One order is bound to one HTTPS origin, URL, server-selected USD price and Stripe Checkout Session. Offer amounts are 1900 cents for one usable report and 3900 cents for three. Only card Checkout Sessions in the configured Stripe account and mode are accepted.
-- Site control requires a random per-order DNS TXT challenge. The user must publish the value on the exact target hostname before checkout and keep it in place for each scan. Order access uses a separate secret stored as a digest.
+- Site control requires a random per-order DNS TXT challenge. The user must publish the value on the TXT name under the exact target hostname before checkout and keep it in place for each scan. Order access uses a separate secret stored as a digest.
 - Only a signed webhook for the matching Checkout Session can create credits. A redirect or a browser-supplied Stripe identifier cannot grant credits. Order and payment binding are durable and unique. Duplicate deliveries cannot re-credit an order. Refunds and disputes revoke the order, even when their events arrive before Checkout completion.
 - One credit is reserved atomically when a scan is admitted. A usable report consumes the credit. A scan that fails to produce all three screenshots, axe coverage and the passive checks returns the reserved credit for a re-run at no added charge. Running attempts survive a process restart. Ownership or target failures before admission use no credit.
 - Card Checkout collects payment before scan admission. This lane reuses the existing worker and the same evidence-before-delivery rule as the x402 flow. It leaves x402 authorization and settlement untouched.

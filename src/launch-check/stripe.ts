@@ -96,7 +96,8 @@ export class LaunchStripe {
     const url = this.config.origin + path
     const fields = new URLSearchParams({
       mode: 'payment',
-      'payment_method_types[0]': 'card',
+      'allowed_payment_method_types[0]': 'card',
+      'wallet_options[link][display]': 'never',
       'line_items[0][price]': price,
       'line_items[0][quantity]': '1',
       'adaptive_pricing[enabled]': 'false',

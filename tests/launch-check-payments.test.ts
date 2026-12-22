@@ -171,7 +171,8 @@ describe('Launch Check Checkout contract', () => {
       ))
       expect(await stripe.checkout(store.get(item.id)!)).toMatchObject({ id: sessionId })
       const request = api.mock.calls[2]![1]
-      expect(request.body.get('payment_method_types[0]')).toBe('card')
+      expect(request.body.get('allowed_payment_method_types[0]')).toBe('card')
+      expect(request.body.get('wallet_options[link][display]')).toBe('never')
       expect(request.headers['Idempotency-Key']).toBe('vw-launch-' + item.id)
     } finally { store.close() }
   })

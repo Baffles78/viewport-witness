@@ -100,7 +100,7 @@ export class LaunchRuntime {
     const attempt = this.orders.next()
     if (!attempt) return
     const order = this.orders.get(attempt.order_id)
-    if (order?.state !== 'paid' || Date.now() >= attempt.created + this.lifetime) {
+    if (order?.state !== 'paid' || Date.now() >= attempt.created + 10 * 60_000) {
       this.orders.finish(attempt.id, null)
       return
     }
@@ -132,6 +132,7 @@ export class LaunchRuntime {
         const entry = report.viewports[name]
         if (!entry || entry.loadStatus !== 'success' || entry.screenshotBytes <= 0
           || !entry.accessibility.completed || entry.layoutObservation !== 'measured'
+          || entry.scanCoverage?.complete !== true
           || new URL(entry.finalUrl).origin !== url.origin)
           throw new Error('incomplete_viewport')
         return { name, ...entry.dimensions, overflow: entry.overflowDetected,
@@ -144,6 +145,7 @@ export class LaunchRuntime {
       const security = await passiveCheck(url, signal, resolver, true)
       const bundle = await checkOwnedBundles(url, signal)
       const evidence: LaunchEvidence = { viewports, security, bundle }
+      this.shutdown.signal.throwIfAborted()
       this.orders.finish(attempt.id, JSON.stringify(evidence))
     } catch {
       if (!this.shutdown.signal.aborted) this.orders.finish(attempt.id, null)

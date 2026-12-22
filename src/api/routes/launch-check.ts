@@ -5,7 +5,7 @@ import type { GrowthEvent } from '../../growth.js'
 import { resolvePublicAddresses } from '../../ssrf.js'
 import { VIEWPORT_NAMES, type Viewport } from '../../types.js'
 import { LaunchRateLimit } from '../../launch-check/rate-limit.js'
-import { launchTarget, verifyOwnership } from '../../launch-check/ownership.js'
+import { launchTarget, verifyLaunchPage, verifyOwnership } from '../../launch-check/ownership.js'
 import { passiveCheck } from '../../launch-check/passive.js'
 import { type LaunchEvidence, type LaunchRuntime } from '../../launch-check/runtime.js'
 import { orderLifetime, type LaunchOrder } from '../../launch-check/orders.js'
@@ -132,11 +132,10 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     if (limited(req, 'order', 8)) { res.sendStatus(429); return }
     const target = launchTarget(req.body?.url)
     const plan = plans.safeParse(req.body?.plan)
-    if (!target || !plan.success) {
-      html(res, launchHome(undefined, undefined, 'Enter a public HTTPS page and choose a report.'), 422)
+    if (!target || !plan.success || target.search) {
+      html(res, launchHome(undefined, undefined, 'Enter a public HTTPS page without query parameters and choose a report.'), 422)
       return
     }
-    target.search = ''
     const created = runtime.orders.create(target.href, plan.data)
     if (!created) { res.status(503).send('Launch Check is busy. Try again later.'); return }
     res.cookie('vw_launch', created.secret, {
@@ -161,6 +160,10 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     if (limited(req, 'ownership', 8)) { res.sendStatus(429); return }
     if (!(await verifyOwnership(item.url, item.challenge))) {
       orderPage(res, item, 'The expected TXT record is not visible yet. Check your DNS and try again.', 422)
+      return
+    }
+    if (!(await verifyLaunchPage(item.url))) {
+      orderPage(res, item, 'Use the final public page address. Owner reports require a page that loads without redirecting.', 422)
       return
     }
     try {
