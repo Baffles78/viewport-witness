@@ -14,12 +14,15 @@ This section covers only the human-readable web pages: `/agents`, `/quickstart`,
 elsewhere in this policy are unchanged: they still add no cookies, fingerprints, raw referrer URLs
 or request IPs.
 
-- **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages and
-  which pages are read. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
+- **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages,
+  which pages are read, whether the pricing and payment steps come into view, which marked links are
+  clicked and which commands are copied. Each count carries a fixed label we wrote, such as
+  `install_copy` and `codex`, never the text you copy, select or type. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
 - **Cookieless in the EEA, UK, Switzerland and nearby territories, and with Global Privacy
   Control.** Google Consent Mode v2 still loads the tag for these visitors, but Google sets no
   analytics cookies and stores no identifiers for them. Google still receives a basic cookieless
-  page-view signal: the page address with no query string and browser details. The IP address is
+  page-view signal and the counts above: the page address with no query string, the fixed label and
+  browser details. The IP address is
   used in transit and not stored.
 - **No advertising.** Advertising features, ad personalisation and Google signals are off, ad
   storage is denied everywhere, and the data is not used for ads.
