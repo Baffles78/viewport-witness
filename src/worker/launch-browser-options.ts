@@ -5,10 +5,12 @@ export interface LaunchBrowserOptions {
 }
 
 export function launchBrowserOptions(options: LaunchBrowserOptions): LaunchOptions {
-  if (process.platform === 'linux' && !options.wrapper)
-    throw new Error('launch_check_requires_linux_socket_wrapper')
+  // Production's immutable image provides the default without changing the
+  // managed slots' shared environment. Playwright rejects a missing wrapper.
+  const wrapper = options.wrapper?.trim()
+    || (process.platform === 'linux' ? '/usr/local/bin/vw-launch-no-network' : undefined)
   return {
-    ...(options.wrapper ? { executablePath: options.wrapper } : {}),
+    ...(wrapper ? { executablePath: wrapper } : {}),
     env: {
       PATH: process.env['PATH'] ?? '/usr/bin:/bin',
       LANG: 'C.UTF-8',

@@ -67,7 +67,6 @@ ENV NODE_ENV=production \
     SCREENSHOTS_DIR=/data/screenshots \
     DB_PATH=/data/vw.db \
     PAYMENT_MODE=test \
-    LAUNCH_CHECK_BROWSER_WRAPPER=/usr/local/bin/vw-launch-no-network \
     ENABLE_MAINNET_PAYMENTS=false \
     LOG_LEVEL=info
 
