@@ -32,6 +32,7 @@ OPEN = "default open;\n"
 CHALLENGED = ("/v1/checks", "/v1/verify", "/v1/compare", "/v1/extract", "/v1/security-gate")
 PAID_ROUTES = CHALLENGED + ("/v1/history", "/mcp")
 BODY = b'{"url":"https://example.com"}'
+USER_AGENT = "ViewportWitness-paid-ingress-probe/1"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -44,7 +45,9 @@ def probe(base, path, method="POST", context=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                          urllib.request.HTTPSHandler(context=context))
     request = urllib.request.Request(base + path, data=BODY if method == "POST" else None, method=method, headers={
-        "Cache-Control": "no-cache", "Content-Type": "application/json", "X-ViewportWitness-Source": "monitor"})
+        "Cache-Control": "no-cache", "Content-Type": "application/json", "X-ViewportWitness-Source": "monitor",
+        # Cloudflare answers 403 (error 1010) to Python's default user agent on /health in front of production.
+        "User-Agent": USER_AGENT})
     try:
         with opener.open(request, timeout=6) as response:
             return response.status, response.read(4096)

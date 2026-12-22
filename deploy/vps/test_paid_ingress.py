@@ -4,6 +4,7 @@ The container test needs Docker. Without it the test is skipped with a message s
 CI runners have Docker, so the real-nginx proof runs there.
 """
 
+import io
 import json
 import os
 import shutil
@@ -49,6 +50,20 @@ class SwitchLogic(unittest.TestCase):
                 return 503, REFUSAL
             return (402 if path in paid_ingress.CHALLENGED else 400), b"{}"
         return send
+
+    def test_the_public_probe_sends_its_own_user_agent_so_cloudflare_does_not_refuse_it(self):
+        seen = []
+
+        class Opener:
+            def open(self, request, timeout):
+                seen.append(request.get_header("User-agent"))
+                raise urllib.error.HTTPError(request.full_url, 402, "x", {}, io.BytesIO(b"{}"))
+
+        with patch.object(urllib.request, "build_opener", lambda *handlers: Opener()):
+            for method in ("GET", "POST"):
+                self.assertEqual(paid_ingress.probe("https://example.test", "/health", method)[0], 402)
+        self.assertEqual(seen, [paid_ingress.USER_AGENT] * 2)
+        self.assertNotIn("python", paid_ingress.USER_AGENT.lower())
 
     def test_the_app_own_503_is_not_mistaken_for_a_closed_ingress(self):
         self.assertTrue(refused(503, REFUSAL))
