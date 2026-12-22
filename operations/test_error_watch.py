@@ -22,6 +22,16 @@ class FindProblems(unittest.TestCase):
         self.assertFalse(w.ERROR_LINE.search('[payment] 0 unresolved payment(s)'))
         self.assertFalse(w.ERROR_LINE.search('errorless terrors'))
 
+    def test_launch_check_incidents_reach_the_existing_error_watch(self):
+        lines = [
+            '[launch-check] error: owner browser unavailable; queued scans expire and restore credits',
+            '[launch-check] error: payment requires reconciliation evt_fixture unmatched_checkout',
+            '[launch-check] error: refund needs reconciliation fixture-order',
+        ]
+        with mock.patch.object(w, 'run', return_value=w.subprocess.CompletedProcess([], 0, '', '\n'.join(lines))):
+            self.assertEqual(w.new_error_lines('0', w.CONTAINER), lines)
+        self.assertEqual([key for key, _ in w.find_problems('healthy', lines, OK_PROBES)], ['logs'])
+
     def test_header_bytes_matches_raw_response(self):
         raw = 'HTTP/1.1 402 Payment Required\r\na: 1\r\nbb: 22\r\n\r\n'
         self.assertEqual(w.header_bytes(402, 'Payment Required', [('a', '1'), ('bb', '22')]), len(raw))

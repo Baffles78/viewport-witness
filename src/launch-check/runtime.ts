@@ -78,7 +78,7 @@ export class LaunchRuntime {
         try {
           await runtime.runner.start()
         } catch {
-          console.warn('[launch-check] owner browser failed to start; checkout is paused')
+          console.error('[launch-check] error: owner browser failed to start; checkout is paused')
         }
       }
       runtime.retention.startAutoCleanup(60_000)
@@ -118,7 +118,7 @@ export class LaunchRuntime {
   sweep(): void {
     if (!this.stripe || this.task || this.shutdown.signal.aborted) return
     this.task = this.advance().catch(() => {
-      console.warn('[launch-check] report processing will retry')
+      console.error('[launch-check] error: report processing will retry')
     }).finally(() => { this.task = undefined })
   }
 
@@ -131,7 +131,7 @@ export class LaunchRuntime {
     if (healthy) this.workerIncident = false
     else if (attempt && !this.workerIncident) {
       this.workerIncident = true
-      console.warn('[launch-check] owner browser unavailable; queued scans expire and restore credits')
+      console.error('[launch-check] error: owner browser unavailable; queued scans expire and restore credits')
     }
     if (!attempt) return
     const order = this.orders.get(attempt.order_id)
@@ -197,14 +197,14 @@ export class LaunchRuntime {
     const refundable = this.orders.get(refund.order_id)?.state === 'paid'
     if (!refund.stripe_id && (!refundable || Date.now() - refund.created >= 22 * 3600_000)) {
       this.orders.refunds.observe(refund.order_id, null, 'needs_review')
-      console.warn('[launch-check] refund needs reconciliation', refund.order_id)
+      console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
       return
     }
     try {
       const result = await this.stripe.refund(refund)
       this.orders.finishRefund(refund, result.id, result.status)
       if (result.status === 'needs_review')
-        console.warn('[launch-check] refund needs reconciliation', refund.order_id)
+        console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
     } catch {
       console.warn('[launch-check] refund outcome unconfirmed', refund.order_id)
     }

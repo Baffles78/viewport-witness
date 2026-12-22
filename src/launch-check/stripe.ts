@@ -75,7 +75,7 @@ export function handleLaunchWebhook(
 
   const hold = (reason: string): 'hold' => {
     if (orders.holdPayment(parsed.data.id, reason))
-      console.warn('[launch-check] payment requires reconciliation', parsed.data.id, reason)
+      console.error('[launch-check] error: payment requires reconciliation', parsed.data.id, reason)
     return 'hold'
   }
   const validated = completedSession.safeParse(data.object)
