@@ -22,6 +22,7 @@ export async function runViewportBatch(
   signal: AbortSignal,
   assertions: VerifyCheck[],
   concurrency = 2,
+  ownedOrigin?: string,
 ): Promise<{
   viewportResults: Partial<Record<Viewport, InternalViewportResult>>
   limitations: string[]
@@ -44,7 +45,14 @@ export async function runViewportBatch(
           jobId,
           signal,
           assertions,
+          ownedOrigin,
         )
+        if (ownedOrigin) {
+          result.consoleErrors = []
+          result.layoutLocatorHints = []
+          for (const violation of result.accessibility.violations) violation.nodes = []
+          delete result.annotations
+        }
         entries[idx] = { viewport, result }
       } catch (err: unknown) {
         if (signal.aborted) throw new Error('job_aborted')
