@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { LaunchOrder, LaunchOrders, Plan } from './orders.js'
 import { plans } from './orders.js'
+import type { LaunchRefund } from './refunds.js'
 
 export interface LaunchStripeConfig {
   secret: string
@@ -52,7 +53,7 @@ export function verifyLaunchWebhook(
 
 export function handleLaunchWebhook(
   orders: LaunchOrders, raw: Buffer, signature: string | undefined, secret: string,
-): 'invalid' | 'ignored' | 'paid' {
+): 'invalid' | 'ignored' | 'paid' | 'hold' {
   if (!verifyLaunchWebhook(raw, signature, secret)) return 'invalid'
   let body: unknown
   try { body = JSON.parse(raw.toString('utf8')) } catch { return 'invalid' }
@@ -66,16 +67,62 @@ export function handleLaunchWebhook(
   }
   if (type !== 'checkout.session.completed') return 'ignored'
 
+  const tagged = z.object({
+    metadata: z.object({ product: z.literal('viewport-witness-launch-check') }),
+    payment_status: z.literal('paid'),
+  }).safeParse(data.object)
+  if (!tagged.success) return 'ignored'
+
+  const hold = (reason: string): 'hold' => {
+    if (orders.holdPayment(parsed.data.id, reason))
+      console.warn('[launch-check] payment requires reconciliation', parsed.data.id, reason)
+    return 'hold'
+  }
   const validated = completedSession.safeParse(data.object)
-  if (!validated.success) return 'ignored'
+  if (!validated.success) return hold('invalid_checkout_evidence')
   const s = validated.data
-  if (s.amount_total !== s.amount_subtotal) return 'ignored'
-  return orders.grant(s.client_reference_id, s.id, s.payment_intent, s.amount_total) ? 'paid' : 'ignored'
+  if (s.amount_total !== s.amount_subtotal) return hold('checkout_amount_mismatch')
+  const granted = orders.grant(s.client_reference_id, s.id, s.payment_intent, s.amount_total)
+  const recorded = orders.get(s.client_reference_id)
+  if (recorded?.intent !== s.payment_intent || recorded.checkout !== s.id
+    || plans[recorded.plan].cents !== s.amount_total) return hold('unmatched_checkout')
+  orders.resolvePaymentHold(parsed.data.id)
+  return granted ? 'paid' : 'ignored'
 }
 
 export class LaunchStripe {
   constructor(private readonly config: LaunchStripeConfig) {
     if (!/^(sk|rk)_test_/.test(config.secret)) throw new Error('launch_check_requires_stripe_test_key')
+  }
+
+  async refund(request: LaunchRefund): Promise<{ id: string; status: LaunchRefund['status'] }> {
+    const path = request.stripe_id ? '/refunds/' + encodeURIComponent(request.stripe_id) : '/refunds'
+    const headers = {
+      Authorization: 'Bearer ' + this.config.secret,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': '2026-12-16.endive',
+    }
+    const response = await fetch('https://api.stripe.com/v1' + path, {
+      ...(request.stripe_id ? { headers } : {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': 'vw-launch-refund-' + request.order_id },
+        body: new URLSearchParams({
+          payment_intent: request.intent, amount: String(request.amount),
+          'metadata[vw_launch_order]': request.order_id,
+        }),
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) throw new Error('stripe_refund_unconfirmed')
+    const receipt = z.object({
+      id: z.string().regex(/^re_[A-Za-z0-9]+$/), amount: z.literal(request.amount),
+      payment_intent: z.literal(request.intent), currency: z.literal('usd'),
+      metadata: z.object({ vw_launch_order: z.literal(request.order_id) }),
+      status: z.enum(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']),
+    }).parse(await response.json())
+    return { id: receipt.id, status: receipt.status === 'succeeded' ? 'succeeded'
+      : receipt.status === 'pending' ? 'pending' : 'needs_review' }
   }
 
   async checkout(order: LaunchOrder): Promise<{ id: string; url: string }> {

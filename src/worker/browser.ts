@@ -334,6 +334,7 @@ export async function runViewportCheck(
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
       scanCoverage,
+      ...(ownedOrigin ? { passiveOmissions: observation.passiveOmissions } : {}),
       ...(visibleSelectorCount ? { visibleSelectorCount } : {}),
       failedRequests,
       overflowDetected,

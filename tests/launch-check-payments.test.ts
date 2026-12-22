@@ -54,7 +54,8 @@ describe('Launch Check Checkout contract', () => {
       expect(verifyLaunchWebhook(event.raw, event.header, testSigningSecret, Date.now() + 301_000)).toBe(false)
       for (const override of [{ amount_total: 1900 }, { currency: 'eur' }, { id: 'cs_test_other' },
         { payment_status: 'unpaid' }, { metadata: {} }, { livemode: true }]) {
-        expect(deliver(store, completion(item.id, override))).toBe('ignored')
+        const expected = 'payment_status' in override || 'metadata' in override ? 'ignored' : 'hold'
+        expect(deliver(store, completion(item.id, override))).toBe(expected)
         expect(store.reserve(store.get(item.id)!, randomUUID())).toBeNull()
       }
       expect(store.authenticate(item.id, 'wrong')).toBeNull()
@@ -82,6 +83,41 @@ describe('Launch Check Checkout contract', () => {
         store.finish(next.id, null)
       }
       expect(store.reserve(order, randomUUID())).toBeNull()
+    } finally { store.close() }
+  })
+
+  it('refunds only unused credits, once, and locks out later scan reservations', () => {
+    const { store, item } = setup()
+    try {
+      deliver(store, completion(item.id))
+      const order = store.get(item.id)!
+      const scan = store.reserve(order, randomUUID())!
+      expect(store.requestRefund(order)).toBeNull()
+      store.finish(scan.id, '{}')
+      const refund = store.requestRefund(order)!
+      expect(refund.amount).toBe(2600)
+      expect(store.requestRefund(order)).toEqual(refund)
+      expect(store.reserve(order, randomUUID())).toBeNull()
+      expect(store.refunds.claim()?.order_id).toBe(order.id)
+      expect(store.refunds.claim()).toBeNull()
+      store.finishRefund(refund, 're_test_fixture', 'succeeded')
+      expect(store.refunds.get(order.id)?.status).toBe('succeeded')
+      expect(store.get(order.id)?.state).toBe('revoked')
+    } finally { store.close() }
+  })
+
+  it('reclaims terminal orders without removing unused credits', () => {
+    const { store, item } = setup()
+    try {
+      deliver(store, completion(item.id))
+      const expiring = store.create('https://example.com/', 'single', 1000)!
+      store.bindCheckout(expiring.id, 'cs_test_expiring')
+      store.grant(expiring.id, 'cs_test_expiring', 'pi_expiring', 1900)
+      const scan = store.reserve(store.get(expiring.id)!, randomUUID(), 1001)!
+      store.finish(scan.id, '{}')
+      store.prune(Date.now() + 100 * 24 * 3600_000)
+      expect(store.get(expiring.id)).toBeNull()
+      expect(store.get(item.id)?.state).toBe('paid')
     } finally { store.close() }
   })
 

@@ -24,10 +24,20 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
+# Compile the Linux socket policy for the owner-report browser. The compiler
+# and kernel headers are kept out of the serving image.
+FROM node:22-slim AS launch-browser
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/launch-check-no-network.c /tmp/launch-check-no-network.c
+RUN cc -Wall -Wextra -Werror -O2 -o /vw-launch-no-network /tmp/launch-check-no-network.c
+
 # ── Stage 3: Final image with Playwright ─────────────────────────────────────
 FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
 WORKDIR /app
+
+COPY --from=launch-browser /vw-launch-no-network /usr/local/bin/vw-launch-no-network
 
 # Copy built artifacts and production deps
 COPY --chown=pwuser:pwuser --from=builder /app/dist ./dist
@@ -57,6 +67,7 @@ ENV NODE_ENV=production \
     SCREENSHOTS_DIR=/data/screenshots \
     DB_PATH=/data/vw.db \
     PAYMENT_MODE=test \
+    LAUNCH_CHECK_BROWSER_WRAPPER=/usr/local/bin/vw-launch-no-network \
     ENABLE_MAINNET_PAYMENTS=false \
     LOG_LEVEL=info
 

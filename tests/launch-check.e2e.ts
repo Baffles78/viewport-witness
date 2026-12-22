@@ -13,7 +13,7 @@ import { LaunchStripe } from '../src/launch-check/stripe.js'
 import type { WorkerRunner } from '../src/worker/runner.js'
 
 const fixtureUrl = 'https://launch-fixture.example.com/'
-const fixture = '<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main>' +
+const fixture = `<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main><iframe title="External fixture" src="https://embed.example.com/"></iframe><script>fetch('/telemetry',{method:'POST',body:'fixture'}).catch(()=>{});</script>` +
   Array.from({ length: 24 }, (_, index) => `<img alt="" src="/tile/${index}">`).join('') + '</body></html>'
 const signing = 'whsec_fixture_for_launch_checkout'
 
@@ -79,6 +79,8 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
   }
   const payment = vi.spyOn(LaunchStripe.prototype, 'checkout')
     .mockResolvedValue({ id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' })
+  const refund = vi.spyOn(LaunchStripe.prototype, 'refund')
+    .mockResolvedValue({ id: 're_test_fixture', status: 'succeeded' })
   const runtime = await LaunchRuntime.start(cfg)
   expect(runtime).toBeTruthy()
   const server = createServer(createApp(store, { isHealthy: () => true } as WorkerRunner, cfg, null, runtime))
@@ -132,6 +134,8 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     expect(await page.locator('img').evaluateAll((images: HTMLImageElement[]) =>
       images.map((image) => image.naturalWidth))).toEqual([375, 812, 1440])
     expect(await page.locator('textarea').inputValue()).toContain('button-name')
+    expect(await page.getByText('Third-party embedded pages: 1').count()).toBe(3)
+    expect(await page.getByText('Background requests that could change data: 1').count()).toBe(3)
     const unauthorized = await (await browser.newContext()).request.get(page.url())
     expect(unauthorized.status()).toBe(404)
     await screenshot(page, 'launch-check-paid.png')
@@ -141,6 +145,16 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     const summary = JSON.stringify(store.growthSummary())
     for (const event of ['launch_free_scan', 'launch_paywall_view', 'launch_checkout_start', 'launch_paid', 'launch_report_view', 'launch_rescan'])
       expect(summary).toContain(event)
+    await expect.poll(async () => {
+      await page.reload()
+      return page.getByRole('link', { name: 'View report' }).count()
+    }, { timeout: 55_000, interval: 900 }).toBe(2)
+    await page.getByRole('button', { name: 'Refund unused scans' }).click()
+    await expect.poll(async () => {
+      await page.reload()
+      return page.getByText('Your unused credits were refunded.').count()
+    }).toBe(1)
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount: 1300 }))
   } finally {
     await browser.close()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -148,5 +162,6 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     store.close()
     await rm(scratch, { recursive: true, force: true })
     payment.mockRestore()
+    refund.mockRestore()
   }
 }, 90_000)

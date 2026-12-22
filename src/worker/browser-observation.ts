@@ -3,6 +3,8 @@ import type { ViewportResult } from '../types.js'
 import {
   MAX_BROWSER_RESPONSE_BYTES,
   type ScanCoverage,
+  type PassiveOmission,
+  type PassiveOmissions,
   type ScanRestriction,
 } from '../report-coverage.js'
 
@@ -19,6 +21,7 @@ export function redactOrigin(raw: string): string {
 export class BrowserObservation {
   readonly consoleErrors: string[] = []
   readonly failedRequests: ViewportResult['failedRequests'] = []
+  readonly passiveOmissions: PassiveOmissions = {}
   javascriptErrorCount = 0
   pageCrash = false
   responseBytes = 0
@@ -56,6 +59,10 @@ export class BrowserObservation {
     this.restrictions.add(reason)
     this.blockedRequests = Math.min(50000, this.blockedRequests + 1)
     this.failure(url, `scanner_${reason}${detail ? ':' + detail.slice(0, 120) : ''}`)
+  }
+
+  omit(reason: PassiveOmission): void {
+    this.passiveOmissions[reason] = Math.min(50000, (this.passiveOmissions[reason] ?? 0) + 1)
   }
 
   transferred(bytes: number, page: Page): void {
