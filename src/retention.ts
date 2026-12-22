@@ -24,6 +24,13 @@ export class RetentionManager {
     return candidate
   }
 
+  async discardJob(id: string): Promise<void> {
+    const jobDir = this.resolveJobDir(id)
+    if (jobDir === null || this.store.settlement.protectedFromEviction(id)) return
+    await fs.rm(jobDir, { recursive: true, force: true })
+    this.store.deleteJob(id)
+  }
+
   async runCleanup(): Promise<{ deletedJobs: number; freedBytes: number }> {
     this.store.feedback?.prune()
     let deletedJobs = 0

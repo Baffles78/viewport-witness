@@ -16,7 +16,7 @@ export class LaunchRefunds {
       amount INTEGER NOT NULL CHECK(amount > 0), intent TEXT NOT NULL UNIQUE, created INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending', stripe_id TEXT UNIQUE,
       next_attempt INTEGER NOT NULL DEFAULT 0
-    )`)
+    ); CREATE TABLE IF NOT EXISTS launch_refund_failures (stripe_id TEXT PRIMARY KEY)`)
   }
 
   get(orderId: string): LaunchRefund | null {
@@ -46,10 +46,24 @@ export class LaunchRefunds {
     `).get(now + 60_000, now) as unknown as LaunchRefund ?? null
   }
 
-  observe(orderId: string, stripeId: string | null, status: LaunchRefund['status']): void {
+  observe(
+    orderId: string, stripeId: string | null, status: LaunchRefund['status'], failed = false,
+  ): void {
+    if (failed && stripeId) {
+      this.db.prepare('INSERT OR IGNORE INTO launch_refund_failures VALUES (?)').run(stripeId)
+      this.db.prepare(`
+        UPDATE launch_refunds SET status='needs_review', stripe_id=?
+        WHERE order_id=? AND (stripe_id IS NULL OR stripe_id=?)
+      `).run(stripeId, orderId, stripeId)
+      return
+    }
     this.db.prepare(`
-      UPDATE launch_refunds SET status=?, stripe_id=COALESCE(stripe_id,?)
-      WHERE order_id=? AND status='pending' AND (stripe_id IS NULL OR stripe_id=?)
-    `).run(status, stripeId, orderId, stripeId)
+      UPDATE launch_refunds SET status=?, stripe_id=COALESCE(?,stripe_id)
+      WHERE order_id=? AND status!='succeeded'
+        AND (stripe_id IS NULL OR stripe_id=? OR EXISTS (
+          SELECT 1 FROM launch_refund_failures WHERE stripe_id=launch_refunds.stripe_id
+        ))
+        AND NOT EXISTS (SELECT 1 FROM launch_refund_failures WHERE stripe_id=?)
+    `).run(status, stripeId, orderId, stripeId, stripeId)
   }
 }

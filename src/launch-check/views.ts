@@ -52,7 +52,7 @@ export function launchHome(result?: Awaited<ReturnType<typeof passiveCheck>>, ur
   ${error ? `<p role="alert">${escape(error)}</p>` : ''}</section>${score}
   <section class="panel"><h2>Full owner report</h2>
   <p>See your page at three widths, including 375px. Get accessibility findings, release checks,
-  redacted bundle findings and prompts you can paste into your coding tool.</p>
+  redacted bundle findings and prompts you can paste into your coding tool. The browser skips third-party embeds, live connections and requests that could change data.</p>
   <form method="post" action="/launch-check/orders">${urlField(url?.href).replaceAll('id="url"', 'id="order-url"').replaceAll('for="url"', 'for="order-url"')}
   <div class="offer-list">
   <div class="offer"><h3>Single report</h3><p class="price">$19</p>
@@ -74,7 +74,7 @@ export function launchOrderPage(order: LaunchOrder, scans: LaunchScan[], billing
     const status = refund.status === 'succeeded'
       ? 'Your unused credits were refunded.'
       : refund.status === 'needs_review' ? 'Your refund needs follow-up.' : 'Your refund is being processed.'
-    body = `<h2>Refund</h2><p>${status}</p>`
+    body = `<h2>Refund</h2><p>${status}</p>${order.state === 'paid' && records ? `<ul>${records}</ul>` : ''}`
   } else if (order.state === 'revoked') body = '<p>Payment was reversed. This order is closed.</p>'
   else if (order.state === 'pending') {
     body = `<h2>Prove site control</h2>

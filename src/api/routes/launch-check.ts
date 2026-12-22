@@ -166,7 +166,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       orderPage(res, item, 'Use the final public page address. Owner reports require a page that loads without redirecting.', 422)
       return
     }
-    if (!(await runtime.hasReportCapacity())) {
+    if (!(await runtime.admitCheckout(item))) {
       orderPage(res, item, 'The report service is busy. Try again later.', 503)
       return
     }

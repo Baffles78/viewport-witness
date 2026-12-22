@@ -26,7 +26,7 @@ vi.mock('../src/launch-check/ownership.js', async (importOriginal) => {
     verifyLaunchPage: async (url: string) => url === fixtureUrl,
   }
 })
-const sourceTestControl = { allowed: false }
+const sourceTestControl = { allowed: false, blockRequiredAsset: false }
 
 vi.mock('../src/ssrf.js', async (importOriginal) => {
   const source = await importOriginal<typeof import('../src/ssrf.js')>()
@@ -45,6 +45,8 @@ vi.mock('../src/web-products.js', async (importOriginal) => {
     ...source,
     requestPinned: async (url: URL) => {
       if (url.pathname.startsWith('/tile/')) {
+        if (url.pathname === '/tile/0' && sourceTestControl.blockRequiredAsset)
+          throw new Error('simulated resource failure')
         await new Promise((resolve) => setTimeout(resolve, 40))
         return { status: 200, url: url.href, headers: new Headers({ 'content-type': 'image/gif' }),
           body: Buffer.from('R0lGODlhAQABAAAAACwAAAAAAQABAAA=', 'base64') }
@@ -80,7 +82,7 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
   const payment = vi.spyOn(LaunchStripe.prototype, 'checkout')
     .mockResolvedValue({ id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' })
   const refund = vi.spyOn(LaunchStripe.prototype, 'refund')
-    .mockResolvedValue({ id: 're_test_fixture', status: 'succeeded' })
+    .mockResolvedValue({ id: 're_test_fixture', status: 'succeeded', failed: false })
   const runtime = await LaunchRuntime.start(cfg)
   expect(runtime).toBeTruthy()
   const server = createServer(createApp(store, { isHealthy: () => true } as WorkerRunner, cfg, null, runtime))
@@ -124,7 +126,17 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     })).status()).toBe(200)
 
     await page.reload()
+    sourceTestControl.blockRequiredAsset = true
     await page.getByRole('button', { name: 'Run full scan' }).click()
+    const orderId = order.split('/').at(-1)!
+    await expect.poll(async () => {
+      const failed = runtime?.orders.list(orderId).find(({ state }) => state === 'failed')
+      return !!failed && !runtime?.jobStore.getJob(failed.id)
+    }, { timeout: 55_000, interval: 900 }).toBe(true)
+    await page.reload()
+    expect(await page.getByText('3 available out of 3.').count()).toBe(1)
+    sourceTestControl.blockRequiredAsset = false
+    await page.getByRole('button', { name: 'Run another scan' }).click()
     await expect.poll(async () => {
       await page.reload()
       return page.getByRole('link', { name: 'View report' }).count()

@@ -106,6 +106,44 @@ describe('Launch Check Checkout contract', () => {
     } finally { store.close() }
   })
 
+  it('reserves all checkout credits against capacity and does not count unverified drafts', () => {
+    const { store, item } = setup()
+    try {
+      const next = store.create('https://example.com/', 'single')!
+      const later = store.create('https://example.com/', 'single')!
+      expect(store.admitCheckout(store.get(next.id)!, 3)).toBe(false)
+      expect(store.admitCheckout(store.get(next.id)!, 4)).toBe(true)
+      expect(store.admitCheckout(store.get(next.id)!, 4)).toBe(true)
+      expect(store.admitCheckout(store.get(later.id)!, 4)).toBe(false)
+      deliver(store, completion(item.id))
+      const scan = store.reserve(store.get(item.id)!, randomUUID())!
+      store.finish(scan.id, '{}')
+      expect(store.admitCheckout(store.get(later.id)!, 4)).toBe(true)
+    } finally { store.close() }
+  })
+
+  it('reconciles a lost refund response and keeps a late failure sticky for the same receipt', () => {
+    const { store, item } = setup()
+    try {
+      deliver(store, completion(item.id))
+      const refund = store.requestRefund(store.get(item.id)!)!
+      deliver(store, signed('charge.refunded', { payment_intent: intentId }))
+      store.refunds.observe(item.id, null, 'needs_review')
+      const evidence = {
+        id: 're_refund1', payment_intent: intentId, amount: refund.amount,
+        currency: 'usd', metadata: { vw_launch_order: item.id },
+      }
+      deliver(store, signed('refund.created', { ...evidence, status: 'succeeded' }))
+      expect(store.refunds.get(item.id)?.status).toBe('succeeded')
+      deliver(store, signed('refund.failed', { ...evidence, status: 'failed' }))
+      deliver(store, signed('refund.created', { ...evidence, status: 'succeeded' }))
+      expect(store.refunds.get(item.id)?.status).toBe('needs_review')
+      deliver(store, signed('refund.updated', { ...evidence, id: 're_refund2', status: 'succeeded' }))
+      expect(store.refunds.get(item.id)?.status).toBe('succeeded')
+      expect(store.get(item.id)?.state).toBe('revoked')
+    } finally { store.close() }
+  })
+
   it('reclaims terminal orders without removing unused credits', () => {
     const { store, item } = setup()
     try {

@@ -48,6 +48,7 @@ export class LaunchRuntime {
   private readonly lifetime: number
   private readonly reportCapacity: number
   private workerIncident = false
+  private nextFailedCleanup = 0
   private timer?: NodeJS.Timeout
   private task?: Promise<void> | undefined
   private readonly shutdown = new AbortController()
@@ -106,8 +107,8 @@ export class LaunchRuntime {
     return Math.floor((this.reportCapacity - written) / scanReservationBytes)
   }
 
-  async hasReportCapacity(): Promise<boolean> {
-    return this.runner.isHealthy() && await this.reportSlots() > this.orders.countQueued()
+  async admitCheckout(order: LaunchOrder): Promise<boolean> {
+    return this.runner.isHealthy() && this.orders.admitCheckout(order, await this.reportSlots())
   }
 
   async reserveScan(order: LaunchOrder, key: string) {
@@ -124,19 +125,20 @@ export class LaunchRuntime {
 
   private async advance(): Promise<void> {
     await this.advanceRefund()
+    await this.cleanupFailedScans()
     this.orders.prune(Date.now(), this.lifetime)
     this.runner.recoverQueuedJobs()
     const attempt = this.orders.next()
     const healthy = this.runner.isHealthy()
     if (healthy) this.workerIncident = false
-    else if (attempt && !this.workerIncident) {
+    else if (!this.workerIncident) {
       this.workerIncident = true
       console.error('[launch-check] error: owner browser unavailable; queued scans expire and restore credits')
     }
     if (!attempt) return
     const order = this.orders.get(attempt.order_id)
     if (order?.state !== 'paid' || Date.now() >= attempt.created + scanDeadlineMs) {
-      this.orders.finish(attempt.id, null, 'The report did not start within the allowed window or payment was reversed.')
+      await this.failScan(attempt.id, 'The report did not start within the allowed window or payment was reversed.')
       return
     }
 
@@ -144,7 +146,7 @@ export class LaunchRuntime {
     if (!job || job.status === 'queued' || job.status === 'retryable') {
       if (!healthy) return
       if (!(await verifyOwnership(order.url, order.challenge))) {
-        this.orders.finish(attempt.id, null, 'The site ownership record is unavailable.')
+        await this.failScan(attempt.id, 'The site ownership record is unavailable.')
         return
       }
       if (this.orders.get(order.id)?.state !== 'paid') return
@@ -156,7 +158,7 @@ export class LaunchRuntime {
       return
     }
     if (job.status === 'failed') {
-      this.orders.finish(attempt.id, null, 'The browser could not finish the page checks.')
+      await this.failScan(attempt.id, 'The browser could not finish the page checks.')
       return
     }
     if (job.status !== 'complete') return
@@ -184,25 +186,40 @@ export class LaunchRuntime {
       this.shutdown.signal.throwIfAborted()
       this.orders.finish(attempt.id, JSON.stringify(evidence))
     } catch (error) {
-      if (!this.shutdown.signal.aborted) this.orders.finish(attempt.id, null,
+      if (!this.shutdown.signal.aborted) await this.failScan(attempt.id,
         error instanceof Error && error.message === 'incomplete_viewport'
           ? 'One or more browser views could not be measured within the safe page limits.'
           : 'The passive release or script checks could not finish.')
     }
   }
+  private async cleanupFailedScans(): Promise<void> {
+    if (Date.now() < this.nextFailedCleanup) return
+    this.nextFailedCleanup = Date.now() + 60_000
+    for (const id of this.orders.failedScanIds()) {
+      const job = this.jobStore.getJob(id)
+      if (job && job.status !== 'running') await this.retention.discardJob(id)
+    }
+  }
+
+  private async failScan(id: string, reason: string): Promise<void> {
+    this.orders.finish(id, null, reason)
+    if (this.jobStore.getJob(id)?.status !== 'running') await this.retention.discardJob(id)
+  }
+
   private async advanceRefund(): Promise<void> {
     if (!this.stripe || this.shutdown.signal.aborted) return
     const refund = this.orders.refunds.claim()
     if (!refund) return
     const refundable = this.orders.get(refund.order_id)?.state === 'paid'
-    if (!refund.stripe_id && (!refundable || Date.now() - refund.created >= 22 * 3600_000)) {
-      this.orders.refunds.observe(refund.order_id, null, 'needs_review')
-      console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
-      return
-    }
     try {
-      const result = await this.stripe.refund(refund)
-      this.orders.finishRefund(refund, result.id, result.status)
+      const shouldFind = !refund.stripe_id && (!refundable || Date.now() - refund.created >= 22 * 3600_000)
+      const result = shouldFind ? await this.stripe.findRefund(refund) : await this.stripe.refund(refund)
+      if (!result) {
+        this.orders.refunds.observe(refund.order_id, null, 'needs_review')
+        console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
+        return
+      }
+      this.orders.finishRefund(refund, result.id, result.status, result.failed)
       if (result.status === 'needs_review')
         console.error('[launch-check] error: refund needs reconciliation', refund.order_id)
     } catch {

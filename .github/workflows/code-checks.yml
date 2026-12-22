@@ -83,6 +83,10 @@ jobs:
             timeout --kill-after=5s 120s npx playwright install-deps chromium
             probe_chromium
           fi
+      - name: Build the owner browser socket policy
+        run: |
+          cc -Wall -Wextra -Werror -O2 -o "$RUNNER_TEMP/vw-launch-no-network" deploy/launch-check-no-network.c
+          echo "LAUNCH_CHECK_BROWSER_WRAPPER=$RUNNER_TEMP/vw-launch-no-network" >> "$GITHUB_ENV"
       - run: npm run test:e2e
       - run: npm run build
       - run: node --test scripts/doctor-errors.test.mjs
