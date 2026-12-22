@@ -3,7 +3,7 @@
 Markdown extraction and web release gate jobs retain the submitted public URL and generated report for the same seven-day period as browser QA. The service does not accept caller-supplied HTML, cookies, credentials, or custom headers. Extracted public page text may appear in the Markdown report; security evidence is bounded and response bodies are not stored separately.
 
 This policy describes how the ViewportWitness service handles data submitted to it, and how the
-website's human-readable pages use Google Analytics 4.
+website's human-readable pages use Google Analytics 4 and Cloudflare Web Analytics.
 
 Last updated: December 2026.
 
