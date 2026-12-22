@@ -136,7 +136,7 @@ export function summarizeDemand(
         documentedAfterDiscoverySessions: documented.length,
         products: funnel,
       },
-      agentFunnel: summarizeAgentFunnel(db, now),
+      agentFunnel: summarizeAgentFunnel(db, now, excludedJobIds),
       windowDays: 14,
       observation: diagnostics,
       limits: limits,

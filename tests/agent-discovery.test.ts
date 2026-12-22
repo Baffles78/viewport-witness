@@ -24,6 +24,7 @@ describe('agent descriptor at /', () => {
     expect(body.mcp).toBe('/mcp')
     expect(body.payment).toMatchObject({ protocol: 'x402', asset: 'USDC', accountRequired: false })
     expect(body.payment.howToStart).toHaveLength(4)
+    expect(body.payment.howToStart[3]).toContain('nextAction')
     const names = body.tools.map((t: { name: string }) => t.name)
     expect(names).toEqual(['check_page', 'verify_page', 'compare_page', 'extract_page', 'web_release_gate', 'get_report'])
     expect(body.tools.find((t: { name: string }) => t.name === 'get_report').price).toBe('free')
@@ -36,6 +37,9 @@ describe('agent descriptor at /', () => {
     const card = (await res.json()) as Record<string, any>
     expect(card.remotes[0]).toEqual({ type: 'streamable-http', url: 'https://qa.honeygate.app/mcp' })
     expect(card.authentication.required).toBe(false)
+    expect(card.description.length).toBeLessThanOrEqual(100)
+    expect(card.$schema).toBeUndefined()
+    expect(card.version).toBe('0.2.3')
     expect(card.tools.find((t: any) => t.name === 'extract_page')).toMatchObject({ priceUsdc: '0.005', paid: true })
     expect(card.tools.find((t: any) => t.name === 'get_report')).toMatchObject({ priceUsdc: '0', paid: false })
   })
@@ -61,6 +65,7 @@ describe('MCP funnel counters', () => {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       body: JSON.stringify(message),
     })
+    await new Promise((r) => setTimeout(r, 30)) // counters are written after the response is sent
   }
 
   it('counts connect, list, unpaid call and payment attempt without reading anything else', async () => {
@@ -81,6 +86,19 @@ describe('MCP funnel counters', () => {
       ['extract', 'mcp', 'mcp_payment_attempt'],
     ])
     expect(JSON.stringify(calls)).not.toContain('private')
+  })
+
+  it('adds nothing for a request the transport rejects', async () => {
+    const calls: unknown[][] = []
+    const store = Object.assign(makeMockStore(), { recordGrowth: (...a: unknown[]) => void calls.push(a) })
+    const { port } = await startMcpServer(makeConfig(), store)
+    await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, // missing Accept: the transport refuses it
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(calls).toEqual([])
   })
 })
 
@@ -109,6 +127,32 @@ describe('agent funnel summary', () => {
       expect(count('payment_attempt')).toBe(1)
       expect(count('paid_job_accepted')).toBe(0)
       expect(funnel.payers).toEqual({ firstPaidCallsInWindow: 0, repeatPayers: 0, distinctPayers: 0 })
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('counts a rejected signed call once and ignores controlled jobs when counting payers', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vw-funnel-'))
+    const store = new JobStore(join(dir, 'vw.db'))
+    store.init()
+    try {
+      const now = Date.now()
+      // One signed request rejected with 402 produces all three of these HTTP events.
+      for (const e of ['payment_header_attempt', 'unpaid_challenge', 'payment_rejected_response'] as const)
+        store.recordGrowth('check', 'unknown', e, 'production', now)
+      const db = (store as any).conn
+      const add = (job: string, customer: string) =>
+        db.prepare("INSERT INTO demand_jobs (job_id,product,customer_id,session,source,at,evaluation) VALUES (?,?,?,?,?,?,0)").run(job, 'check', customer, null, 'unknown', now)
+      add('real-1', 'c1')
+      add('controlled-1', 'c2')
+      add('controlled-2', 'c1')
+      const funnel = (store.demand.summary(now, ['controlled-1', 'controlled-2']) as any).agentFunnel
+      const count = (stage: string) => funnel.stages.find((x: any) => x.stage === stage).events
+      expect(count('first_call_unpaid')).toBe(0)
+      expect(count('payment_attempt')).toBe(1)
+      expect(funnel.payers).toEqual({ firstPaidCallsInWindow: 1, repeatPayers: 0, distinctPayers: 1 })
     } finally {
       store.close()
       rmSync(dir, { recursive: true, force: true })

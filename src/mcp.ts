@@ -379,7 +379,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
       res.status(403).json({ error: 'invalid_host' })
       return
     }
-    recordMcpFunnel(store, cfg.PAYMENT_MODE, req)
+    recordMcpFunnel(store, cfg.PAYMENT_MODE, req, res)
     const server = await buildServer()
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined as never,

@@ -57,9 +57,9 @@ const usd = (amount: string) => `$${amount} USDC`
 export function payFlow(): string[] {
   return [
     'Try for free first: GET /samples/release-demo/ shows a real broken-to-fixed report, and a preview needs no wallet (see quickstart).',
-    'Call a paid tool with no payment. The service answers HTTP 402 and a PAYMENT-REQUIRED header (MCP: a payment-required tool result) with the exact price, network and recipient.',
+    'Call a paid tool with no payment. On the live service it answers HTTP 402 and a PAYMENT-REQUIRED header (MCP: a payment-required tool result) with the exact price, network and recipient. Self-hosted test mode needs no payment.',
     'Have your x402 client sign that requirement from your own funded USDC wallet and repeat the same call with PAYMENT-SIGNATURE (MCP: the x402 payment _meta key). Nothing is spent without your signature.',
-    'You get a job ID. Poll GET /v1/checks/{id} (free) until status is complete. Payment is verified first and settles only if the check completes; a failed check is not charged.',
+    'You get a job ID. Poll GET /v1/checks/{id} (free) and follow its nextAction: poll_same_job keeps polling, inspect_report means read the result, stop means stop (status failed). Payment is verified first and settles only if the check completes; a failed check is not charged.',
   ]
 }
 
@@ -116,12 +116,11 @@ export function serviceDescriptor(cfg: Config) {
 // MCP server card: what a client needs to connect and what each tool costs, in one document.
 export function mcpServerCard(cfg: Config) {
   return {
-    $schema: 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
     name: 'io.github.Baffles78/viewport-witness',
     title: 'ViewportWitness by Apex Labs',
     description:
-      'Agent website testing: browser QA, visual regression, Markdown extraction, and security checks. Pay per call in USDC via x402.',
-    version: '0.2.1',
+      'Website QA, assertions, visual comparison, Markdown extraction and passive security checks via x402.',
+    version: '0.2.3',
     websiteUrl: PUBLIC_BASE_URL,
     documentationUrl: `${PUBLIC_BASE_URL}/llms.txt`,
     repository: {

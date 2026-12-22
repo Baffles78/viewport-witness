@@ -9,8 +9,8 @@
     <meta name="description" content="Catch broken UIs shipped by AI coding agents before merge. Three-viewport screenshots, accessibility and layout evidence over MCP or HTTP, paid per call in USDC with x402. No account." />
     <link rel="canonical" href="https://qa.honeygate.app/agents" />
     <style>
-      :root{color-scheme:light dark;--table:#e7eae8;--sheet:#fff;--ink:#15191c;--ink-2:#525c63;--edge:#6b757b;--hair:#c3cac6;--grease:#c8102e;--pass:#096b4a;--link:#0067a3;--crop:#00a3b4;--code:#0e1113;--code-ink:#e7eae8;--on-primary:#fff;--s-1:4px;--s-2:8px;--s-3:16px;--s-4:24px;--s-5:40px;--s-6:64px;--s-7:104px;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
-      @media (prefers-color-scheme:dark){:root{--table:#1c2124;--sheet:#15191c;--ink:#e7eae8;--ink-2:#9aa5ab;--edge:#7c868c;--hair:#2f373c;--grease:#ff6b7d;--pass:#4fd1a1;--link:#5fb0e8;--on-primary:#15191c}}
+      :root{color-scheme:light dark;--table:#e7eae8;--sheet:#fff;--ink:#15191c;--ink-2:#525c63;--edge:#6b757b;--hair:#c3cac6;--grease:#c8102e;--on-grease:#fff;--pass:#096b4a;--link:#0067a3;--crop:#00a3b4;--code:#0e1113;--code-ink:#e7eae8;--on-primary:#fff;--s-1:4px;--s-2:8px;--s-3:16px;--s-4:24px;--s-5:40px;--s-6:64px;--s-7:104px;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
+      @media (prefers-color-scheme:dark){:root{--table:#1c2124;--sheet:#15191c;--ink:#e7eae8;--ink-2:#9aa5ab;--edge:#7c868c;--hair:#2f373c;--grease:#ff6b7d;--on-grease:#15191c;--pass:#4fd1a1;--link:#5fb0e8;--on-primary:#15191c}}
       *{box-sizing:border-box}
       html{-webkit-text-size-adjust:100%}
       body{margin:0;background:var(--table);color:var(--ink);font:400 1.0625rem/1.55 var(--sans);text-rendering:optimizeLegibility}
@@ -65,12 +65,12 @@
       .frame figcaption{margin-top:var(--s-2);font:500 .8125rem/1.3 var(--mono);color:var(--ink-2)}
       .pin{position:absolute;pointer-events:none}
       .pin::before{content:"";position:absolute;inset:0;border:2.5px solid var(--grease);border-radius:46% 54% 50% 50%/55% 45% 55% 45%;transform:rotate(-2deg)}
-      .pin b{position:absolute;left:-11px;top:-12px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--grease);color:#fff;font:700 .75rem/1 var(--mono)}
+      .pin b{position:absolute;left:-11px;top:-12px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--grease);color:var(--on-grease);font:700 .75rem/1 var(--mono)}
       @media (prefers-reduced-motion:no-preference){.pin::before{animation:draw .6s ease-out both}.pin+.pin::before{animation-delay:.25s}@keyframes draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(-4px)}}}
       .findings{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:f}
       @media (min-width:768px){.findings{grid-template-columns:repeat(3,minmax(0,1fr))}}
       .findings li{counter-increment:f;padding:var(--s-3);background:var(--sheet);border:1px solid var(--hair);border-radius:2px}
-      .findings li::before{content:counter(f);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:var(--s-2);border-radius:50%;background:var(--grease);color:#fff;font:700 .75rem/1 var(--mono);vertical-align:1px}
+      .findings li::before{content:counter(f);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:var(--s-2);border-radius:50%;background:var(--grease);color:var(--on-grease);font:700 .75rem/1 var(--mono);vertical-align:1px}
       .findings strong{font-weight:650}
       .findings code{display:block;margin-top:var(--s-2);color:var(--ink-2);font-size:.8125rem}
       .swipe{display:none;font:500 .8125rem/1 var(--mono);color:var(--ink-2)}

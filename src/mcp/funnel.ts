@@ -1,7 +1,7 @@
 // Anonymous server-side funnel counters for the MCP path, which the HTTP growth middleware
 // cannot see (the body is JSON-RPC on one URL). Only the JSON-RPC method, the tool name from a
 // fixed allowlist and whether a payment key is present are read; nothing else is kept.
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import { MCP_PAYMENT_META_KEY } from '@x402/mcp'
 import type { JobStore } from '../db.js'
 import { growthSource, type GrowthEvent, type GrowthProduct } from '../growth.js'
@@ -17,7 +17,16 @@ const TOOL_PRODUCT: Record<string, GrowthProduct> = {
 
 type RpcMessage = { method?: unknown; params?: { name?: unknown; _meta?: unknown } }
 
-export function recordMcpFunnel(store: JobStore, mode: PaymentMode, req: Request): void {
+// Runs after the response is sent and only for requests the transport accepted, so a rejected
+// or malformed message adds no counts and the SQLite write never delays the reply.
+export function recordMcpFunnel(store: JobStore, mode: PaymentMode, req: Request, res: Response): void {
+  res.once('finish', () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return
+    countMcpFunnel(store, mode, req)
+  })
+}
+
+function countMcpFunnel(store: JobStore, mode: PaymentMode, req: Request): void {
   try {
     const source = growthSource(req.headers['x-viewportwitness-source'])
     const label = source === 'unknown' ? 'mcp' : source

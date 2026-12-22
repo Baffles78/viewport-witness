@@ -5,16 +5,18 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 const DAY = 86400000
-const STAGES: Array<{ stage: string; events: string[] }> = [
+const STAGES: Array<{ stage: string; events: string[]; minus?: string[] }> = [
   { stage: 'discovery', events: ['document_request', 'quickstart_open'] },
   { stage: 'mcp_connect', events: ['mcp_initialize'] },
   { stage: 'mcp_tools_list', events: ['mcp_tools_list'] },
-  { stage: 'first_call_unpaid', events: ['unpaid_challenge', 'mcp_tool_call'] },
+  // A signed request that is rejected with 402 is also an unpaid_challenge; remove it here so
+  // it counts once, as a payment attempt.
+  { stage: 'first_call_unpaid', events: ['unpaid_challenge', 'mcp_tool_call'], minus: ['payment_rejected_response'] },
   { stage: 'payment_attempt', events: ['payment_header_attempt', 'mcp_payment_attempt'] },
   { stage: 'paid_job_accepted', events: ['accepted_paid_job'] },
 ]
 
-export function summarizeAgentFunnel(db: DatabaseSync, now: number) {
+export function summarizeAgentFunnel(db: DatabaseSync, now: number, excludedJobIds: string[] = []) {
   try {
     const from = new Date(now - 29 * DAY).toISOString().slice(0, 10)
     const to = new Date(now).toISOString().slice(0, 10)
@@ -25,27 +27,30 @@ export function summarizeAgentFunnel(db: DatabaseSync, now: number) {
          GROUP BY source,event`,
       )
       .all(from, to)
-    const stages = STAGES.map(({ stage, events }) => {
+    const stages = STAGES.map(({ stage, events, minus = [] }) => {
       const bySource: Record<string, number> = {}
       let total = 0
-      for (const r of rows)
-        if (events.includes(String(r.event))) {
-          bySource[String(r.source)] = (bySource[String(r.source)] ?? 0) + Number(r.n)
-          total += Number(r.n)
-        }
-      return { stage, events: total, bySource }
+      for (const r of rows) {
+        const sign = events.includes(String(r.event)) ? 1 : minus.includes(String(r.event)) ? -1 : 0
+        if (!sign) continue
+        bySource[String(r.source)] = Math.max(0, (bySource[String(r.source)] ?? 0) + sign * Number(r.n))
+        total += sign * Number(r.n)
+      }
+      return { stage, events: Math.max(0, total), bySource }
     })
+    const excluded = new Set(excludedJobIds)
     const first = new Map<string, number>()
     const jobs = new Map<string, number>()
     for (const r of db
       .prepare(
-        `SELECT customer_id,MIN(at) AS first,COUNT(*) AS jobs FROM demand_jobs
-         WHERE customer_id IS NOT NULL AND source NOT IN ('monitor','test-client') AND evaluation=0
-         GROUP BY customer_id`,
+        `SELECT customer_id,job_id,at FROM demand_jobs
+         WHERE customer_id IS NOT NULL AND source NOT IN ('monitor','test-client') AND evaluation=0`,
       )
       .all()) {
-      first.set(String(r.customer_id), Number(r.first))
-      jobs.set(String(r.customer_id), Number(r.jobs))
+      if (excluded.has(String(r.job_id))) continue
+      const id = String(r.customer_id)
+      first.set(id, Math.min(first.get(id) ?? Infinity, Number(r.at)))
+      jobs.set(id, (jobs.get(id) ?? 0) + 1)
     }
     const since = now - 30 * DAY
     return {
