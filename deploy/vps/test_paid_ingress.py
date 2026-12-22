@@ -190,8 +190,6 @@ class RealNginx(unittest.TestCase):
         vhost = (NGINX / "qa.honeygate.app.conf").read_text()
         vhost = vhost.replace("/etc/ssl/cloudflare/honeygate.app.pem", "/certs/cert.pem")
         vhost = vhost.replace("/etc/ssl/cloudflare/honeygate.app.key", "/certs/key.pem")
-        # Managed production forwards through the release relay (the repo file shows the unmanaged port).
-        vhost = vhost.replace("proxy_pass http://127.0.0.1:3402;", "proxy_pass http://127.0.0.1:3403;")
         (root / "conf/vhost.conf").write_text(vhost)
         (root / "conf/nginx.conf").write_text("""events {}
 http {
