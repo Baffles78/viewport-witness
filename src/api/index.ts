@@ -7,6 +7,7 @@ import { createReportFeedbackRouter } from './routes/report-feedback.js'
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { createInfoRouter } from './routes/info.js'
+import { createSiteAssetsRouter } from './routes/site-assets.js'
 import { TRUSTED_PROXIES } from './trust-proxy.js'
 import { createFeedbackRouter } from './routes/feedback.js'
 import { feedbackDiscovery } from './feedback-discovery.js'
@@ -182,6 +183,7 @@ export function createApp(
   const infoRouter = createInfoRouter(store, runner, cfg)
   app.use(createDeploymentGuideRouter(store, cfg))
   app.use(infoRouter)
+  app.use(createSiteAssetsRouter())
   app.use(createReleaseBriefSampleRouter())
 
   app.use(createMcpRouter(store, runner, cfg))

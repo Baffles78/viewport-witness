@@ -28,7 +28,7 @@ describe('Google Analytics 4 tag', () => {
   it('is inert when the measurement ID is empty', async () => {
     expect(GA4_MEASUREMENT_ID).toBe('')
     expect(ga4Tag()).toBe('')
-    expect(deploymentGuideHtml(deploymentGuide())).not.toContain('<script')
+    expect(deploymentGuideHtml(deploymentGuide()).replace('<script src="/assets/site.js" defer></script>', '')).not.toContain('<script')
     const { port } = await startServer(makeConfig())
     for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
       const { text } = await getWithHost(port, path, 'qa.honeygate.app')

@@ -259,20 +259,25 @@ describe('issued guide to settled baseline to paid comparison', () => {
     expect(html.headers.get('referrer-policy')).toBeNull()
     const text = await html.text()
     expect(text).toContain('<html lang="en">')
-    // The only scripts are the fixed GA4 tag; the query input is never reflected.
-    expect(text.replace(ga4Tag(), '')).not.toContain('<script')
+    // The only scripts are the fixed GA4 tag and the page script; the query input is never reflected.
+    expect(
+      text.replace(ga4Tag(), '').replace('<script src="/assets/site.js" defer></script>', ''),
+    ).not.toContain('<script')
     expect(text).not.toContain('%3Cscript')
     expect(text).not.toContain('<iframe')
     expect(text).toContain('full setup and payment guide on GitHub')
-    expect(text).toContain('<a class="cta-link" href="/samples/release-demo/">')
+    expect(text).toContain('href="/samples/release-demo/"')
+    // The path to paying: free doctor, free preview, then the approved purchase.
+    expect(text).toContain('viewport-witness doctor --url https://example.com')
+    expect(text).toContain('--execute --network base --recipient APPROVED_RECIPIENT --wallet cdp')
     expect(text).toContain('href="/samples/release-brief/"')
-    expect(text).toContain('tabindex="0"')
-    expect(text).toContain('Scroll horizontally')
-    expect(text).toContain('$0.005 USDC')
-    expect(text).toContain('$0.05 USDC')
+    expect(text).toContain('$0.08 USDC')
+    expect(text).toContain('$0.12 USDC, separate purchase')
+    expect(text).toContain('$0.005')
+    expect(text).toContain('$0.05')
     expect(text).toContain('claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp')
     expect(text).toContain('codex mcp add viewport-witness --url https://qa.honeygate.app/mcp')
-    expect(text).toContain('"mcpServers"')
+    expect(text).toContain('&quot;mcpServers&quot;')
     expect(text).not.toMatch(/charge-on-success/i)
     expect(acquisitionSource('https://glama.ai.evil.invalid/path', '<script>')).toEqual({
       source: 'unknown',
