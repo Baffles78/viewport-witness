@@ -41,7 +41,12 @@ describe('site assets', () => {
 
   it('ships every asset the pages and the image need', () => {
     expect(readFileSync('Dockerfile', 'utf8')).toMatch(/COPY \S+ assets\/ \.\/assets\//)
-    for (const html of [readFileSync('agents.html', 'utf8'), deploymentGuideHtml(deploymentGuide())])
+    for (const html of [
+      readFileSync('agents.html', 'utf8'),
+      readFileSync('samples/release-demo/index.html', 'utf8'),
+      readFileSync('samples/example/index.html', 'utf8'),
+      deploymentGuideHtml(deploymentGuide()),
+    ])
       for (const [, path] of html.matchAll(/["(](\/assets\/[^")]+)/g))
         expect([
           '/assets/site.js',

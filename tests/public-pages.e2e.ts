@@ -12,7 +12,7 @@ import { createInfoRouter } from '../src/api/routes/info.js'
 import { createSiteAssetsRouter } from '../src/api/routes/site-assets.js'
 import { makeConfig, makeRunner, makeStore } from './helpers/info-server.js'
 
-const PAGES = ['/agents', '/quickstart']
+const PAGES = ['/agents', '/quickstart', '/samples/release-demo/', '/samples/example/']
 const VIEWPORTS = [
   { width: 375, height: 812 },
   { width: 812, height: 375 },
@@ -121,6 +121,27 @@ describe('public pages in Chromium', () => {
     await page.getByRole('button', { name: 'Press Ctrl+C or Cmd+C' }).waitFor()
     expect(await page.evaluate(() => String(getSelection()))).toContain('viewport-witness doctor')
     expect((await sent(page)).map((s) => s[1])).not.toContain('command_copy')
+    await context.close()
+  })
+
+  it('counts the payment step and a copied command on the quickstart, and a click on a sample', async () => {
+    const { page, context } = await open('/quickstart', {
+      permissions: ['clipboard-read', 'clipboard-write'],
+    })
+    await page.locator('[data-view="pay_step_view"]').scrollIntoViewIfNeeded()
+    await page.waitForFunction(() => (window as unknown as { sent: unknown[] }).sent.length > 0)
+    await page.getByRole('button', { name: 'Copy' }).first().click()
+    await page.getByRole('button', { name: 'Copied' }).waitFor()
+    expect((await sent(page)).map(([, name, item]) => [name, item.content_id])).toEqual([
+      ['pay_step_view', await page.locator('[data-view="pay_step_view"]').getAttribute('id')],
+      ['command_copy', 'doctor'],
+    ])
+    await page.goto(`${base}/samples/release-demo/`)
+    await page.evaluate(() => addEventListener('click', (e) => e.preventDefault()))
+    await page.getByRole('link', { name: 'Run your first check' }).click()
+    expect(await sent(page)).toEqual([
+      ['event', 'cta_click', { content_type: '/samples/release-demo/', content_id: 'demo_quickstart' }],
+    ])
     await context.close()
   })
 

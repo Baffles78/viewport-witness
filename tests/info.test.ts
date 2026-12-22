@@ -47,7 +47,7 @@ describe('durable public demonstration', () => {
     const base = `http://127.0.0.1:${port}/samples/example/`
     const page = await fetch(base)
     expect(page.status).toBe(200)
-    expect(await page.text()).toContain('SAVED DEMONSTRATION')
+    expect(await page.text()).toContain('Saved demonstration')
     const report = await (await fetch(`${base}report.json`)).json()
     expect(report.url).toBe('https://example.com')
     expect(report.paymentMode).toBe('test')
