@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GA4_INLINE_SCRIPT,
   GA4_INLINE_SCRIPT_HASH,
-  ga4CspSources,
   ga4Tag,
   withGa4,
 } from '../src/ga4.js'
@@ -29,7 +28,6 @@ describe('Google Analytics 4 tag', () => {
   it('is inert when the measurement ID is empty', async () => {
     expect(GA4_MEASUREMENT_ID).toBe('')
     expect(ga4Tag()).toBe('')
-    expect(ga4CspSources()).toBe('')
     expect(deploymentGuideHtml(deploymentGuide())).not.toContain('<script')
     const { port } = await startServer(makeConfig())
     for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
@@ -121,10 +119,10 @@ describe('Google Analytics 4 tag', () => {
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8')
     const pageCsp = conf.match(/~\^\/\(\?:quickstart\|agents[^\n]*"([^"]+)";/)?.[1] ?? ''
     expect(pageCsp).toContain(
-      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com;`,
+      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com https://static.cloudflareinsights.com;`,
     )
     expect(pageCsp).toContain(
-      'connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;',
+      "connect-src 'self' https://cloudflareinsights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;",
     )
     expect(pageCsp).toContain(
       "img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com;",

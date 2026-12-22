@@ -38,6 +38,13 @@ or request IPs.
   but the basic cookieless page-view signal described above is still sent. You can also block or
   clear cookies in your browser.
 
+## Website analytics (Cloudflare Web Analytics)
+
+Cloudflare, which already delivers qa.honeygate.app, may add its Web Analytics script to the same
+human-readable pages. It measures page views and page-load performance, and Cloudflare states that it
+uses no cookies or local storage and does not fingerprint visitors. `?tracking=off` controls only the
+Google Analytics tag above, not this script; a content blocker stops it.
+
 ## Data we process
 
 **Submitted URLs.** When you submit a URL for a browser QA check, that URL is stored with the job record for the duration of the report retention period.

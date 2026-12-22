@@ -254,7 +254,9 @@ describe('issued guide to settled baseline to paid comparison', () => {
     expect(off.previewCommand).not.toContain('--journey')
     expect(summary(s)).toMatchObject({ issuedGuideSessions: 0 })
     const html = await fetch(base + '/quickstart?source=%3Cscript%3E')
-    expect(html.headers.get('content-security-policy')).toContain("default-src 'none'")
+    // nginx is the only source of these headers in production.
+    expect(html.headers.get('content-security-policy')).toBeNull()
+    expect(html.headers.get('referrer-policy')).toBeNull()
     const text = await html.text()
     expect(text).toContain('<html lang="en">')
     // The only scripts are the fixed GA4 tag; the query input is never reflected.
