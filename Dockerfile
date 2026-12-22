@@ -40,7 +40,7 @@ COPY --chown=pwuser:pwuser samples/example/ ./samples/example/
 COPY --chown=pwuser:pwuser samples/release-demo/ ./samples/release-demo/
 COPY --chown=pwuser:pwuser samples/release-brief/ ./samples/release-brief/
 COPY --chown=pwuser:pwuser docs/PRIVACY.md docs/TERMS.md ./docs/
-COPY --chown=pwuser:pwuser assets/viewport-witness.png ./assets/
+COPY --chown=pwuser:pwuser assets/ ./assets/
 COPY --chown=pwuser:pwuser deploy/serve-exclusive.sh ./serve-exclusive.sh
 
 # Create data directory owned by the service user

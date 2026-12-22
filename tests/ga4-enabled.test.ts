@@ -17,6 +17,8 @@ afterEach(async () => {
 
 const LIVE = 'qa.honeygate.app'
 const TAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-N6MX6WSGWF'
+// The page script (copy buttons, tabs) is first-party and sends nothing without the Google tag.
+const SITE_SCRIPT = '<script src="/assets/site.js" defer></script>'
 const HTML_PAGES = ['/agents', '/samples/example/', '/samples/release-demo/']
 
 const get = getWithHost
@@ -106,7 +108,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     for (const [host, headers] of others) {
       const guide = await get(guidePort, '/quickstart', host, headers)
       expect(guide.status, host).toBe(200)
-      expect(guide.text, host).not.toContain('<script')
+      expect(guide.text.replace(SITE_SCRIPT, ''), host).not.toContain('<script')
       for (const path of HTML_PAGES) {
         const page = await get(port, path, host, headers)
         expect(page.status, `${host}${path}`).toBe(200)
@@ -135,7 +137,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     const guidePort = await liveLikeServer()
     for (const query of ['?tracking=off', '?tracking=']) {
       const html = await get(guidePort, '/quickstart' + query, LIVE)
-      expect(html.text).not.toContain('<script')
+      expect(html.text.replace(SITE_SCRIPT, '')).not.toContain('<script')
       expect(html.text).toContain('<html lang="en">')
     }
     const port = await liveLikeServer()
