@@ -1,4 +1,5 @@
 import { recordMcpFunnel } from './mcp/funnel.js'
+import { MCP_SERVER_IDENTITY } from './discovery/descriptor.js'
 import { reconcileJobStatus } from './job-reconciliation.js'
 import type { Request, Response, Router } from 'express'
 import { Router as createRouter } from 'express'
@@ -105,7 +106,7 @@ export function createMcpRouter(store: JobStore, runner: WorkerRunner, cfg: Conf
   }
 
   async function buildServer(): Promise<McpServer> {
-    const mcp = new McpServer({ name: 'ViewportWitness', version: '0.2.1' }, { instructions: `${mcpSetupGuidance} ${mcpFeedbackInvitation}` })
+    const mcp = new McpServer({ ...MCP_SERVER_IDENTITY }, { instructions: `${mcpSetupGuidance} ${mcpFeedbackInvitation}` })
     const context = await getPaymentContext()
     const intentForTool = (
       tier: 'check' | 'verify' | 'compare' | 'extract' | 'security',

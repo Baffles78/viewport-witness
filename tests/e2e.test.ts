@@ -182,7 +182,7 @@ describe.skipIf(!playwrightAvailable)('E2E: Full viewport check', () => {
     })
     expect(response.status).toBe(200)
     const body = (await response.json()) as { result?: { serverInfo?: { name?: string } } }
-    expect(body.result?.serverInfo?.name).toBe('ViewportWitness')
+    expect(body.result?.serverInfo?.name).toBe('io.github.Baffles78/viewport-witness')
   })
 
   it('rejects extra fields in POST /v1/checks body', async () => {

@@ -40,6 +40,16 @@ describe('agent descriptor at /', () => {
     expect(card.description.length).toBeLessThanOrEqual(100)
     expect(card.$schema).toBeUndefined()
     expect(card.version).toBe('0.2.3')
+    // The handshake announces the same identity as the card.
+    const mcp = startMcpServer(makeConfig(), makeMockStore())
+    const { port: mcpPort } = await mcp
+    const init = await fetch(`http://127.0.0.1:${mcpPort}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }),
+    })
+    const info = ((await init.json()) as any).result.serverInfo
+    expect(info).toMatchObject({ name: card.name, version: card.version })
     expect(card.tools.find((t: any) => t.name === 'extract_page')).toMatchObject({ priceUsdc: '0.005', paid: true })
     expect(card.tools.find((t: any) => t.name === 'get_report')).toMatchObject({ priceUsdc: '0', paid: false })
   })
@@ -151,6 +161,7 @@ describe('agent funnel summary', () => {
       const funnel = (store.demand.summary(now, ['controlled-1', 'controlled-2']) as any).agentFunnel
       const count = (stage: string) => funnel.stages.find((x: any) => x.stage === stage).events
       expect(count('first_call_unpaid')).toBe(0)
+      expect(funnel.stages.find((x: any) => x.stage === 'first_call_unpaid').bySource).toEqual({})
       expect(count('payment_attempt')).toBe(1)
       expect(funnel.payers).toEqual({ firstPaidCallsInWindow: 1, repeatPayers: 0, distinctPayers: 1 })
     } finally {

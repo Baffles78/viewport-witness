@@ -53,6 +53,13 @@ export function toolCatalog(cfg: Config): ToolEntry[] {
 
 const usd = (amount: string) => `$${amount} USDC`
 
+// Identity the MCP server announces on initialize and the server card repeats, so they cannot drift.
+export const MCP_SERVER_IDENTITY = {
+  name: 'io.github.Baffles78/viewport-witness',
+  title: 'ViewportWitness by Apex Labs',
+  version: '0.2.3',
+} as const
+
 // The same four steps appear in llms.txt, in the 402 body and here.
 export function payFlow(): string[] {
   return [
@@ -116,11 +123,9 @@ export function serviceDescriptor(cfg: Config) {
 // MCP server card: what a client needs to connect and what each tool costs, in one document.
 export function mcpServerCard(cfg: Config) {
   return {
-    name: 'io.github.Baffles78/viewport-witness',
-    title: 'ViewportWitness by Apex Labs',
+    ...MCP_SERVER_IDENTITY,
     description:
       'Website QA, assertions, visual comparison, Markdown extraction and passive security checks via x402.',
-    version: '0.2.3',
     websiteUrl: PUBLIC_BASE_URL,
     documentationUrl: `${PUBLIC_BASE_URL}/llms.txt`,
     repository: {

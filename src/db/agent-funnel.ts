@@ -28,15 +28,21 @@ export function summarizeAgentFunnel(db: DatabaseSync, now: number, excludedJobI
       )
       .all(from, to)
     const stages = STAGES.map(({ stage, events, minus = [] }) => {
-      const bySource: Record<string, number> = {}
-      let total = 0
+      // Sum every row per source first and clamp afterwards, so a subtraction that is read before
+      // its matching addition is not lost.
+      const sums: Record<string, number> = {}
       for (const r of rows) {
         const sign = events.includes(String(r.event)) ? 1 : minus.includes(String(r.event)) ? -1 : 0
-        if (!sign) continue
-        bySource[String(r.source)] = Math.max(0, (bySource[String(r.source)] ?? 0) + sign * Number(r.n))
-        total += sign * Number(r.n)
+        if (sign) sums[String(r.source)] = (sums[String(r.source)] ?? 0) + sign * Number(r.n)
       }
-      return { stage, events: Math.max(0, total), bySource }
+      const bySource: Record<string, number> = {}
+      let total = 0
+      for (const [source, n] of Object.entries(sums)) {
+        if (n <= 0) continue
+        bySource[source] = n
+        total += n
+      }
+      return { stage, events: total, bySource }
     })
     const excluded = new Set(excludedJobIds)
     const first = new Map<string, number>()
