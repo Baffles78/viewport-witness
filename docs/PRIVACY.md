@@ -3,7 +3,7 @@
 Markdown extraction and web release gate jobs retain the submitted public URL and generated report for the same seven-day period as browser QA. The service does not accept caller-supplied HTML, cookies, credentials, or custom headers. Extracted public page text may appear in the Markdown report; security evidence is bounded and response bodies are not stored separately.
 
 This policy describes how the ViewportWitness service handles data submitted to it, and how the
-website's human-readable pages use Google Analytics 4.
+website's human-readable pages use Google Analytics 4 and Cloudflare Web Analytics.
 
 Last updated: December 2026.
 
@@ -37,6 +37,13 @@ or request IPs.
   Global Privacy Control signal is honoured: no analytics cookies are set and no identifiers are stored,
   but the basic cookieless page-view signal described above is still sent. You can also block or
   clear cookies in your browser.
+
+## Website analytics (Cloudflare Web Analytics)
+
+Cloudflare, which already delivers qa.honeygate.app, may add its Web Analytics script to the same
+human-readable pages. It measures page views and page-load performance, and Cloudflare states that it
+uses no cookies or local storage and does not fingerprint visitors. `?tracking=off` controls only the
+Google Analytics tag above, not this script; a content blocker stops it.
 
 ## Data we process
 
