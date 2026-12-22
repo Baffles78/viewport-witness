@@ -1,3 +1,4 @@
+import { installLaunchNetwork } from './launch-network.js'
 import { coverageAssertions } from './assertions.js'
 import crypto from 'crypto'
 import { promises as fs } from 'fs'
@@ -31,6 +32,7 @@ export async function runViewportCheck(
   jobId: string,
   signal?: AbortSignal,
   checks: VerifyCheck[] = [],
+  ownedOrigin?: string,
 ): Promise<ViewportResult & { screenshotPath: string; visibleSelectorCount?: VisibleSelectorCount }> {
   const dimensions = VP[viewport]
   const context = await browser.newContext({
@@ -38,6 +40,7 @@ export async function runViewportCheck(
     userAgent: 'Mozilla/5.0 (compatible; ViewportWitness/0.1)',
     ignoreHTTPSErrors: false,
     javaScriptEnabled: true,
+    ...(ownedOrigin ? { serviceWorkers: 'block' as const, acceptDownloads: false } : {}),
   })
 
   const abortHandler = (): void => {
@@ -71,7 +74,8 @@ export async function runViewportCheck(
     )
 
     // Request interception for SSRF and resource limiting
-    await page.route('**/*', async (route) => {
+    if (ownedOrigin) await installLaunchNetwork(context, page, ownedOrigin, observation, signal)
+    else await page.route('**/*', async (route) => {
       const request = route.request()
       const reqUrl = request.url()
 
@@ -132,6 +136,7 @@ export async function runViewportCheck(
       loadStatus = 'success'
       finalUrl = page.url()
       successfulNavigation = response?.ok() === true
+      if (ownedOrigin && !successfulNavigation) loadStatus = 'error'
 
       // Count redirects
       if (response) {

@@ -27,6 +27,8 @@ import {
 import { createPaymentMiddleware, PAID_ROUTE_DESCRIPTIONS } from '../payment/index.js'
 import { growthMiddleware, growthErrorObserver } from '../growth.js'
 import { createHistoryRouter } from './routes/history.js'
+import { createLaunchCheckRouter } from './routes/launch-check.js'
+import type { LaunchRuntime } from '../launch-check/runtime.js'
 import type { ArchiveManager } from '../archive.js'
 
 export function createApp(
@@ -34,9 +36,11 @@ export function createApp(
   runner: WorkerRunner,
   cfg: Config,
   archive: ArchiveManager | null = null,
+  launch: LaunchRuntime | null = null,
 ): Express {
   store.demand?.configure(demandLimits(cfg))
   const app = express()
+  app.disable('x-powered-by')
 
   // Trusted reverse-proxy peers; see src/api/trust-proxy.ts.
   app.set('trust proxy', TRUSTED_PROXIES)
@@ -47,11 +51,9 @@ export function createApp(
   // Attach anonymous observation before parsing so rejected bodies are observable.
   app.use(growthMiddleware(store, cfg.PAYMENT_MODE))
   app.use(createFeedbackRouter(store, cfg))
+  if (launch) app.use(createLaunchCheckRouter(launch, store))
   // Body parsing - strict 10KB limit
   app.use(express.json({ limit: '10kb' }))
-
-  // Disable x-powered-by header
-  app.disable('x-powered-by')
 
   // Request ID injection
   app.use((_req: Request, res: Response, next: NextFunction) => {
