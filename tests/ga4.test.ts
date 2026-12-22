@@ -119,7 +119,7 @@ describe('Google Analytics 4 tag', () => {
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8')
     const pageCsp = conf.match(/~\^\/\(\?:quickstart\|agents[^\n]*"([^"]+)";/)?.[1] ?? ''
     expect(pageCsp).toContain(
-      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com https://static.cloudflareinsights.com;`,
+      `script-src 'self' ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com https://static.cloudflareinsights.com;`,
     )
     expect(pageCsp).toContain(
       "connect-src 'self' https://cloudflareinsights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;",
@@ -127,9 +127,38 @@ describe('Google Analytics 4 tag', () => {
     expect(pageCsp).toContain(
       "img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com;",
     )
+    expect(pageCsp).toContain("font-src 'self';")
     expect(pageCsp).not.toContain('unsafe-eval')
     expect(pageCsp).not.toMatch(/script-src[^;]*unsafe-inline/)
     // Machine routes keep the strict policy with no Google sources.
     expect(conf).toContain(`default "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";`)
+  })
+
+  it('gives the page policy to the four HTML pages only; every other route keeps the default', () => {
+    const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8').replace(/\r\n/g, '\n')
+    const map = conf.match(/map \$uri \$viewport_witness_csp \{\n([\s\S]*?)\n\}/)?.[1] ?? ''
+    const rules = map.split('\n').filter(Boolean)
+    // One page rule plus the default: nothing else can relax the policy.
+    expect(rules).toHaveLength(2)
+    const pages = new RegExp(rules[0]!.match(/^\s*~(\S+)\s/)![1]!)
+    const html = ['/agents', '/quickstart', '/samples/example/', '/samples/release-demo/']
+    for (const path of html) expect(pages.test(path), path).toBe(true)
+    const strict = [
+      '/',
+      '/mcp',
+      '/llms.txt',
+      '/skill.md',
+      '/openapi.json',
+      '/privacy',
+      '/terms',
+      '/v1/checks',
+      '/.well-known/x402',
+      '/assets/site.js',
+      '/samples/release-brief/',
+      '/samples/example/report.json',
+      '/samples/release-demo/proof.json',
+      '/agents/x',
+    ]
+    for (const path of strict) expect(pages.test(path), path).toBe(false)
   })
 })
