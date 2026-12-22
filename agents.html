@@ -54,14 +54,14 @@
       .stamp-pass{color:var(--pass)}
       .strip{display:flex;align-items:flex-end;gap:var(--s-3);margin:0;padding:var(--s-3) 10px var(--s-2);margin:0 -10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 var(--s-3);-webkit-overflow-scrolling:touch}
       .strip:focus-visible{outline-offset:-2px}
-      @media (min-width:900px){.strip{overflow:visible;justify-content:space-between}}
+      @media (min-width:1180px){.strip{overflow:visible;justify-content:space-between}}
       .frame{flex:none;margin:0;scroll-snap-align:start}
       .frame .shot{position:relative;display:block;background:#fff;border:1px solid var(--edge);border-radius:2px}
       .frame .shot::before,.frame .shot::after{content:"";position:absolute;width:12px;height:12px;border:0 solid var(--crop);pointer-events:none}
       .frame .shot::before{left:-7px;top:-7px;border-width:2px 0 0 2px}
       .frame .shot::after{right:-7px;bottom:-7px;border-width:0 2px 2px 0}
       .frame img{display:block;height:230px;width:auto;border-radius:1px}
-      @media (min-width:900px){.frame img{height:260px}}
+      @media (min-width:1180px){.frame img{height:260px}}
       .frame figcaption{margin-top:var(--s-2);font:500 .8125rem/1.3 var(--mono);color:var(--ink-2)}
       .pin{position:absolute;pointer-events:none}
       .pin::before{content:"";position:absolute;inset:0;border:2.5px solid var(--grease);border-radius:46% 54% 50% 50%/55% 45% 55% 45%;transform:rotate(-2deg)}
@@ -74,7 +74,7 @@
       .findings strong{font-weight:650}
       .findings code{display:block;margin-top:var(--s-2);color:var(--ink-2);font-size:.8125rem}
       .swipe{display:none;font:500 .8125rem/1 var(--mono);color:var(--ink-2)}
-      @media (max-width:899px){.swipe{display:inline}}
+      @media (max-width:1179px){.swipe{display:inline}}
       .note{margin-top:var(--s-3);font-size:.9375rem;color:var(--ink-2)}
       .steps{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:s}
       @media (min-width:900px){.steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
