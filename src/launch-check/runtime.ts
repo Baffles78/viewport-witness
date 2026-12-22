@@ -1,0 +1,152 @@
+import path from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import type { Config } from '../config.js'
+import { JobStore } from '../db.js'
+import { WorkerRunner } from '../worker/runner.js'
+import { RetentionManager } from '../retention.js'
+import { readBrowserReport } from '../report-reader.js'
+import { resolvePublicAddresses } from '../ssrf.js'
+import { VIEWPORT_NAMES } from '../types.js'
+import { LaunchOrders } from './orders.js'
+import { LaunchStripe, type LaunchStripeConfig } from './stripe.js'
+import { verifyOwnership } from './ownership.js'
+import { passiveCheck } from './passive.js'
+import { checkOwnedBundles } from './bundles.js'
+
+export interface LaunchEvidence {
+  viewports: Array<{ name: string; width: number; height: number; overflow: boolean; axe: Array<{ id: string; description: string }> }>
+  security: Awaited<ReturnType<typeof passiveCheck>>
+  bundle: Awaited<ReturnType<typeof checkOwnedBundles>>
+}
+
+export function launchStripeConfig(cfg: Config): LaunchStripeConfig | null {
+  const { LAUNCH_CHECK_ORIGIN: origin, LAUNCH_CHECK_STRIPE_KEY: secret,
+    LAUNCH_CHECK_STRIPE_SIGNING_SECRET: signingSecret, LAUNCH_CHECK_STRIPE_SINGLE_PRICE: single,
+    LAUNCH_CHECK_STRIPE_PACK_PRICE: pack } = cfg
+  if (cfg.NODE_ENV === 'production' || !origin || !secret || !signingSecret || !single || !pack)
+    return null
+  const parsed = new URL(origin)
+  const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+  if (origin !== parsed.origin || (parsed.protocol !== 'https:' && !loopback)
+    || !/^(sk|rk)_test_/.test(secret) || !signingSecret.startsWith('whsec_')
+    || ![single, pack].every((price) => /^price_[A-Za-z0-9]+$/.test(price)) || single === pack)
+    throw new Error('invalid_launch_check_stripe_configuration')
+  return { origin, secret, signingSecret, prices: { single, pack } }
+}
+
+export class LaunchRuntime {
+  readonly stripe: LaunchStripe | null
+  readonly orders: LaunchOrders
+  readonly jobStore: JobStore
+  readonly screenshots: string
+  private readonly runner: WorkerRunner
+  private readonly retention: RetentionManager
+  private readonly lifetime: number
+  private timer?: NodeJS.Timeout
+  private task?: Promise<void> | undefined
+  private readonly shutdown = new AbortController()
+
+  private constructor(cfg: Config, readonly billing: LaunchStripeConfig | null, dir: string) {
+    this.stripe = billing ? new LaunchStripe(billing) : null
+    this.orders = new LaunchOrders(path.join(dir, 'orders.db'))
+    this.jobStore = new JobStore(path.join(dir, 'jobs.db'))
+    this.jobStore.init()
+    this.screenshots = path.join(dir, 'reports')
+    this.lifetime = cfg.RETENTION_DAYS * 24 * 3600_000
+    this.runner = new WorkerRunner(this.jobStore, this.screenshots,
+      cfg.WORKER_TIMEOUT_MS, 'test', null, null, true)
+    this.retention = new RetentionManager(this.jobStore, this.screenshots,
+      Math.min(cfg.MAX_STORAGE_GB, 0.2) * 1024 ** 3)
+  }
+
+  static async start(cfg: Config): Promise<LaunchRuntime | null> {
+    if (!cfg.LAUNCH_CHECK_ENABLED || cfg.NODE_ENV === 'production') return null
+    const dir = path.resolve(cfg.DATA_DIR, 'launch-check')
+    await mkdir(path.join(dir, 'reports'), { recursive: true, mode: 0o700 })
+    const runtime = new LaunchRuntime(cfg, launchStripeConfig(cfg), dir)
+    try {
+      await runtime.retention.runCleanup()
+      if (runtime.stripe) await runtime.runner.start()
+      runtime.retention.startAutoCleanup(60_000)
+      runtime.timer = setInterval(() => runtime.sweep(), 2000)
+      runtime.timer.unref()
+      return runtime
+    } catch (error) {
+      await runtime.stop()
+      throw error
+    }
+  }
+
+  async stop(): Promise<void> {
+    clearInterval(this.timer)
+    this.shutdown.abort()
+    this.retention.stop()
+    await this.task
+    await this.runner.stop()
+    this.orders.close()
+    this.jobStore.close()
+  }
+
+  sweep(): void {
+    if (!this.stripe || this.task || this.shutdown.signal.aborted) return
+    this.task = this.advance().catch(() => {
+      console.warn('[launch-check] report processing will retry')
+    }).finally(() => { this.task = undefined })
+  }
+
+  private async advance(): Promise<void> {
+    this.orders.prune(Date.now(), this.lifetime)
+    this.runner.recoverQueuedJobs()
+    const attempt = this.orders.next()
+    if (!attempt) return
+    const order = this.orders.get(attempt.order_id)
+    if (order?.state !== 'paid' || Date.now() >= attempt.created + this.lifetime) {
+      this.orders.finish(attempt.id, null)
+      return
+    }
+
+    const job = this.jobStore.getJob(attempt.id)
+    if (!job) {
+      if (!this.runner.isHealthy()) return
+      if (!(await verifyOwnership(order.url, order.challenge))) {
+        this.orders.finish(attempt.id, null)
+        return
+      }
+      if (this.orders.get(order.id)?.state !== 'paid') return
+      this.jobStore.createJob({
+        id: attempt.id, url: order.url, idempotencyKey: null,
+        expiresAt: attempt.created + this.lifetime,
+      })
+      await this.runner.enqueue(attempt.id)
+      return
+    }
+    if (job.status === 'failed') {
+      this.orders.finish(attempt.id, null)
+      return
+    }
+    if (job.status !== 'complete') return
+    try {
+      const report = await readBrowserReport(job, this.screenshots)
+      const url = new URL(order.url)
+      const viewports = VIEWPORT_NAMES.map((name) => {
+        const entry = report.viewports[name]
+        if (!entry || entry.loadStatus !== 'success' || entry.screenshotBytes <= 0
+          || !entry.accessibility.completed || entry.layoutObservation !== 'measured'
+          || new URL(entry.finalUrl).origin !== url.origin)
+          throw new Error('incomplete_viewport')
+        return { name, ...entry.dimensions, overflow: entry.overflowDetected,
+          axe: entry.accessibility.violations.map(({ id, description }) => ({ id, description })) }
+      })
+      const resolver: typeof resolvePublicAddresses = (host) => host === url.hostname
+        ? resolvePublicAddresses(host)
+        : Promise.resolve({ safe: false, reason: 'owner_origin_required', addresses: [] })
+      const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(15_000)])
+      const security = await passiveCheck(url, signal, resolver, true)
+      const bundle = await checkOwnedBundles(url, signal)
+      const evidence: LaunchEvidence = { viewports, security, bundle }
+      this.orders.finish(attempt.id, JSON.stringify(evidence))
+    } catch {
+      if (!this.shutdown.signal.aborted) this.orders.finish(attempt.id, null)
+    }
+  }
+}

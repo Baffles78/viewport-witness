@@ -1,0 +1,145 @@
+import { createHmac } from 'node:crypto'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { chromium, type Page } from 'playwright'
+import { expect, it, vi } from 'vitest'
+import { createApp } from '../src/api/index.js'
+import { config } from '../src/config.js'
+import { JobStore } from '../src/db.js'
+import { LaunchRuntime } from '../src/launch-check/runtime.js'
+import { LaunchStripe } from '../src/launch-check/stripe.js'
+import type { WorkerRunner } from '../src/worker/runner.js'
+
+const fixtureUrl = 'https://launch-fixture.example.com/'
+const fixture = '<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main></body></html>'
+const signing = 'whsec_fixture_for_launch_checkout'
+
+vi.mock('../src/launch-check/ownership.js', async (importOriginal) => {
+  const source = await importOriginal<typeof import('../src/launch-check/ownership.js')>()
+  return {
+    ...source,
+    verifyOwnership: async (url: string, token: string): Promise<boolean> =>
+      url === fixtureUrl && token.startsWith('vw-launch=') && sourceTestControl.allowed,
+  }
+})
+const sourceTestControl = { allowed: false }
+
+vi.mock('../src/ssrf.js', async (importOriginal) => {
+  const source = await importOriginal<typeof import('../src/ssrf.js')>()
+  return {
+    ...source,
+    resolvePublicAddresses: async (host: string) => host === 'launch-fixture.example.com'
+      ? { safe: true, addresses: [{ address: '93.184.215.14', family: 4 }] }
+      : { safe: false, addresses: [], reason: 'fixture_only' },
+  }
+})
+
+vi.mock('../src/web-products.js', async (importOriginal) => {
+  const source = await importOriginal<typeof import('../src/web-products.js')>()
+  const headers = () => new Headers({ 'content-type': 'text/html', 'x-content-type-options': 'nosniff' })
+  return {
+    ...source,
+    requestPinned: async (url: URL) => ({
+      status: url.href === fixtureUrl ? 200 : 404, url: url.href, headers: headers(),
+      body: Buffer.from(fixture),
+    }),
+    fetchBoundedHtml: async (url: string) => {
+      if (url !== fixtureUrl) throw new Error('non_fixture_only')
+      return { finalUrl: url, html: fixture, inputBytes: Buffer.byteLength(fixture),
+        contentType: 'text/html', redirects: 0, headers: headers(), fetchedAt: new Date().toISOString() }
+    },
+  }
+})
+
+async function screenshot(page: Page, name: string): Promise<void> {
+  const folder = process.env['VW_LAUNCH_SCREENSHOT_DIR']
+  if (!folder) return
+  await mkdir(folder, { recursive: true })
+  await page.screenshot({ path: path.resolve(folder, name), fullPage: true })
+}
+
+it('runs free and paid Launch Check through HTTP, isolated Chromium and the payment webhook', async () => {
+  const scratch = await mkdtemp(path.join(tmpdir(), 'vw-launch-browser-'))
+  const store = new JobStore(':memory:')
+  store.init()
+  const cfg = {
+    ...config, NODE_ENV: 'test' as const, DATA_DIR: scratch, LAUNCH_CHECK_ENABLED: true,
+    LAUNCH_CHECK_ORIGIN: 'http://127.0.0.1:3000', LAUNCH_CHECK_STRIPE_KEY: 'sk_test_fixture',
+    LAUNCH_CHECK_STRIPE_SIGNING_SECRET: signing, LAUNCH_CHECK_STRIPE_SINGLE_PRICE: 'price_single',
+    LAUNCH_CHECK_STRIPE_PACK_PRICE: 'price_pack', PAYMENT_MODE: 'test' as const,
+  }
+  const payment = vi.spyOn(LaunchStripe.prototype, 'checkout')
+    .mockResolvedValue({ id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' })
+  const runtime = await LaunchRuntime.start(cfg)
+  expect(runtime).toBeTruthy()
+  const server = createServer(createApp(store, { isHealthy: () => true } as WorkerRunner, cfg, null, runtime))
+  const browser = await chromium.launch()
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('fixture bind failed')
+    const base = 'http://127.0.0.1:' + address.port
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(base + '/launch-check')
+    await page.locator('#url').fill(fixtureUrl)
+    await page.getByRole('button', { name: 'Run free check' }).click()
+    expect(await page.getByRole('heading', { name: 'Free quick score' }).count()).toBe(1)
+    await screenshot(page, 'launch-check-free.png')
+
+    await page.locator('#order-url').fill(fixtureUrl)
+    await page.getByRole('button', { name: 'Verify site for three scans' }).click()
+    const order = page.url()
+    expect(await page.getByText('_viewport-witness.launch-fixture.example.com').count()).toBe(1)
+    expect((await page.request.post(order + '/scans', { form: { key: 'unused' } })).status()).toBe(409)
+    expect((await page.request.post(order + '/checkout')).status()).toBe(422)
+    expect(payment).not.toHaveBeenCalled()
+    sourceTestControl.allowed = true
+    const checkout = await page.request.post(order + '/checkout', { maxRedirects: 0 })
+    expect(checkout.status()).toBe(303)
+
+    const data = JSON.stringify({
+      id: 'evt_fixture', livemode: false, type: 'checkout.session.completed',
+      data: { object: { id: 'cs_test_fixture', mode: 'payment', status: 'complete', livemode: false,
+        payment_intent: 'pi_fixture', payment_status: 'paid', currency: 'usd', amount_total: 3900,
+        amount_subtotal: 3900, client_reference_id: order.split('/').at(-1),
+        metadata: { product: 'viewport-witness-launch-check' } } },
+    })
+    const ts = Math.floor(Date.now() / 1000)
+    const sig = createHmac('sha256', signing).update(ts + '.').update(data).digest('hex')
+    const hook = base + '/launch-check/stripe/webhook'
+    expect((await page.request.post(hook, { data, headers: { 'content-type': 'application/json' } })).status()).toBe(400)
+    expect((await page.request.post(hook, {
+      data, headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${sig}` },
+    })).status()).toBe(200)
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Run full scan' }).click()
+    await expect.poll(async () => {
+      await page.reload()
+      return page.getByRole('link', { name: 'View report' }).count()
+    }, { timeout: 55_000, interval: 900 }).toBe(1)
+    await page.getByRole('link', { name: 'View report' }).click()
+    expect(await page.getByRole('img').count()).toBe(3)
+    expect(await page.locator('img').evaluateAll((images: HTMLImageElement[]) =>
+      images.map((image) => image.naturalWidth))).toEqual([375, 812, 1440])
+    expect(await page.locator('textarea').inputValue()).toContain('button-name')
+    const unauthorized = await (await browser.newContext()).request.get(page.url())
+    expect(unauthorized.status()).toBe(404)
+    await screenshot(page, 'launch-check-paid.png')
+
+    await page.getByRole('link', { name: 'Back to your scans' }).click()
+    await page.getByRole('button', { name: 'Run another scan' }).click()
+    const summary = JSON.stringify(store.growthSummary())
+    for (const event of ['launch_free_scan', 'launch_paywall_view', 'launch_checkout_start', 'launch_paid', 'launch_report_view', 'launch_rescan'])
+      expect(summary).toContain(event)
+  } finally {
+    await browser.close()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime?.stop()
+    store.close()
+    await rm(scratch, { recursive: true, force: true })
+    payment.mockRestore()
+  }
+}, 90_000)

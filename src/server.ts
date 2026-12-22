@@ -7,6 +7,7 @@ import { WorkerRunner } from './worker/runner.js'
 import { createApp } from './api/index.js'
 import { ArchiveManager } from './archive.js'
 import { createDeliveredArchiver } from './payment/archive-delivered.js'
+import { LaunchRuntime } from './launch-check/runtime.js'
 import { drainHttp } from './http-drain.js'
 import { createConfiguredSettlement } from './payment/settler.js'
 
@@ -84,7 +85,8 @@ async function main(): Promise<void> {
   queueSweep.unref()
 
   // Create Express app
-  const app = createApp(store, runner, config, archive)
+  const launch = await LaunchRuntime.start(config)
+  const app = createApp(store, runner, config, archive, launch)
   const server = http.createServer(app)
 
   // Graceful shutdown handler
@@ -100,7 +102,7 @@ async function main(): Promise<void> {
     try {
       const drained = await drainHttp(server, async () => {
         try {
-          await runner.stop()
+          try { await launch?.stop() } finally { await runner.stop() }
         } finally {
           try {
             retention.stop()

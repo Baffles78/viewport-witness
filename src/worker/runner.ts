@@ -16,12 +16,10 @@ import { runBoundedWebAnalysis } from '../web-analysis-runner.js'
 import { persistReport, serializeReport } from './report-file.js'
 import { SecondaryArchive } from './secondary-archive.js'
 import { finishCheck, refuseExpiredStart, type JobSettlement } from '../payment/settlement.js'
-
 interface QueueItem {
   jobId: string
   paymentMode: string
 }
-
 export class WorkerRunner {
   private queue: QueueItem[] = []
   private processing = false
@@ -39,6 +37,7 @@ export class WorkerRunner {
     private readonly paymentMode: string,
     archive: ArchiveManager | null = null,
     private readonly settlement: JobSettlement | null = null,
+    private readonly ownerReportsOnly = false,
   ) {
     this.secondaryArchive = new SecondaryArchive(archive)
   }
@@ -319,6 +318,7 @@ export class WorkerRunner {
       signal,
       checks,
       2,
+      this.ownerReportsOnly ? new URL(job.url).origin : undefined,
     )
     // A paid check where no viewport ran at all did none of the work: fail it so it is not charged.
     if (job.settlementState === 'authorized' && Object.keys(viewportResults).length === 0) throw new Error('no_viewport_completed')

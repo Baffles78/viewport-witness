@@ -53,10 +53,11 @@ function toHeaders(raw: NodeJS.Dict<string | string[]>): Headers {
   return headers
 }
 
-async function requestPinned(
+export async function requestPinned(
   url: URL,
   pinned: { address: string; family: 4 | 6 },
   signal: AbortSignal,
+  accept = 'text/html,application/xhtml+xml;q=0.9',
 ): Promise<PinnedResponse> {
   return await new Promise<PinnedResponse>((resolve, reject) => {
     const request = https.request(
@@ -67,7 +68,7 @@ async function requestPinned(
         path: `${url.pathname}${url.search}`,
         method: 'GET',
         headers: {
-          accept: 'text/html,application/xhtml+xml;q=0.9',
+          accept,
           'accept-encoding': 'gzip, deflate, br',
           'user-agent': 'ViewportWitness/0.2',
         },
