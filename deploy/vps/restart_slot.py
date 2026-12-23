@@ -71,21 +71,33 @@ async def restart(service, sha, recover=False):
     if not recover or router.status()["held"]:
         router.hold(owner)
         verify_route(router, target, owner)
-        await ReleaseSwitch(router, backend, state / "switch.json").drain()
-        inventory = await backend.inventory()
-        slot = inventory[target["port"]]
-        if slot["release"] != target or slot["command"] != FENCED:
-            raise RuntimeError("The fenced slot changed.")
-        active = backend.active(inventory)
-        if active is not None and active != slot:
-            raise RuntimeError("A different slot is running.")
+        try:
+            await ReleaseSwitch(router, backend, state / "switch.json").drain()
+            inventory = await backend.inventory()
+            slot = inventory[target["port"]]
+            if slot["release"] != target or slot["command"] != FENCED:
+                raise RuntimeError("The fenced slot changed.")
+            active = backend.active(inventory)
+            if active is not None and active != slot:
+                raise RuntimeError("A different slot is running.")
+            if not recover:
+                if active is None or not await backend.healthy(target):
+                    raise RuntimeError("The expected slot is no longer ready.")
+                if deployed(state, sha) != (target, schema):
+                    raise RuntimeError("The deployment changed during the drain.")
+                verify_data(sha, schema)
+                verify_route(router, target, owner)
+        except (OSError, RuntimeError, ValueError, KeyError):
+            # No stop was issued. Leave a healthy unchanged service serving,
+            # even when an existing request outlives the drain deadline.
+            if not recover and await backend.healthy(target):
+                verify_route(router, target, owner)
+                router.resume_release(owner, target)
+                verify_route(router, target, None)
+                marker.unlink()
+                sync_directory(state)
+            raise
         if not recover:
-            if active is None or not await backend.healthy(target):
-                raise RuntimeError("The expected slot is no longer ready.")
-            if deployed(state, sha) != (target, schema):
-                raise RuntimeError("The deployment changed during the drain.")
-            verify_data(sha, schema)
-            verify_route(router, target, owner)
             await backend.transition(slot, "stop", ("kill", "--signal=TERM"))
         current = await backend.current()
         if current is not None and (not recover or current != target):

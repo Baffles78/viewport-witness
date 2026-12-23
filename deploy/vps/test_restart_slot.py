@@ -84,11 +84,27 @@ class RestartTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.router.holder, "operator")
         self.assertEqual(self.actions, [])
 
-    async def test_busy_after_drain_recovery_never_stops_running_slot(self):
+    async def test_busy_after_drain_resumes_without_stopping_running_slot(self):
         self.database.side_effect = [(True, "schema"), (False, "schema")]
         with self.assertRaises(RuntimeError):
             await restart.restart(self.service, self.sha)
-        self.assertTrue(self.router.status()["held"])
+        self.assertFalse(self.router.status()["held"])
+        self.assertFalse((self.state / "restart.json").exists())
+        self.assertEqual(self.actions, [])
+
+    async def test_slow_request_restores_healthy_traffic_without_stop(self):
+        self.router.active = 1
+        with patch.object(restart.ReleaseSwitch, "drain", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                await restart.restart(self.service, self.sha)
+        self.assertFalse(self.router.status()["held"])
+        self.assertFalse((self.state / "restart.json").exists())
+        self.assertEqual(self.actions, [])
+
+    async def test_recovery_of_held_running_slot_does_not_stop_it(self):
+        owner = "a"*32
+        self.router.hold(owner)
+        (self.state / "restart.json").write_text(json.dumps(dict(release=self.target, owner=owner)))
         await restart.restart(self.service, self.sha, recover=True)
         self.assertFalse(self.router.status()["held"])
         self.assertEqual(self.actions, [])

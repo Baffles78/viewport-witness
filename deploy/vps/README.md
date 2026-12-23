@@ -90,8 +90,10 @@ release and records the failed revision under `rejected/`.
 
 ## Reload startup settings on the deployed slot
 
-Use this only for a reviewed, reversible configuration change on the current
-fenced container. Keep card sales closed and confirm there are no outstanding
+Use this only for a reviewed, reversible file change on the mounted data
+volume, such as the Launch Check control file. Restarting the same fenced
+container preserves its original environment. Environment changes require
+a managed release. Have an operator present during a quiet period. Keep card sales closed and confirm there are no outstanding
 card orders or scans. Save the old settings first. Install the reviewed
 `restart_slot.py` beside the matching controller modules as root, mode 0644.
 Check `release_controller.py status` and use its full running SHA below.
@@ -111,14 +113,20 @@ checks again, and restarts only the saved container. It leaves the release
 and rollback journal intact. Check the same revision, public readiness,
 unsigned payment challenges, logs and the intended setting after the restart.
 
-If interrupted or refused after the hold, keep the relay held. Inspect status,
+A slow drain or failed pre-stop check resumes the unchanged healthy slot
+when the route and hold still match. Check status before retrying. If
+interrupted or still held, keep the relay held. Inspect status,
 restore the previous settings if needed, resolve pending Docker operations
 and refresh an expired backup. Run
 `python3 -B restart_slot.py --sha "$SHA" --recover`. Recovery only starts
 the saved slot if stopped and verifies health before releasing its own hold.
 It never stops a running slot. After recovery, repeat the normal command
 if the running process still needs to load restored settings. Never clear
-the hold or restart marker by hand. Escalate an unverified recovery.
+the hold, Docker intent or restart marker by hand. If a Docker transition
+stays unconfirmed, compare the saved container ID and start time with
+Docker status and escalate for supervised recovery. Do not issue manual
+stop commands or enqueue another release. Resolve any restart marker
+before the next deployment, even if traffic is already flowing.
 
 ## Rollback gate for paid reports
 
