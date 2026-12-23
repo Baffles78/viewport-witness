@@ -10,7 +10,7 @@ import { config } from '../src/config.js'
 import { JobStore } from '../src/db.js'
 import { LaunchRuntime } from '../src/launch-check/runtime.js'
 import { LaunchStripe } from '../src/launch-check/stripe.js'
-import type { WorkerRunner } from '../src/worker/runner.js'
+import { WorkerRunner } from '../src/worker/runner.js'
 
 const liveConfigFixture = vi.hoisted(() => ({ provisioned: false, enabled: false }))
 vi.mock('../src/launch-check/live-config.js', async (importOriginal) => {
@@ -211,6 +211,34 @@ it('leaves production closed by default and routes the pilot waitlist after stag
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string' || !runtime?.orders.pilot) throw new Error('fixture bind failed')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const recover = vi.spyOn(WorkerRunner.prototype, 'recoverQueuedJobs').mockReturnValue(0)
+    const browserHealth = vi.spyOn(WorkerRunner.prototype, 'isHealthy').mockReturnValue(false)
+    const alert = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const incident = '[launch-check] error: owner browser unavailable; queued scans expire and restore credits'
+    const sweep = async () => {
+      runtime.sweep()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+    try {
+      await sweep()
+      expect(recover).toHaveBeenCalledTimes(1)
+      expect(alert).not.toHaveBeenCalled()
+      clock.mockReturnValue(22_000)
+      await sweep()
+      expect(alert).toHaveBeenCalledExactlyOnceWith(incident)
+      browserHealth.mockReturnValue(true)
+      await sweep()
+      browserHealth.mockReturnValue(false)
+      await sweep()
+      expect(alert).toHaveBeenCalledTimes(2)
+      expect(alert).toHaveBeenLastCalledWith(incident)
+    } finally {
+      alert.mockRestore()
+      browserHealth.mockRestore()
+      recover.mockRestore()
+      clock.mockRestore()
+    }
     const root = 'http://127.0.0.1:' + address.port + '/launch-check'
     const order = () => fetch(root + '/orders', {
       method: 'POST', body: new URLSearchParams({ url: fixtureUrl, plan: 'single' }), redirect: 'manual',

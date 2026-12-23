@@ -17,6 +17,7 @@ import { liveControlDir, liveSalesOpen, readLiveStripeConfig } from './live-conf
 
 const scanReservationBytes = 24 * 1024 ** 2
 const scanDeadlineMs = 10 * 60_000
+const ownerBrowserStartupGraceMs = 20_000
 
 export interface LaunchEvidence {
   viewports: Array<{ name: string; width: number; height: number; overflow: boolean; omissions?: PassiveOmissions; axe: Array<{ id: string; description: string }> }>
@@ -49,6 +50,7 @@ export class LaunchRuntime {
   private readonly lifetime: number
   private readonly reportCapacity: number
   private workerIncident = false
+  private ownerBrowserAlertAfter: number | null = null
   private nextFailedCleanup = 0
   private timer?: NodeJS.Timeout
   private task?: Promise<void> | undefined
@@ -165,11 +167,15 @@ export class LaunchRuntime {
     await this.advanceRefund()
     await this.cleanupFailedScans()
     this.orders.prune(Date.now(), this.lifetime)
+    const observedAt = performance.now()
+    this.ownerBrowserAlertAfter ??= observedAt + ownerBrowserStartupGraceMs
     this.runner.recoverQueuedJobs()
     const attempt = this.orders.next()
     const healthy = this.runner.isHealthy()
-    if (healthy) this.workerIncident = false
-    else if (!this.workerIncident) {
+    if (healthy) {
+      this.workerIncident = false
+      this.ownerBrowserAlertAfter = 0
+    } else if (!this.workerIncident && observedAt >= this.ownerBrowserAlertAfter) {
       this.workerIncident = true
       console.error('[launch-check] error: owner browser unavailable; queued scans expire and restore credits')
     }
