@@ -59,7 +59,13 @@ export class LaunchRuntime {
     this.stripe = billing ? new LaunchStripe(billing) : null
     this.orders = new LaunchOrders(path.join(dir, 'orders.db'), billing?.livemode)
     this.jobStore = new JobStore(path.join(dir, 'jobs.db'))
-    this.jobStore.init()
+    try {
+      this.jobStore.init()
+    } catch (error) {
+      this.orders.close()
+      this.jobStore.close()
+      throw error
+    }
     this.screenshots = path.join(dir, 'reports')
     this.lifetime = cfg.RETENTION_DAYS * 24 * 3600_000
     this.runner = new WorkerRunner(this.jobStore, this.screenshots,
@@ -69,6 +75,16 @@ export class LaunchRuntime {
   }
 
   static async start(cfg: Config): Promise<LaunchRuntime | null> {
+    try {
+      return await this.open(cfg)
+    } catch (error) {
+      if (cfg.NODE_ENV !== 'production') throw error
+      console.error('[launch-check] error: startup failed; the card lane is paused')
+      return null
+    }
+  }
+
+  private static async open(cfg: Config): Promise<LaunchRuntime | null> {
     const controlDir = cfg.NODE_ENV === 'production' ? liveControlDir(cfg.DATA_DIR) : null
     if (!controlDir && !cfg.LAUNCH_CHECK_ENABLED) return null
     const billing = controlDir ? readLiveStripeConfig(controlDir) : launchStripeConfig(cfg)
@@ -88,10 +104,14 @@ export class LaunchRuntime {
       if (runtime.stripe) {
         for (const job of runtime.jobStore.listJobsByStatuses(['running']))
           runtime.jobStore.markJobRetryable(job.id)
-        try {
-          await runtime.runner.start()
-        } catch {
-          console.error('[launch-check] error: owner browser failed to start; checkout is paused')
+        // Production starts the owner browser on the background sweep so it
+        // cannot delay core application readiness. Admission waits for health.
+        if (!controlDir) {
+          try {
+            await runtime.runner.start()
+          } catch {
+            console.error('[launch-check] error: owner browser failed to start; checkout is paused')
+          }
         }
       }
       runtime.retention.startAutoCleanup(60_000)
@@ -123,10 +143,10 @@ export class LaunchRuntime {
     return !this.controlDir || liveSalesOpen(this.controlDir)
   }
 
-  async admitCheckout(order: LaunchOrder): Promise<boolean> {
+  async admitCheckout(order: LaunchOrder, price: string): Promise<boolean> {
     if (!this.runner.isHealthy()) return false
     const slots = await this.reportSlots()
-    return this.salesOpen() && this.orders.admitCheckout(order, slots)
+    return this.salesOpen() && this.orders.admitCheckout(order, slots, price)
   }
 
   async reserveScan(order: LaunchOrder, key: string) {

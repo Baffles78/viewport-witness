@@ -38,40 +38,43 @@ export class LaunchOrders {
 
   constructor(filename: string, live = false) {
     this.db = new DatabaseSync(filename)
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = FULL;
-      PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 3000;
-      CREATE TABLE IF NOT EXISTS launch_orders (
-        id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, url TEXT NOT NULL,
-        challenge TEXT NOT NULL, plan TEXT NOT NULL, created INTEGER NOT NULL,
-        checkout TEXT UNIQUE, intent TEXT UNIQUE, state TEXT NOT NULL DEFAULT 'pending'
-      );
-      CREATE TABLE IF NOT EXISTS launch_reversals (intent TEXT PRIMARY KEY, created INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS launch_scans (
-        id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES launch_orders(id) ON DELETE CASCADE,
-        request_key TEXT NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
-        evidence TEXT, UNIQUE(order_id, request_key)
-      );
-      CREATE TABLE IF NOT EXISTS launch_checkout_admission (
-        order_id TEXT PRIMARY KEY REFERENCES launch_orders(id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS launch_payment_hold_intents (
-        event_id TEXT PRIMARY KEY REFERENCES launch_payment_holds(event_id) ON DELETE CASCADE,
-        intent TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS launch_payment_holds (
-        event_id TEXT PRIMARY KEY, reason TEXT NOT NULL, created INTEGER NOT NULL,
-        resolved_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS launch_scans_queue ON launch_scans(state, created);
-    `)
-    this.refunds = new LaunchRefunds(this.db)
-    const pilot = new LaunchPilot(this.db)
-    this.pilot = live ? pilot : null
+    try {
+      this.db.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = FULL;
+        PRAGMA foreign_keys = ON;
+        PRAGMA busy_timeout = 3000;
+        CREATE TABLE IF NOT EXISTS launch_orders (
+          id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, url TEXT NOT NULL,
+          challenge TEXT NOT NULL, plan TEXT NOT NULL, created INTEGER NOT NULL,
+          checkout TEXT UNIQUE, intent TEXT UNIQUE, state TEXT NOT NULL DEFAULT 'pending'
+        );
+        CREATE TABLE IF NOT EXISTS launch_reversals (intent TEXT PRIMARY KEY, created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS launch_scans (
+          id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES launch_orders(id) ON DELETE CASCADE,
+          request_key TEXT NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
+          evidence TEXT, UNIQUE(order_id, request_key)
+        );
+        CREATE TABLE IF NOT EXISTS launch_checkout_admission (
+          order_id TEXT PRIMARY KEY REFERENCES launch_orders(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS launch_payment_hold_intents (
+          event_id TEXT PRIMARY KEY REFERENCES launch_payment_holds(event_id) ON DELETE CASCADE,
+          intent TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS launch_payment_holds (
+          event_id TEXT PRIMARY KEY, reason TEXT NOT NULL, created INTEGER NOT NULL,
+          resolved_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS launch_scans_queue ON launch_scans(state, created);
+      `)
+      this.refunds = new LaunchRefunds(this.db)
+      this.pilot = live ? new LaunchPilot(this.db) : null
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
   }
-
   close(): void { this.db.close() }
 
   private transaction<T>(change: () => T): T {
@@ -107,13 +110,13 @@ export class LaunchOrders {
       .get(id) as unknown as LaunchOrder ?? null
   }
 
-  admitCheckout(order: LaunchOrder, slots: number): boolean {
+  admitCheckout(order: LaunchOrder, slots: number, price?: string): boolean {
     return this.transaction(() => {
-      if (this.get(order.id)?.state !== 'pending') return false
+      if (this.get(order.id)?.state !== 'pending' || (this.pilot && !price)) return false
+      const offered = plans[order.plan].scans
       const prior = this.db.prepare('SELECT 1 FROM launch_checkout_admission WHERE order_id=?')
         .get(order.id)
-      if (prior) return !this.pilot || this.pilot.hasHold(order.id)
-      const offered = plans[order.plan].scans
+      if (prior) return !this.pilot || !!price && this.pilot.startAttempt(order.id, offered, price)
       if (this.pilot && this.pilot.available() < offered) return false
       const inserted = this.db.prepare(`
         INSERT INTO launch_checkout_admission(order_id)
@@ -131,8 +134,7 @@ export class LaunchOrders {
         ON CONFLICT(order_id) DO NOTHING
       `).run(order.id, offered, slots)
       if (inserted.changes !== 1) return false
-      this.pilot?.hold(order.id, offered)
-      return true
+      return !this.pilot || !!price && this.pilot.startAttempt(order.id, offered, price)
     })
   }
 
@@ -167,9 +169,23 @@ export class LaunchOrders {
       if (!this.db.prepare(`UPDATE launch_orders SET state='expired', checkout=? WHERE id=?
         AND NOT EXISTS (SELECT 1 FROM launch_orders WHERE checkout=? AND id!=?)`)
         .run(checkout, id, checkout, id).changes) return
-      this.pilot?.release(id)
-      this.db.prepare('DELETE FROM launch_checkout_admission WHERE order_id=?').run(id)
+      this.releaseCheckout(id)
     })
+  }
+
+  rejectFirstCheckout(id: string): boolean {
+    return this.transaction(() => {
+      if (!this.pilot?.firstAttempt(id) || !this.db.prepare(
+        "UPDATE launch_orders SET state='expired' WHERE id=? AND checkout IS NULL AND state='pending'",
+      ).run(id).changes) return false
+      this.releaseCheckout(id)
+      return true
+    })
+  }
+
+  private releaseCheckout(id: string): void {
+    this.pilot?.release(id)
+    this.db.prepare('DELETE FROM launch_checkout_admission WHERE order_id=?').run(id)
   }
 
   revoke(intent: string, now = Date.now()): void {
@@ -256,13 +272,13 @@ export class LaunchOrders {
   prune(now = Date.now(), reportLifetimeMs = 7 * 24 * hour): void {
     this.pilot?.prune(now)
     this.db.prepare("DELETE FROM launch_orders WHERE state='expired' AND created < ?").run(now - orderLifetime)
-    this.db.prepare(`DELETE FROM launch_orders AS orders WHERE state='pending' AND (
-      ?=0 OR NOT EXISTS(SELECT 1 FROM launch_pilot_sales WHERE order_id=orders.id AND sold=0)
-    ) AND (
+    const keepReservations = this.pilot
+      ? 'AND NOT EXISTS(SELECT 1 FROM launch_pilot_sales WHERE order_id=orders.id AND sold=0)' : ''
+    this.db.prepare(`DELETE FROM launch_orders AS orders WHERE state='pending' ${keepReservations} AND (
       created < ? OR (created < ? AND checkout IS NULL AND NOT EXISTS (
         SELECT 1 FROM launch_checkout_admission WHERE order_id=orders.id
       ))
-    )`).run(Number(!!this.pilot), now - 72 * hour - orderLifetime, now - orderLifetime)
+    )`).run(now - 72 * hour - orderLifetime, now - orderLifetime)
     this.db.prepare("DELETE FROM launch_scans WHERE state='failed' AND created < ?")
       .run(now - 7 * 24 * hour)
     // Keep consumed credits after their evidence expires.

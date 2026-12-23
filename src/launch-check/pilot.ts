@@ -8,7 +8,8 @@ export class LaunchPilot {
     db.exec(`
       CREATE TABLE IF NOT EXISTS launch_pilot_sales (
         order_id TEXT PRIMARY KEY, credits INTEGER NOT NULL CHECK(credits IN (1,3)),
-        sold INTEGER NOT NULL DEFAULT 0 CHECK(sold IN (0,1))
+        sold INTEGER NOT NULL DEFAULT 0 CHECK(sold IN (0,1)),
+        price_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 1 CHECK(attempts > 0)
       );
       CREATE TABLE IF NOT EXISTS launch_pilot_waitlist (
         email TEXT PRIMARY KEY, created INTEGER NOT NULL
@@ -28,9 +29,21 @@ export class LaunchPilot {
     ).get()?.['sold']) >= pilotLimit
   }
 
-  hold(orderId: string, credits: number): void {
-    this.db.prepare('INSERT OR IGNORE INTO launch_pilot_sales(order_id,credits) VALUES (?,?)')
-      .run(orderId, credits)
+  startAttempt(orderId: string, credits: number, price: string): boolean {
+    return this.db.prepare(`
+      INSERT INTO launch_pilot_sales(order_id,credits,price_id) VALUES (?,?,?)
+      ON CONFLICT(order_id) DO UPDATE SET attempts=attempts+1 WHERE sold=0 AND price_id=excluded.price_id
+    `).run(orderId, credits, price).changes === 1
+  }
+
+  matchesPrice(orderId: string, price: string | undefined): boolean {
+    return !!price && !!this.db.prepare('SELECT 1 FROM launch_pilot_sales WHERE order_id=? AND price_id=?')
+      .get(orderId, price)
+  }
+
+  firstAttempt(orderId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM launch_pilot_sales WHERE order_id=? AND sold=0 AND attempts=1')
+      .get(orderId)
   }
 
   hasHold(orderId: string): boolean {

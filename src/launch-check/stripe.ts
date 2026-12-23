@@ -80,7 +80,7 @@ export function verifyLaunchWebhook(
 
 export function handleLaunchWebhook(
   orders: LaunchOrders, raw: Buffer, signature: string | undefined,
-  config: Pick<LaunchStripeConfig, 'signingSecret' | 'livemode' | 'prices'>,
+  config: Pick<LaunchStripeConfig, 'signingSecret' | 'livemode'>,
 ): 'invalid' | 'ignored' | 'paid' | 'hold' {
   if (!verifyLaunchWebhook(raw, signature, config.signingSecret)) return 'invalid'
   let body: unknown
@@ -107,9 +107,9 @@ export function handleLaunchWebhook(
   }
   const validOrderSession = (session: z.infer<typeof orderSession>): boolean => {
     if (session.livemode !== config.livemode || !sessionInMode(session.id, config.livemode)) return false
-    if (!config.livemode) return true
-    const order = orders.get(session.client_reference_id)
-    return !!order && config.prices[order.plan] === session.metadata.launch_price
+    return !config.livemode || orders.pilot?.matchesPrice(
+      session.client_reference_id, session.metadata.launch_price,
+    ) === true
   }
   if (type === 'checkout.session.expired') {
     const expired = expiredSession.safeParse(data.object)
@@ -143,6 +143,8 @@ export function handleLaunchWebhook(
   orders.resolvePaymentHold(parsed.data.id)
   return granted ? 'paid' : 'ignored'
 }
+
+export class LaunchCheckoutRejected extends Error {}
 
 export class LaunchStripe {
   constructor(private readonly config: LaunchStripeConfig) {
@@ -191,7 +193,7 @@ export class LaunchStripe {
     return null
   }
 
-  async checkout(order: LaunchOrder, admit: () => Promise<boolean>): Promise<{ id: string; url: string } | null> {
+  async checkout(order: LaunchOrder, admit: (price: string) => Promise<boolean>): Promise<{ id: string; url: string } | null> {
     const price = this.config.prices[order.plan]
     const priceResponse = await fetch('https://api.stripe.com/v1/prices/' + encodeURIComponent(price), {
       headers: { Authorization: 'Bearer ' + this.config.secret },
@@ -204,7 +206,7 @@ export class LaunchStripe {
       currency: z.literal('usd'), type: z.literal('one_time'),
       unit_amount: z.literal(plans[order.plan].cents),
     }).parse(await priceResponse.json())
-    if (!await admit()) return null
+    if (!await admit(price)) return null
 
     const path = '/launch-check/orders/' + order.id
     const url = this.config.origin + path
@@ -235,6 +237,11 @@ export class LaunchStripe {
       redirect: 'error',
       signal: AbortSignal.timeout(8_000),
     })
+    // Stripe denies authorization before creating a session. Require its request ID;
+    // all other failures can follow a successful submission with an unknown outcome.
+    if ((response.status === 401 || response.status === 403) && /^req_[A-Za-z0-9]+$/.test(
+      response.headers.get('request-id') ?? '',
+    )) throw new LaunchCheckoutRejected('stripe_checkout_not_authorized')
     if (!response.ok) throw new Error('stripe_checkout_unavailable')
     const parsed = session.parse(await response.json())
     if (parsed.livemode !== this.config.livemode || !sessionInMode(parsed.id, this.config.livemode)

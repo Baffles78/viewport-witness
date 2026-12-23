@@ -9,7 +9,7 @@ import { launchTarget, verifyLaunchPage, verifyOwnership } from '../../launch-ch
 import { passiveCheck } from '../../launch-check/passive.js'
 import { type LaunchEvidence, type LaunchRuntime } from '../../launch-check/runtime.js'
 import { orderLifetime, plans, type LaunchOrder } from '../../launch-check/orders.js'
-import { handleLaunchWebhook } from '../../launch-check/stripe.js'
+import { handleLaunchWebhook, LaunchCheckoutRejected } from '../../launch-check/stripe.js'
 import { launchHome, launchOrderPage, launchReportPage, launchTerms, type LaunchOffer } from '../../launch-check/views.js'
 import { isPathInside } from '../report-path.js'
 import { asyncHandler } from '../http-helpers.js'
@@ -204,7 +204,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       return
     }
     try {
-      const session = await runtime.stripe.checkout(item, () => runtime.admitCheckout(item))
+      const session = await runtime.stripe.checkout(item, (price) => runtime.admitCheckout(item, price))
       if (!session) {
         const pilot = runtime.orders.pilot
         if (!runtime.salesOpen() || (pilot && pilot.available() < plans[item.plan].scans)) {
@@ -221,8 +221,12 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
         return
       }
       res.redirect(303, session.url)
-    } catch {
-      console.warn('[launch-check] checkout could not start', item.id)
+    } catch (error) {
+      console.error('[launch-check] error: checkout could not start', item.id)
+      if (error instanceof LaunchCheckoutRejected && runtime.orders.rejectFirstCheckout(item.id)) {
+        res.redirect(303, orderPath(item.id))
+        return
+      }
       orderPage(res, item, 'Checkout could not start. Try again shortly.', 503)
     }
   }))

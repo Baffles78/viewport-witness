@@ -100,7 +100,7 @@ export function launchOrderPage(
       : refund.status === 'needs_review' ? 'Your refund needs follow-up.' : 'Your refund is being processed.'
     body = `<h2>Refund</h2><p>${status}</p>${order.state === 'paid' && records ? `<ul>${records}</ul>` : ''}`
   } else if (order.state === 'revoked') body = '<p>Payment was reversed. This order is closed.</p>'
-  else if (order.state === 'expired') body = '<p>Checkout expired. <a href="/launch-check">Start a new order</a>.</p>'
+  else if (order.state === 'expired') body = '<p>Checkout is closed for this order. <a href="/launch-check">Start a new order</a>.</p>'
   else if (order.state === 'pending') {
     body = `<h2>Prove site control</h2>
       <p>Add the following DNS TXT record. Keep it published until you’ve used your scans.</p>
@@ -163,8 +163,13 @@ export function launchTerms(): string {
   return layout('Scan terms', `<h1>Scan terms</h1><p>Launch Check is a passive pre-launch check of one public HTTPS page.
   The free result covers response headers and cookies. The full report requires proof of site control. It covers the
   browser and bundle checks listed in the report. Use the findings alongside your own release checks.</p>
-  <p>In test mode no money moves. A full scan that cannot complete returns its credit for a re-run.
-  Reports are available for seven days by default.</p>
+  <p>Live Checkout charges $19 for one scan or $39 for three. In test mode no money moves.
+  A full scan that cannot complete returns its credit so you can try again.</p>
+  <p>After any running scan finishes, you can request a refund for unused scans. The refund is $19 for an
+  unused single scan or $13 per unused scan in the three-scan pack. Download completed reports before requesting
+  a refund because the refund closes those report links.</p>
+  <p>Reports are available for seven days by default. Keep the order cookie and use the same browser
+  to access your order and reports.</p>
   <p>Joining the pilot waitlist gives us permission to contact you about future availability. We keep your
   email for up to 90 days. See our <a href="/privacy">privacy policy</a>.</p>`)
 }

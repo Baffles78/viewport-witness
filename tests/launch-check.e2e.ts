@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -93,7 +93,7 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     LAUNCH_CHECK_STRIPE_PACK_PRICE: 'price_pack', PAYMENT_MODE: 'test' as const,
   }
   const payment = vi.spyOn(LaunchStripe.prototype, 'checkout')
-    .mockImplementation(async (_order, admit) => await admit()
+    .mockImplementation(async (_order, admit) => await admit('price_pack')
       ? { id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' } : null)
   const refund = vi.spyOn(LaunchStripe.prototype, 'refund')
     .mockResolvedValue({ id: 're_test_fixture', status: 'succeeded', failed: false })
@@ -199,6 +199,11 @@ it('leaves production closed by default and routes the pilot waitlist after stag
   const cfg = { ...config, NODE_ENV: 'production' as const, DATA_DIR: scratch, LAUNCH_CHECK_ENABLED: true }
   expect(await LaunchRuntime.start(cfg)).toBeNull()
   liveConfigFixture.provisioned = true
+  const ledger = path.join(scratch, 'launch-check-live', 'orders.db')
+  await mkdir(path.dirname(ledger))
+  await writeFile(ledger, 'corrupt ledger fixture')
+  expect(await LaunchRuntime.start(cfg)).toBeNull()
+  await rm(ledger)
   const runtime = await LaunchRuntime.start(cfg)
   expect(runtime).toBeTruthy()
   const server = createServer(createApp(store, { isHealthy: () => true } as WorkerRunner, cfg, null, runtime))
@@ -221,7 +226,7 @@ it('leaves production closed by default and routes the pilot waitlist after stag
     expect((await order()).status).toBe(303)
     for (let index = 0; index < 20; index++) {
       const id = runtime.orders.create(fixtureUrl, 'single')!.id
-      expect(runtime.orders.admitCheckout(runtime.orders.get(id)!, 24)).toBe(true)
+      expect(runtime.orders.admitCheckout(runtime.orders.get(id)!, 24, 'price_single')).toBe(true)
       expect(runtime.orders.grant(id, 'cs_live_fixture' + index, 'pi_fixture' + index, 1900)).toBe(true)
     }
     const html = await (await fetch(root)).text()
