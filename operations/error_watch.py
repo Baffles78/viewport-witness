@@ -130,6 +130,8 @@ def main(now=None):
                 report(message)
             muted[key] = now
     active = {key for key, _ in problems}
+    # A quiet poll must not reset the rate limit for intermittent delivery errors.
+    active.update(k for k, sent in muted.items() if k.startswith('launch-') and now - sent < REPEAT_SECONDS)
     state = {'last_run': now, 'alerted': {k: v for k, v in muted.items() if k in active}}
     save_state(state)
     print(f'{len(problems)} problem(s)' if problems else 'ok')

@@ -1,9 +1,11 @@
 """Fixed, private operator notices for the card lane."""
+from contextlib import closing
 import datetime
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 
 from launch_backup import DATABASE, ROOT, SNAPSHOT, recovery
@@ -84,7 +86,16 @@ def incidents(lines, since, now, database=DATABASE, root=ROOT, access=ACCESS):
     try:
         if database.resolve() != database or not database.is_file() or not database.stat().st_size:
             found.add('ledger')
-    except OSError:
+        else:
+            # One-time log lines can disappear when the serving slot changes.
+            # Only read existence flags, never return order or payment data.
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+                db.execute('PRAGMA trusted_schema=OFF')
+                if db.execute('SELECT 1 FROM launch_payment_holds WHERE resolved_at IS NULL LIMIT 1').fetchone():
+                    found.add('payment')
+                if db.execute("SELECT 1 FROM launch_refunds WHERE status='needs_review' LIMIT 1").fetchone():
+                    found.add('refund')
+    except (OSError, sqlite3.Error):
         found.add('ledger')
     if not backup_ok(root, now):
         found.add('backup')

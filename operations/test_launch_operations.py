@@ -34,6 +34,8 @@ class LaunchOperations(unittest.TestCase):
         self.live.execute('PRAGMA journal_mode=WAL')
         for table in backup.TABLES:
             self.live.execute(f'CREATE TABLE {table}(id TEXT)')
+        self.live.execute('ALTER TABLE launch_payment_holds ADD COLUMN resolved_at INTEGER')
+        self.live.execute('ALTER TABLE launch_refunds ADD COLUMN status TEXT')
         self.live.execute("INSERT INTO launch_orders VALUES ('fixture-order')")
         self.live.commit()
         self.root = self.base / 'launch-check'
@@ -92,6 +94,36 @@ class LaunchOperations(unittest.TestCase):
             notify.assert_called_once_with('backup')
         self.assertEqual(alerts.incidents([], 0, time.time(), self.base/'missing', self.root, self.access),
                          {'backup', 'ledger'})
+
+    def test_persistent_incidents_survive_log_loss(self):
+        self.save()
+        def check():
+            return alerts.incidents([], 0, time.time(), self.db, self.root, self.access)
+        self.assertEqual(check(), set())
+        self.live.execute("INSERT INTO launch_payment_holds VALUES ('fixture', NULL)")
+        self.live.execute("INSERT INTO launch_refunds VALUES ('fixture', 'needs_review')")
+        self.live.commit()
+        self.assertEqual(check(), {'payment', 'refund'})
+        self.live.execute('UPDATE launch_payment_holds SET resolved_at=123')
+        self.live.execute("UPDATE launch_refunds SET status='succeeded'")
+        self.live.commit()
+        self.assertEqual(check(), set())
+        self.live.execute('DROP TABLE launch_refunds')
+        self.assertEqual(check(), {'ledger'})
+
+    def test_quiet_poll_does_not_reset_card_cooldown(self):
+        with patch.dict(os.environ, WATCH_LAUNCH_CHECK='1'), patch.object(watch, 'STATE_PATH', str(self.base/'state')), \
+             patch.object(watch, 'active_container', return_value='fixture'), \
+             patch.object(watch, 'container_health', return_value='healthy'), \
+             patch.object(watch, 'probe_route', return_value=(402, 1800)), \
+             patch.object(watch, 'new_error_lines', return_value=[]), patch.object(watch, 'REPEAT_SECONDS', 3600), \
+             patch.object(alerts, 'incidents', side_effect=[{'webhook'}, set(), {'webhook'}, {'webhook'}]), \
+             patch.object(alerts, 'notify') as notify:
+            for now in (1000, 1300, 1600):
+                watch.main(now=now)
+            notify.assert_called_once_with('webhook')
+            watch.main(now=4600)
+            self.assertEqual(notify.call_count, 2)
 
     def test_webhook_host_status_time_and_rotation(self):
         line = ('host - - [23/Dec/2026:05:24:42 +0000] "POST /launch-check/stripe/webhook HTTP/2.0" '

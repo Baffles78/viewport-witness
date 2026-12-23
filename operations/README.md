@@ -137,19 +137,23 @@ The managed VPS uses its existing five-minute watch with the Launch Check
 drop-in. Fixed critical messages cover held payments, refund review, an
 unavailable card ledger, failed or missing local backups, and failed Stripe
 webhook deliveries. Verify incidents against the private logs or Stripe
-before acting. Browser errors alone keep the usual priority. The delivery
+before acting. The watcher also reads unresolved payment and refund flags
+from the ledger in read-only mode. Each card alert keeps its one-hour mute
+across quiet polls. The shared sender can mute duplicates longer.
+Browser errors alone keep the usual priority. The delivery
 check uses the current and previous nginx access logs, up to the last 32 MiB
 of each, the exact host and path, and Stripe's user agent. This is a hint.
 It cannot prove identity or detect notifications that never reach nginx.
 The application still verifies signatures. Check destination history in Stripe.
 
 Install the reviewed Python modules alongside the existing backup and watch
-modules. Install the launch backup unit and the watch drop-in in systemd.
+modules. Install the launch backup unit first. Leave the watch drop-in out for now.
 Run `systemctl daemon-reload`, then
 `systemctl enable --now viewport-witness-launch-backup.service`.
 The existing daily backup service pulls in this separate oneshot through
 its Wants directory. Verify that dependency, the latest local receipt and
-the next scheduled run. Start the watch only after the first successful copy.
+the next scheduled run. Only after the first successful copy, install the
+watch drop-in, reload systemd and run the watch. Its timer may already be active.
 Run `VW_TEST_OWNER_ROUTER=1 python3 -B operations/test_launch_operations.py`
 on the VPS to check the actual notification policy with outbound calls mocked.
 
