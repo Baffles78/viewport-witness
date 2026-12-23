@@ -70,4 +70,4 @@ These rules apply to every agent and person working here. `AGENTS.md` points her
 - One small change per commit or pull request: move one feature out of a big file, remove one confirmed-unused file, or merge one set of duplicates.
 - Behavior must not change. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run check:size` before and after. If the code being moved has no test, add a simple one first.
 - Delete something only after searching code, configs, scripts, docs and the Dockerfile to confirm nothing uses it.
-- Cleanup that changes how the app is deployed or signed, or touches payment, x402, SSRF, login or other security code, needs an independent review and an undo, not the owner's yes first (Decisions #57, Dec 23, 2026). Stop and ask the owner before deleting data. The release gate in `AGENTS.md` is unchanged.
+- Cleanup that changes how the app is deployed or signed, or touches payment, x402, SSRF, login or other security code, needs an independent review and an undo, not the owner's yes first (owner decision, Dec 23, 2026). Stop and ask the owner before deleting data. The release gate in `AGENTS.md` is unchanged.
