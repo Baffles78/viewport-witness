@@ -12,8 +12,8 @@
  *   delivered free. A definite answer is charged: PASS, FAIL, and a security
  *   scan that confirmed any finding (owner decision, Dec 21, 2026; the rule
  *   lives in charge-class.ts).
- * - Any settle error, timeout or non-success leaves the row unknown: the
- *   report stays withheld until an operator proves the outcome.
+ * - Once a request may have left, errors and ambiguous results keep the report
+ *   withheld until the outcome is proven. A provably unsent claim is released.
  * - Never throws into the worker; every failure leaves a durable state that the
  *   sweep or an operator resolves.
  */
@@ -35,6 +35,8 @@ import type { JobStore } from '../db.js'
 import type { JobRecord, StoredReport } from '../types.js'
 
 export interface Settler {
+  /** The transport calls the supplied guard before dispatching and stops if it throws. */
+  tracksDispatch?: true
   /** `guard.beforeSend` runs right before the request leaves; if it throws, nothing was sent. */
   settle(
     payload: PaymentPayload,
@@ -205,7 +207,7 @@ export function createJobSettlement(
     if (!held || held === 'none' || held === 'transient' || chargeClassOf(held) !== 'charge') {
       return store.settlement.release(jobId, 'report_unreadable') ? 'released' : 'none'
     }
-    if (!store.settlement.beginSettlement(jobId, now())) {
+    if (!store.settlement.beginSettlement(jobId, now(), settler.tracksDispatch)) {
       // The deadline is checked again inside the claim: a lapsed one is released.
       const latest = store.getJob(jobId)
       if (latest && authorizationExpired(latest, now())) {
@@ -216,7 +218,7 @@ export function createJobSettlement(
     // Re-read the clock after the claim: a slow store can push it past the
     // deadline. Nothing was sent yet, so the claim is released unpaid.
     if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now())) {
-      return store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'busy'
+      return store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED, settler.tracksDispatch) ? 'released' : 'busy'
     }
     let timer: NodeJS.Timeout | undefined
     try {
@@ -229,6 +231,9 @@ export function createJobSettlement(
               if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now())) {
                 throw new SettleNotSentError()
               }
+              if (settler.tracksDispatch && !store.settlement.permitDispatch(jobId)) throw new Error('settle_dispatch_refused')
+              if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now()))
+                throw new SettleNotSentError()
             },
           },
         ),
@@ -263,10 +268,11 @@ export function createJobSettlement(
       store.settlement.markUnknown(jobId, `settle_not_success:${safeReason(result.errorReason)}`)
       return 'unknown'
     } catch (error) {
-      if (error instanceof SettleNotSentError) {
-        // Proven unsent: the deadline passed before the request left.
-        return store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED) ? 'released' : 'unknown'
-      }
+      if (error instanceof SettleNotSentError
+        && store.settlement.releaseUnsentClaim(jobId, AUTHORIZATION_EXPIRED, settler.tracksDispatch))
+        return 'released'
+      if (settler.tracksDispatch && store.settlement.releaseUnsentClaim(jobId, 'settlement_not_dispatched', true))
+        return 'released'
       const note = error instanceof Error && error.message === 'settle_timeout' ? 'settle_timeout' : 'settle_exception'
       try {
         store.settlement.markUnknown(jobId, note)
@@ -298,6 +304,7 @@ export function createJobSettlement(
       let resolved = 0
       let ids: string[] = []
       try {
+        resolved = store.settlement.releaseUndispatchedClaims(now() - timeoutMs)
         ids = store.settlement.listPendingSettlementIds(now())
       } catch {
         return 0

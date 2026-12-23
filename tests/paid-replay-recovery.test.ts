@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { JobStore } from '../src/db.js'
-import { resetFacilitator } from './helpers/paid-facilitator.js'
+import { fac, resetFacilitator } from './helpers/paid-facilitator.js'
 
 const dns = vi.hoisted(() => ({ ok: true, calls: 0 }))
 vi.mock('../src/ssrf.js', () => ({
@@ -60,6 +60,19 @@ async function admitted(route: string, body: Record<string, unknown>, key?: stri
 }
 
 describe('paid replay recovery', () => {
+  it('releases a request declined by verification before settlement can be sent', async () => {
+    const { base, settlement, header, id } = await admitted('/v1/checks', { url: 'https://example.com' }, 'retry-key')
+    fac.verify = async () => ({ isValid: false, invalidReason: 'fixture_declined' })
+    expect(await h.runCheck(store, settlement, shots, id, 'complete')).toBe(false)
+    expect(fac.verifyCalls).toBe(2)
+    expect(fac.settleCalls).toBe(0)
+    expect(store.getJobByIdempotencyKey('retry-key')).toBeNull()
+    const reply = await h.poll(base, id)
+    expect(reply.body).toMatchObject({ paymentOutcome: 'not_charged' })
+    const repeated = await h.paid(base, header, { key: 'retry-key' })
+    expect(repeated.body).toMatchObject({ id, paymentOutcome: 'not_charged' })
+  })
+
   for (const [route, body] of routes) {
     for (const key of [undefined, 'replay-key']) {
       it(`${route} (${key ? 'key' : 'no key'}): an exact retry recovers the settled job after DNS fails`, async () => {

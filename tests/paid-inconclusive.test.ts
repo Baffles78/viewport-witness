@@ -104,7 +104,7 @@ describe('an INCONCLUSIVE result is not charged and is delivered free', () => {
       expect(await finish(id, createJobSettlement(store, { settle }, { screenshotsDir: dir }), makeReport({ id, status }))).toBe(true)
       expect(settle, status).toHaveBeenCalledTimes(1)
       expect(store.getJob(id)).toMatchObject({ status: 'complete', settlementState: 'settled' })
-      expect(paymentFields(store.getJob(id)!)).toEqual({})
+      expect(paymentFields(store.getJob(id)!)).toEqual({ paymentOutcome: 'settled' })
     }
   })
 

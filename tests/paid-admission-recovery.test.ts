@@ -115,7 +115,7 @@ describe('charge on success: verify up front, settle only after the check succee
     fac.settle = async (_p, r) => { await gate; return { success: true, transaction: SETTLED_TX(r.network), network: r.network } }
     const id = (await paid(base, evmPayment(required))).body['id'] as string
     const done = runCheck(settlement, id)
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await vi.waitFor(() => expect(fac.settleCalls).toBe(1))
     expect(store.getJob(id)).toMatchObject({ status: 'payment_pending', settlementState: 'settling' })
     const held = await poll(base, id)
     expect(held.body).toMatchObject({ status: 'payment_pending', paymentOutcome: 'settling', nextAction: 'poll_same_job' })

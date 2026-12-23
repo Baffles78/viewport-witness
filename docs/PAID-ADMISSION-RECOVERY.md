@@ -167,9 +167,12 @@ and never written to disk. Consequences:
 An `unknown` row is resolved only by an operator with authoritative evidence tied to this job's exact authorization (payer address and authorization nonce on EVM, the exact signed transaction on Solana). A request sent just before the settle deadline can land after it, so a time window or a transfer with the same price and recipient is not proof; if the match cannot be proven, leave the job unresolved:
 
 ```bash
-docker exec viewport-witness node dist/payment-reconcile-cli.js list
-docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
-docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
+# Select the running application slot. Continue only if this prints exactly one name.
+VW_ACTIVE_CONTAINER=$(docker ps --format '{{.Names}}' | awk '/^viewport-witness(-next)?$/')
+printf '%s\n' "$VW_ACTIVE_CONTAINER"
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js list
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
 ```
 
 - Both commands refuse rows still `settling`: the service may still be waiting
@@ -397,3 +400,8 @@ What the release itself needs (decisions for the release, not for this change):
 Known, non-blocking: when a report settles at once, the archive copy is taken
 from the report as written, while delivery states the extended expiry and its
 recomputed content hash, so the two hashes differ for that report.
+
+The settlement dispatcher records that a request may leave before it sends the request.
+A claim explicitly recorded as not dispatched can be released on error, timeout or restart.
+A missing marker, a sent request, or an ambiguous provider response still requires authoritative
+evidence. The automatic release preserves replay protection and never makes a report deliverable.

@@ -17,10 +17,11 @@ import { DatabaseSync } from 'node:sqlite'
 const facilitator = vi.hoisted(() => ({ verify: 0, settle: 0, failSettlement: false }))
 vi.mock('../src/ssrf.js', () => ({ validatePublicHttpsUrl: async () => ({ valid: true }) }))
 vi.mock('../src/cdp/facilitator.js', () => ({
-  createCdpFacilitatorClient: () => ({
+  createCdpFacilitatorClient: (options?: { beforeSend?: () => void }) => ({
     async getSupported() { return { kinds: [{ x402Version: 2, scheme: 'exact', network: 'eip155:8453' }], extensions: [], signers: {} } },
     async verify() { facilitator.verify++; return { isValid: true } },
     async settle() {
+      options?.beforeSend?.()
       facilitator.settle++
       if (facilitator.failSettlement) throw new Error('synthetic settlement disconnect')
       return { success: true, transaction: 'synthetic-tx', network: 'eip155:8453' }

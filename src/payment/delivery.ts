@@ -120,8 +120,9 @@ export function paymentHoldBody(job: JobRecord, paymentMode: string): Record<str
   }
 }
 
-/** Extra payment fields: a paid job still queued or running, or a completed one that was not charged (no conclusion reached). */
+/** Payment outcome for a job in progress or a report ready for delivery. */
 export function paymentFields(job: JobRecord): Record<string, unknown> {
+  if (job.settlementState === 'settled') return { paymentOutcome: 'settled' }
   if (job.settlementState === 'waived') return { paymentOutcome: 'not_charged', paymentDetail: INCONCLUSIVE_FREE_DETAIL }
   return job.settlementState === 'authorized'
     ? { paymentOutcome: 'authorized', paymentDetail: AUTHORIZED_PAYMENT_DETAIL }
