@@ -405,3 +405,7 @@ The settlement dispatcher records that a request may leave before it sends the r
 A claim explicitly recorded as not dispatched can be released on error, timeout or restart.
 A missing marker, a sent request, or an ambiguous provider response still requires authoritative
 evidence. The automatic release preserves replay protection and never makes a report deliverable.
+
+The ledger records the verified EVM authorization expiry separately from the local dispatch cutoff.
+This adds no payer address, nonce, signature or payload to storage. The expiry establishes only the time
+boundary for a later finalized-ledger check. It does not establish that a dispatched payment was unpaid.
