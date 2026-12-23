@@ -67,6 +67,7 @@ export const SETTLEMENT_COLUMNS = [
   ['settlement_updated_at', 'INTEGER'],
   ['payment_proof', 'TEXT'],
   ['settle_deadline', 'INTEGER'],
+  ['authorization_expires_at', 'INTEGER'],
   ['report_digest', 'TEXT'],
 ] as const
 
@@ -132,6 +133,7 @@ export class SettlementStore {
     payload: unknown
     requirements: unknown
     settleDeadline: number
+    authorizationExpiresAt?: number | undefined
   }): AdmissionResult {
     const now = Date.now()
     this.conn.exec('BEGIN IMMEDIATE')
@@ -161,8 +163,8 @@ export class SettlementStore {
           .prepare(
             `INSERT INTO jobs (id, url, status, idempotency_key, payment_id, customer_id, created_at,
                expires_at, kind, request_json, baseline_job_id, settlement_state, settlement_network,
-               settlement_updated_at, payment_proof, settle_deadline)
-             VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, 'authorized', ?, ?, ?, ?)`,
+               settlement_updated_at, payment_proof, settle_deadline, authorization_expires_at)
+             VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, 'authorized', ?, ?, ?, ?, ?)`,
           )
           .run(
             params.id,
@@ -179,6 +181,7 @@ export class SettlementStore {
             now,
             params.paymentProof ?? null,
             params.settleDeadline,
+            params.authorizationExpiresAt ?? null,
           )
         if (params.idempotencyKey) {
           this.conn

@@ -39,6 +39,7 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
         network: job.settlementNetwork,
         paymentId: /^pid_[a-f0-9]{64}$/.test(job.paymentId ?? '') ? job.paymentId : undefined,
         settleDeadline: job.settleDeadline ? new Date(job.settleDeadline).toISOString() : null,
+        authorizationExpiresAt: job.authorizationExpiresAt ? new Date(job.authorizationExpiresAt).toISOString() : null,
         note: job.settlementNote,
         idempotencyKeyBound: Boolean(job.idempotencyKey),
       }))
@@ -91,6 +92,10 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
   }
   if (job.settleDeadline != null && Date.now() < job.settleDeadline) {
     out('Refused: the dispatch deadline has not passed. After it passes, verify the authorization’s actual expiry and finalized chain evidence.')
+    return 1
+  }
+  if (job.authorizationExpiresAt != null && Date.now() <= job.authorizationExpiresAt) {
+    out('Refused: the verified authorization has not expired. A finalized ledger check is still required after expiry.')
     return 1
   }
   if (!store.markSettlementRejected(jobId, evidence.trim())) {

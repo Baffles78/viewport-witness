@@ -71,6 +71,21 @@ export function settleDeadlineFor(
   return deadline
 }
 
+/** The verified EVM authorization's own timestamp, separate from our send deadline. */
+export function authorizationExpiryFor(
+  payload: PaymentPayload, requirements: PaymentRequirements,
+): number | undefined {
+  if (requirements.scheme !== 'exact' || !String(requirements.network).startsWith('eip155:')) return undefined
+  const inner = payload.payload ?? {}
+  const permit2 = 'permit2Authorization' in inner
+  const authorization = inner[permit2 ? 'permit2Authorization' : 'authorization']
+  if (!authorization || typeof authorization !== 'object' || Array.isArray(authorization)) return undefined
+  const value = (authorization as Record<string, unknown>)[permit2 ? 'deadline' : 'validBefore']
+  if (typeof value !== 'string' || !/^(?:[0-9]{1,16}|0x[0-9a-fA-F]{1,64})$/.test(value)) return undefined
+  const milliseconds = BigInt(value) * 1000n
+  return milliseconds > 0n && milliseconds <= 8_640_000_000_000_000n ? Number(milliseconds) : undefined
+}
+
 export type AdmissionOutcome =
   | { admitted: true }
   | { admitted: false; reason: AdmissionRefusal | 'store_error'; existing?: JobRecord }
@@ -110,6 +125,7 @@ export function admitVerifiedPayment(
       payload,
       requirements,
       settleDeadline: settleDeadlineFor(payload, requirements, Date.now(), limits.solanaSettleWindowMs),
+      authorizationExpiresAt: authorizationExpiryFor(payload, requirements),
     })
   } catch {
     return { admitted: false, reason: 'store_error' }

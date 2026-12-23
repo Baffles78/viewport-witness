@@ -18,6 +18,7 @@ beforeEach(() => {
     id: ID, url: 'https://example.com', kind: 'check', request: {},
     idempotencyKey: 'cli-key', paymentId: 'cli-p', network: 'eip155:8453',
     expiresAt: Date.now() + 60_000, unresolvedLimit: 5,
+    authorizationExpiresAt: Date.now() + 500_000,
   })
   makeUnknown(store, ID)
 })
@@ -40,6 +41,7 @@ describe('payment reconcile CLI', () => {
     expect(lines).toHaveLength(1)
     const row = JSON.parse(lines[0]!)
     expect(row).toMatchObject({ id: ID, state: 'unknown', network: 'eip155:8453', idempotencyKeyBound: true })
+    expect(row.authorizationExpiresAt).toBe(new Date(store.getJob(ID)!.authorizationExpiresAt!).toISOString())
     expect(lines[0]).not.toContain('cli-p')
   })
 
@@ -58,8 +60,14 @@ describe('payment reconcile CLI', () => {
     expect(store.getJobByIdempotencyKey('cli-key')?.id).toBe(ID)
     const args = ['unpaid', ID, '--evidence', 'authorizationState unused after validBefore 2026-11-08T22:00Z']
     expect(run(args).code).toBe(1)
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 400_000)
-    try { expect(run(args).code).toBe(0) } finally { clock.mockRestore() }
+    const afterLocalDeadline = Date.now() + 400_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(afterLocalDeadline)
+    try {
+      expect(run(args).code).toBe(1)
+      expect(store.getJob(ID)?.settlementState).toBe('unknown')
+      clock.mockReturnValue(afterLocalDeadline + 200_000)
+      expect(run(args).code).toBe(0)
+    } finally { clock.mockRestore() }
     expect(store.getJobByIdempotencyKey('cli-key')).toBeNull()
     expect(store.getJob(ID)).toMatchObject({ status: 'failed', settlementState: 'rejected' })
   })
