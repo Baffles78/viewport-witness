@@ -283,20 +283,11 @@ Log level can be set via `LOG_LEVEL=debug|info|warn|error` in `.env`.
 
 ## Upgrades
 
-Production (VPS) runs `docker compose -f deploy/docker-compose.vps.yml up -d --no-build`
-from systemd, so pulling source deploys nothing. A release needs an exact-commit owner
-approval and the release gate in `AGENTS.md`. Procedure:
-
-```bash
-cd /opt/viewport-witness
-docker image inspect viewport-witness-viewport-witness:latest --format '{{.Id}}'   # record
-docker tag viewport-witness-viewport-witness:latest viewport-witness:rollback-$(date -u +%Y%m%d)-<oldsha>
-systemctl start viewport-witness-backup.service    # fresh encrypted data copy; check its receipt
-git fetch origin && git checkout --detach <newsha>  # checkout is detached; do not `git pull`
-docker build --label org.opencontainers.image.revision=<newsha> \
-  -t viewport-witness:release-<newsha> -t viewport-witness-viewport-witness:latest .
-systemctl restart viewport-witness
-```
+Production uses the [managed release controller](../deploy/vps/README.md#managed-production-releases).
+Obtain independent review of the exact revision, verify CI and a fresh encrypted backup,
+then prepare the candidate in the inactive slot. Record the serving payment-aware image
+as the rollback target and use the controller preflight and queue. Pulling source does not
+deploy it. The controller switches the active slot and records the release verdict.
 
 Verify through the public hostname, not localhost. Nginx and Cloudflare sit in front of the
 container and nginx's default 4 KiB proxy header buffer rejects oversized 402 challenge headers
@@ -308,8 +299,7 @@ for r in checks verify compare extract security-gate; do
   curl -s -o /dev/null -w "$r %{http_code}\n" -X POST https://qa.honeygate.app/v1/$r \
     -H 'content-type: application/json' -d '{"url":"https://example.com"}'
 done   # every line must be 402
-docker image inspect viewport-witness-viewport-witness:latest \
-  --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+python3 -B /opt/viewport-witness-release/release_controller.py status  # on the VPS
 ```
 
 After a release, check `/opt/apex-errors/errors.jsonl` stays quiet; the error watch
