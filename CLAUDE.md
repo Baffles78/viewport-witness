@@ -34,8 +34,8 @@ These rules apply to every agent and person working here. `AGENTS.md` points her
 | HTTP routes, one router per product area | `src/api/routes/<area>.ts` |
 | MCP tools | `src/mcp.ts` (server, paid-tool payment wrapper: risky); shared schemas in `src/mcp/tool-schemas.ts`; new tools go in `src/mcp/<tool>.ts` (like `get-report.ts`) and are registered from `src/mcp.ts` |
 | OpenAPI document | Sections in `src/openapi/` (`paths-*.ts`, `schemas-*.ts`), assembled in `src/openapi.ts` |
-| x402 payments, admission, payer identity | `src/payment/` and `src/x402-adapter.ts` (risky: ask first) |
-| URL safety and SSRF blocking | `src/ssrf.ts` (risky: ask first) |
+| x402 payments, admission, payer identity | `src/payment/` and `src/x402-adapter.ts` (risky: independent review and an undo) |
+| URL safety and SSRF blocking | `src/ssrf.ts` (risky: independent review and an undo) |
 | Saving and loading data (SQLite) | `src/db.ts` now; new tables or queries go in `src/db/<area>.ts` |
 | Browser worker (Playwright, viewports, checks) | `src/worker/`: `runner.ts` (queue and jobs), `browser.ts` (one viewport), one file per check (`accessibility.ts`, `page-assertions.ts`, `layout.ts`, `interaction.ts`), `verdict.ts`, `comparison.ts` |
 | Lightweight HTML products | `src/web-products.ts` (bounded, SSRF-pinned fetch: risky), `src/web-extract.ts`, `src/web-security-gate.ts`, `src/web-analysis-runner.ts` + `src/web-parser-worker.ts` |
@@ -45,7 +45,7 @@ These rules apply to every agent and person working here. `AGENTS.md` points her
 | Unit and integration tests | `tests/<feature>.test.ts`, named after the file or feature they cover |
 | Browser end-to-end tests | `tests/*.e2e.ts` and `tests/e2e.test.ts` |
 | Developer and release scripts | `scripts/*.mjs`, with tests as `scripts/*.test.mjs` |
-| Backups and server operations | `operations/` (Python), `deploy/` (VPS, nginx, systemd: risky, ask first) |
+| Backups and server operations | `operations/` (Python), `deploy/` (VPS, nginx, systemd: risky, independent review and an undo) |
 | Static agent-facing docs | `llms.txt`, `skill.md`, `agents.html`, `server.json`, `plugin/` |
 | Human docs | `README.md`, `docs/` |
 
@@ -70,4 +70,4 @@ These rules apply to every agent and person working here. `AGENTS.md` points her
 - One small change per commit or pull request: move one feature out of a big file, remove one confirmed-unused file, or merge one set of duplicates.
 - Behavior must not change. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run check:size` before and after. If the code being moved has no test, add a simple one first.
 - Delete something only after searching code, configs, scripts, docs and the Dockerfile to confirm nothing uses it.
-- Stop and ask the owner before anything risky: deleting data, changing how the app is deployed or signed, or touching payment, x402, SSRF, login or other security code.
+- Cleanup that changes how the app is deployed or signed, or touches payment, x402, SSRF, login or other security code, needs an independent review and an undo, not the owner's yes first (Decisions #57, Dec 23, 2026). Stop and ask the owner before deleting data. The release gate in `AGENTS.md` is unchanged.
