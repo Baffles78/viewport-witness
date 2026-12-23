@@ -5,6 +5,8 @@ import { expect, it, vi } from 'vitest'
 import { JobStore } from '../src/db.js'
 import { notAdmittedReply } from '../src/payment/admission.js'
 import { createPaymentHoldMonitor } from '../src/payment/hold-monitor.js'
+import { DatabaseSync } from 'node:sqlite'
+import { NOT_DISPATCHED, permitDispatch } from '../src/db/settlement-dispatch.js'
 import { admitTestPayment } from './helpers/paid-rows.js'
 
 function admit(store: JobStore, id: string, customerId = id) {
@@ -52,6 +54,21 @@ it('keeps every claim that might have left and replays none across restart', () 
     store.close()
     rmSync(temporary, { recursive: true, force: true })
   }
+})
+
+it('flushes the dispatch fence before a request and restores the connection setting', () => {
+  const database = new DatabaseSync(':memory:')
+  try {
+    database.exec("CREATE TABLE jobs (id TEXT, settlement_state TEXT, settlement_note TEXT); PRAGMA synchronous = NORMAL")
+    database.prepare("INSERT INTO jobs VALUES ('job', 'settling', ?)").run(NOT_DISPATCHED)
+    const settings: unknown[] = []
+    database.function('observe_synchronization', () => { settings.push(database.prepare('PRAGMA synchronous').get()?.['synchronous']); return null })
+    database.exec('CREATE TRIGGER observe BEFORE UPDATE ON jobs BEGIN SELECT observe_synchronization(); END;')
+    expect(permitDispatch(database, 'job')).toBe(true)
+    expect(settings).toEqual([2])
+    expect(database.prepare('PRAGMA synchronous').get()?.['synchronous']).toBe(1)
+    expect(permitDispatch(database, 'job')).toBe(false)
+  } finally { database.close() }
 })
 
 it('backs off only the payer with recent target-related failures and allows them to retry', () => {

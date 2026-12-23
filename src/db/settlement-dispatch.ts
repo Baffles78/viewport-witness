@@ -3,9 +3,18 @@ import type { DatabaseSync } from 'node:sqlite'
 export const NOT_DISPATCHED = 'settlement_not_dispatched'
 
 export function permitDispatch(conn: DatabaseSync, id: string): boolean {
-  return conn.prepare(`UPDATE jobs SET settlement_note = NULL
-    WHERE id = ? AND settlement_state = 'settling' AND settlement_note = ?`)
-    .run(id, NOT_DISPATCHED).changes === 1
+  // In WAL mode a NORMAL commit can be lost on power failure. Flush the
+  // dispatch fence before an irreversible request can leave this process.
+  const previous = conn.prepare('PRAGMA synchronous').get()?.['synchronous']
+  if (typeof previous !== 'number' || ![0, 1, 2, 3].includes(previous)) return false
+  conn.exec('PRAGMA synchronous = FULL')
+  try {
+    return conn.prepare(`UPDATE jobs SET settlement_note = NULL
+      WHERE id = ? AND settlement_state = 'settling' AND settlement_note = ?`)
+      .run(id, NOT_DISPATCHED).changes === 1
+  } finally {
+    conn.exec('PRAGMA synchronous = ' + previous)
+  }
 }
 
 export function restoreUnsentClaim(conn: DatabaseSync, id: string, requireEvidence: boolean): boolean {

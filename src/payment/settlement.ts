@@ -232,6 +232,8 @@ export function createJobSettlement(
                 throw new SettleNotSentError()
               }
               if (settler.tracksDispatch && !store.settlement.permitDispatch(jobId)) throw new Error('settle_dispatch_refused')
+              if (authorizationExpired({ settlementState: 'authorized', settleDeadline: job.settleDeadline }, now()))
+                throw new SettleNotSentError()
             },
           },
         ),

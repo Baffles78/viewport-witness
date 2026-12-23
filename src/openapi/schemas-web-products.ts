@@ -1,3 +1,4 @@
+import { reportPaymentProperties } from './schemas-report.js'
 
 // OpenAPI section: Extract and security-gate reports.
 export const webProductSchemas = {
@@ -21,6 +22,7 @@ export const webProductSchemas = {
       'provenance',
     ],
     properties: {
+      ...reportPaymentProperties,
       id: { type: 'string' },
       kind: { type: 'string', enum: ['extract'] },
       status: { type: 'string', enum: ['PASS'] },
@@ -93,6 +95,7 @@ export const webProductSchemas = {
       'provenance',
     ],
     properties: {
+      ...reportPaymentProperties,
       id: { type: 'string' },
       kind: { type: 'string', enum: ['security'] },
       status: { type: 'string', enum: ['PASS', 'FAIL', 'INCONCLUSIVE'], description: 'FAIL: a high severity finding. INCONCLUSIVE: only medium or low findings. PASS: no findings. All three are definite answers and are charged in paid modes (test-mode reports are free).' },
