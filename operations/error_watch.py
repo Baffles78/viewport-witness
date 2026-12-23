@@ -117,10 +117,17 @@ def main(now=None):
     health = container_health(container) if container else 'unknown (no sole running release slot)'
     errors = new_error_lines(since, container) if container else []
     problems = find_problems(health, errors, {route: probe_route(route) for route in PAID_ROUTES}, container)
+    if os.environ.get('WATCH_LAUNCH_CHECK') == '1':
+        import launch_alerts
+        launch = launch_alerts.incidents(errors, int(since), now)
+        problems.extend(('launch-' + kind, launch_alerts.MESSAGES[kind]) for kind in sorted(launch))
     muted = state.get('alerted', {})
     for key, message in problems:
         if key not in muted or now - muted[key] >= REPEAT_SECONDS:
-            report(message)
+            if key.startswith('launch-'):
+                launch_alerts.notify(key[7:])
+            else:
+                report(message)
             muted[key] = now
     active = {key for key, _ in problems}
     state = {'last_run': now, 'alerted': {k: v for k, v in muted.items() if k in active}}

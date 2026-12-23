@@ -130,3 +130,44 @@ The continuation bar remains ten qualifying purchases, five payer labels, three 
 The quickstart wrapper also returns deploymentPath from the reviewed deployment-to-comparison
 measurement. Missing new-server measurement is explicitly unavailable, never a zero purchase
 count. It uses the same mandatory controlled-job exclusions as the existing funnel.
+
+## Launch Check alerts and recovery
+
+The managed VPS uses its existing five-minute watch with the Launch Check
+drop-in. Fixed critical messages cover held payments, refund review, an
+unavailable card ledger, failed or missing local backups, and failed Stripe
+webhook deliveries. Verify incidents against the private logs or Stripe
+before acting. Browser errors alone keep the usual priority. The delivery
+check uses the current and previous nginx access logs, up to the last 32 MiB
+of each, the exact host and path, and Stripe's user agent. This is a hint.
+It cannot prove identity or detect notifications that never reach nginx.
+The application still verifies signatures. Check destination history in Stripe.
+
+Install the reviewed Python modules alongside the existing backup and watch
+modules. Install the launch backup unit and the watch drop-in in systemd.
+Run `systemctl daemon-reload`, then
+`systemctl enable --now viewport-witness-launch-backup.service`.
+The existing daily backup service pulls in this separate oneshot through
+its Wants directory. Verify that dependency, the latest local receipt and
+the next scheduled run. Start the watch only after the first successful copy.
+Run `VW_TEST_OWNER_ROUTER=1 python3 -B operations/test_launch_operations.py`
+on the VPS to check the actual notification policy with outbound calls mocked.
+
+Only the launch-check directory under the backup root contains these protected
+snapshots and its own latest-success.json. The main release receipt and offsite
+pool are independent. Each run checks the online SQLite copy and its decrypted
+readback before publishing. Successful daily runs prune only matching snapshots
+aged 89 days or more. A failed service reports immediately. The watch reports
+a missing or damaged latest copy or a receipt older than 26 hours. Investigate
+failed retention promptly to stay inside 90 days. Local recovery cannot cover
+loss of this host. Offsite follow-up is tracked separately.
+
+For recovery, close sales and preserve the live ledger. In a private, isolated
+directory use the existing APEXREC1 key and the authenticated restore sequence
+in `test_launch_operations.py` with the verified ciphertext. Check its receipt
+hash, SQLite integrity, tables and the most recent order state. Reconcile Stripe
+events and outstanding orders before a supervised restore with the writer
+stopped. Never overwrite an active database or reuse its stale WAL files.
+To roll back monitoring, restore the previous watcher and remove only this
+drop-in, disable the launch backup dependency and reload systemd. Retain
+protected copies and the key. Keep checkout closed without recovery coverage.
