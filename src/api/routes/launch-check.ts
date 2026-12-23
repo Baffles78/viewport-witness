@@ -8,17 +8,18 @@ import { LaunchRateLimit } from '../../launch-check/rate-limit.js'
 import { launchTarget, verifyLaunchPage, verifyOwnership } from '../../launch-check/ownership.js'
 import { passiveCheck } from '../../launch-check/passive.js'
 import { type LaunchEvidence, type LaunchRuntime } from '../../launch-check/runtime.js'
-import { orderLifetime, type LaunchOrder } from '../../launch-check/orders.js'
+import { orderLifetime, plans, type LaunchOrder } from '../../launch-check/orders.js'
 import { handleLaunchWebhook } from '../../launch-check/stripe.js'
-import { launchHome, launchOrderPage, launchReportPage, launchTerms } from '../../launch-check/views.js'
+import { launchHome, launchOrderPage, launchReportPage, launchTerms, type LaunchOffer } from '../../launch-check/views.js'
 import { isPathInside } from '../report-path.js'
 import { asyncHandler } from '../http-helpers.js'
 
 const orderRoute = '/launch-check/orders/:order'
 const reportRoute = orderRoute + '/reports/:scan'
 const orderPath = (id: string): string => '/launch-check/orders/' + id
-const plans = z.enum(['single', 'pack'])
+const planForm = z.enum(['single', 'pack'])
 const uuid = z.string().uuid()
+const waitlistEmail = z.string().trim().max(254).email().transform((email) => email.toLowerCase())
 
 function cookie(req: Request): string {
   return req.get('cookie')?.match(/(?:^|;\s*)vw_launch=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1] ?? ''
@@ -28,11 +29,22 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
   const router = express.Router()
   const rate = new LaunchRateLimit()
   let active = 0
+  const live = runtime.billing?.livemode === true
+  const offer = (): LaunchOffer => {
+    if (!runtime.salesOpen()) return 'closed'
+    return runtime.orders.pilot
+      ? { available: runtime.orders.pilot.available(), soldOut: runtime.orders.pilot.soldOut() }
+      : 'preview'
+  }
   const track = (event: GrowthEvent): void => {
-    try { store.recordGrowth('launch_check', 'unknown', event, 'test') } catch { /* Optional observer. */ }
+    try { store.recordGrowth('launch_check', 'unknown', event, live ? 'production' : 'test') } catch { /* Optional observer. */ }
   }
   const html = (res: Response, page: string, status = 200): void => {
     res.status(status).type('html').send(page)
+  }
+  const home = (res: Response, result?: Awaited<ReturnType<typeof passiveCheck>>,
+    target?: URL, message?: string, status = 200, joined = false): void => {
+    html(res, launchHome(result, target, message, offer(), joined), status)
   }
   const order = (req: Request, res: Response): LaunchOrder | null => {
     const match = uuid.safeParse(req.params['order'])
@@ -41,7 +53,8 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     return value
   }
   const orderPage = (res: Response, item: LaunchOrder, message?: string, status = 200): void => {
-    html(res, launchOrderPage(item, runtime.orders.list(item.id), !!runtime.stripe, message, runtime.orders.refunds.get(item.id)), status)
+    html(res, launchOrderPage(item, runtime.orders.list(item.id),
+      { live, checkout: !!runtime.stripe && runtime.salesOpen() }, message, runtime.orders.refunds.get(item.id)), status)
   }
   const limited = (req: Request, action: string, limit: number): boolean =>
     !rate.take(action + ':' + (req.ip ?? req.socket.remoteAddress ?? 'unknown'), limit)
@@ -67,7 +80,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       if (!Buffer.isBuffer(req.body)) { res.sendStatus(415); return }
       try {
         const result = handleLaunchWebhook(runtime.orders, req.body,
-          req.get('Stripe-Signature'), runtime.billing.signingSecret)
+          req.get('Stripe-Signature'), runtime.billing)
         if (result === 'paid') track('launch_paid')
         res.sendStatus(result === 'invalid' ? 400 : result === 'hold' ? 503 : 200)
       } catch (error) {
@@ -78,7 +91,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
   router.use('/launch-check', express.urlencoded({ extended: false, limit: '5kb', parameterLimit: 5 }))
 
   router.get('/launch-check', (_req, res) => {
-    html(res, launchHome())
+    home(res)
     if (_req.method === 'GET') track('launch_paywall_view')
   })
   router.get('/launch-check/terms', (_req, res) => html(res, launchTerms()))
@@ -86,12 +99,12 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
   router.post('/launch-check/free', asyncHandler(async (req, res) => {
     const target = launchTarget(req.body?.url)
     if (!target) {
-      html(res, launchHome(undefined, undefined, 'Enter the HTTPS address of a public website.'), 422)
+      home(res, undefined, undefined, 'Enter the HTTPS address of a public website.', 422)
       return
     }
     if (active >= 3 || limited(req, 'free', 8)) {
       res.setHeader('Retry-After', '60')
-      html(res, launchHome(undefined, target, 'Too many checks. Try again in a minute.'), 429)
+      home(res, undefined, target, 'Too many checks. Try again in a minute.', 429)
       return
     }
     active++
@@ -111,16 +124,16 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
         return await resolvePublicAddresses(host)
       }, false)
       if (!res.destroyed) {
-        html(res, launchHome(result, target))
+        home(res, result, target)
         track('launch_free_scan')
         track('launch_paywall_view')
       }
     } catch {
       if (!res.destroyed) {
         if (domainLimited) res.setHeader('Retry-After', '60')
-        html(res, launchHome(undefined, target, domainLimited
+        home(res, undefined, target, domainLimited
           ? 'This site has reached its check limit. Try again later.'
-          : 'The page could not be checked. Confirm it is public and try again.'), domainLimited ? 429 : 422)
+          : 'The page could not be checked. Confirm it is public and try again.', domainLimited ? 429 : 422)
       }
     } finally {
       active--
@@ -128,12 +141,36 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     }
   }))
 
+  router.post('/launch-check/waitlist', (req, res) => {
+    const pilot = runtime.orders.pilot
+    if (!pilot || !runtime.salesOpen() || pilot.available() > 0) {
+      home(res, undefined, undefined, 'Check the current pilot availability.', 409)
+      return
+    }
+    if (limited(req, 'waitlist', 5)) { res.sendStatus(429); return }
+    const email = waitlistEmail.safeParse(req.body?.email)
+    if (!email.success) {
+      home(res, undefined, undefined, 'Enter a valid email address.', 422)
+      return
+    }
+    if (!pilot.join(email.data)) {
+      home(res, undefined, undefined, 'The list is full.', 503)
+      return
+    }
+    home(res, undefined, undefined, undefined, 200, true)
+  })
+
   router.post('/launch-check/orders', (req, res) => {
     if (limited(req, 'order', 8)) { res.sendStatus(429); return }
     const target = launchTarget(req.body?.url)
-    const plan = plans.safeParse(req.body?.plan)
+    const plan = planForm.safeParse(req.body?.plan)
     if (!target || !plan.success || target.search) {
-      html(res, launchHome(undefined, undefined, 'Enter a public HTTPS page without query parameters and choose a report.'), 422)
+      home(res, undefined, undefined, 'Enter a public HTTPS page without query parameters and choose a report.', 422)
+      return
+    }
+    const pilot = runtime.orders.pilot
+    if (!runtime.salesOpen() || (pilot && pilot.available() < plans[plan.data].scans)) {
+      home(res, undefined, target, 'This offer is unavailable.', 409)
       return
     }
     const created = runtime.orders.create(target.href, plan.data)
@@ -153,7 +190,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
   router.post(orderRoute + '/checkout', asyncHandler(async (req, res) => {
     const item = order(req, res)
     if (!item) return
-    if (!runtime.stripe || item.state !== 'pending' || Date.now() - item.created >= orderLifetime / 2) {
+    if (!runtime.stripe || !runtime.salesOpen() || item.state !== 'pending' || Date.now() - item.created >= orderLifetime / 2) {
       orderPage(res, item, 'This order cannot start checkout. Start a new order if needed.', 409)
       return
     }
@@ -166,12 +203,17 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       orderPage(res, item, 'Use the final public page address. Owner reports require a page that loads without redirecting.', 422)
       return
     }
-    if (!(await runtime.admitCheckout(item))) {
-      orderPage(res, item, 'The report service is busy. Try again later.', 503)
-      return
-    }
     try {
-      const session = await runtime.stripe.checkout(item)
+      const session = await runtime.stripe.checkout(item, () => runtime.admitCheckout(item))
+      if (!session) {
+        const pilot = runtime.orders.pilot
+        if (!runtime.salesOpen() || (pilot && pilot.available() < plans[item.plan].scans)) {
+          home(res, undefined, undefined, 'This offer is unavailable.', 409)
+          return
+        }
+        orderPage(res, item, 'The report service is busy. Try again later.', 503)
+        return
+      }
       if (runtime.orders.bindCheckout(item.id, session.id)) track('launch_checkout_start')
       const bound = runtime.orders.get(item.id)
       if (bound?.checkout !== session.id || bound.state !== 'pending') {
@@ -180,7 +222,8 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
       }
       res.redirect(303, session.url)
     } catch {
-      orderPage(res, item, 'Test checkout could not start. Try again shortly.', 503)
+      console.warn('[launch-check] checkout could not start', item.id)
+      orderPage(res, item, 'Checkout could not start. Try again shortly.', 503)
     }
   }))
 
@@ -188,7 +231,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     const item = order(req, res)
     if (!item) return
     if (item.state !== 'paid' || !runtime.stripe) {
-      orderPage(res, item, 'Your scan will be available after test payment is confirmed.', 409)
+      orderPage(res, item, 'Your scan will be available after payment is confirmed.', 409)
       return
     }
     if (limited(req, 'ownership', 8)) { res.sendStatus(429); return }
@@ -227,7 +270,7 @@ export function createLaunchCheckRouter(runtime: LaunchRuntime, store: JobStore)
     if (item.state !== 'paid' || scan?.state !== 'complete' || !scan.evidence) {
       res.sendStatus(404); return
     }
-    html(res, launchReportPage(item, scan, JSON.parse(scan.evidence) as LaunchEvidence))
+    html(res, launchReportPage(item, scan, JSON.parse(scan.evidence) as LaunchEvidence, live))
     if (req.method === 'GET') track('launch_report_view')
   })
 

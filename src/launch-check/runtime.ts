@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import type { Config } from '../config.js'
 import { JobStore } from '../db.js'
 import { WorkerRunner } from '../worker/runner.js'
@@ -13,6 +13,7 @@ import { LaunchStripe, type LaunchStripeConfig } from './stripe.js'
 import { verifyOwnership } from './ownership.js'
 import { passiveCheck } from './passive.js'
 import { checkOwnedBundles } from './bundles.js'
+import { liveControlDir, liveSalesOpen, readLiveStripeConfig } from './live-config.js'
 
 const scanReservationBytes = 24 * 1024 ** 2
 const scanDeadlineMs = 10 * 60_000
@@ -35,7 +36,7 @@ export function launchStripeConfig(cfg: Config): LaunchStripeConfig | null {
     || !/^(sk|rk)_test_/.test(secret) || !signingSecret.startsWith('whsec_')
     || ![single, pack].every((price) => /^price_[A-Za-z0-9]+$/.test(price)) || single === pack)
     throw new Error('invalid_launch_check_stripe_configuration')
-  return { origin, secret, signingSecret, prices: { single, pack } }
+  return { origin, secret, signingSecret, prices: { single, pack }, livemode: false }
 }
 
 export class LaunchRuntime {
@@ -53,9 +54,10 @@ export class LaunchRuntime {
   private task?: Promise<void> | undefined
   private readonly shutdown = new AbortController()
 
-  private constructor(cfg: Config, readonly billing: LaunchStripeConfig | null, dir: string) {
+  private constructor(cfg: Config, readonly billing: LaunchStripeConfig | null, dir: string,
+    private readonly controlDir: string | null) {
     this.stripe = billing ? new LaunchStripe(billing) : null
-    this.orders = new LaunchOrders(path.join(dir, 'orders.db'))
+    this.orders = new LaunchOrders(path.join(dir, 'orders.db'), billing?.livemode)
     this.jobStore = new JobStore(path.join(dir, 'jobs.db'))
     this.jobStore.init()
     this.screenshots = path.join(dir, 'reports')
@@ -67,10 +69,20 @@ export class LaunchRuntime {
   }
 
   static async start(cfg: Config): Promise<LaunchRuntime | null> {
-    if (!cfg.LAUNCH_CHECK_ENABLED || cfg.NODE_ENV === 'production') return null
-    const dir = path.resolve(cfg.DATA_DIR, 'launch-check')
+    const controlDir = cfg.NODE_ENV === 'production' ? liveControlDir(cfg.DATA_DIR) : null
+    if (!controlDir && !cfg.LAUNCH_CHECK_ENABLED) return null
+    const billing = controlDir ? readLiveStripeConfig(controlDir) : launchStripeConfig(cfg)
+    if (controlDir && !billing) return null
+    const dir = path.resolve(cfg.DATA_DIR, controlDir ? 'launch-check-live' : 'launch-check')
+    if (controlDir && liveSalesOpen(controlDir)) {
+      const ledger = await stat(path.join(dir, 'orders.db')).catch(() => null)
+      if (!ledger?.isFile() || ledger.size === 0) {
+        console.error('[launch-check] error: live ledger is unavailable; checkout is paused')
+        return null
+      }
+    }
     await mkdir(path.join(dir, 'reports'), { recursive: true, mode: 0o700 })
-    const runtime = new LaunchRuntime(cfg, launchStripeConfig(cfg), dir)
+    const runtime = new LaunchRuntime(cfg, billing, dir, controlDir)
     try {
       await runtime.retention.runCleanup()
       if (runtime.stripe) {
@@ -107,8 +119,14 @@ export class LaunchRuntime {
     return Math.floor((this.reportCapacity - written) / scanReservationBytes)
   }
 
+  salesOpen(): boolean {
+    return !this.controlDir || liveSalesOpen(this.controlDir)
+  }
+
   async admitCheckout(order: LaunchOrder): Promise<boolean> {
-    return this.runner.isHealthy() && this.orders.admitCheckout(order, await this.reportSlots())
+    if (!this.runner.isHealthy()) return false
+    const slots = await this.reportSlots()
+    return this.salesOpen() && this.orders.admitCheckout(order, slots)
   }
 
   async reserveScan(order: LaunchOrder, key: string) {

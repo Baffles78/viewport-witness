@@ -7,6 +7,9 @@ import { LaunchOrders, plans } from '../src/launch-check/orders.js'
 import { handleLaunchWebhook, LaunchStripe, verifyLaunchWebhook } from '../src/launch-check/stripe.js'
 
 const testSigningSecret = 'fixture-webhook-secret'
+const billing = {
+  signingSecret: testSigningSecret, livemode: false, prices: { single: 'price_single', pack: 'price_pack' },
+}
 const sessionId = 'cs_test_fixture'
 const intentId = 'pi_fixture'
 const dirs: string[] = []
@@ -43,14 +46,14 @@ function setup() {
 }
 
 const deliver = (orders: LaunchOrders, e: ReturnType<typeof signed>) =>
-  handleLaunchWebhook(orders, e.raw, e.header, testSigningSecret)
+  handleLaunchWebhook(orders, e.raw, e.header, billing)
 
 describe('Launch Check Checkout contract', () => {
   it('requires verified payment bound to the order, price, session and mode', () => {
     const { store, item } = setup()
     try {
       const event = completion(item.id)
-      expect(handleLaunchWebhook(store, event.raw, 't=123,v1=bad', testSigningSecret)).toBe('invalid')
+      expect(handleLaunchWebhook(store, event.raw, 't=123,v1=bad', billing)).toBe('invalid')
       expect(verifyLaunchWebhook(event.raw, event.header, testSigningSecret, Date.now() + 301_000)).toBe(false)
       for (const override of [{ amount_total: 1900 }, { currency: 'eur' }, { id: 'cs_test_other' },
         { payment_status: 'unpaid' }, { metadata: {} }, { livemode: true }]) {
@@ -229,6 +232,7 @@ describe('Launch Check Checkout contract', () => {
     const { store, item } = setup()
     try {
       const stripe = new LaunchStripe({
+        livemode: false,
         secret: 'sk_test_fixture', signingSecret: testSigningSecret, origin: 'http://127.0.0.1:3000',
         prices: { single: 'price_single', pack: 'price_pack' },
       })
@@ -236,14 +240,14 @@ describe('Launch Check Checkout contract', () => {
         { id: 'price_pack', livemode: false, active: true, currency: 'usd', type: 'one_time', unit_amount: 1900 },
       ))
       vi.stubGlobal('fetch', api)
-      await expect(stripe.checkout(store.get(item.id)!)).rejects.toThrow()
+      await expect(stripe.checkout(store.get(item.id)!, async () => true)).rejects.toThrow()
       expect(api).toHaveBeenCalledTimes(1)
       api.mockResolvedValueOnce(Response.json(
         { id: 'price_pack', livemode: false, active: true, currency: 'usd', type: 'one_time', unit_amount: 3900 },
       )).mockResolvedValueOnce(Response.json(
         { id: sessionId, livemode: false, url: 'https://checkout.stripe.com/c/pay/example' },
       ))
-      expect(await stripe.checkout(store.get(item.id)!)).toMatchObject({ id: sessionId })
+      expect(await stripe.checkout(store.get(item.id)!, async () => true)).toMatchObject({ id: sessionId })
       const request = api.mock.calls[2]![1]
       expect(request.body.get('allowed_payment_method_types[0]')).toBe('card')
       expect(request.body.get('wallet_options[link][display]')).toBe('never')

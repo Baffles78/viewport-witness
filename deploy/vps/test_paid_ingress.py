@@ -201,6 +201,10 @@ http {
         location /mcp { if ($request_method = POST) { return 400 '{}'; } return 404; }
         location /v1/history { if ($request_method = POST) { return 400 '{}'; } return 404; }
         location /v1/ { if ($request_method = POST) { return 402 '{}'; } return 404; }
+        location = /launch-check/stripe/webhook {
+            if ($request_method != POST) { return 405; }
+            return 200 "$http_stripe_signature";
+        }
         location / { return 404; }
     }
 }
@@ -293,6 +297,24 @@ http {
         self.assertEqual(self.send("/v1/checks/abc", "GET")[0], 404)  # reaches the application
         self.assertEqual(self.send("/v1/history/availability", "GET")[0], 404)
         self.assertFalse(refused(*self.send("/v1/feedback")))  # a free POST is not paid ingress
+
+    def test_webhook_forwards_post_and_signature_with_its_own_body_limit(self):
+        self.assertEqual(self.flip(True), [])
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.context))
+        for path, size, expected in (("/launch-check/stripe/webhook", 16 * 1024, 200),
+                                      ("/launch-check/stripe/webhook", 65 * 1024, 413),
+                                      ("/launch-check/orders", 16 * 1024, 413)):
+            request = urllib.request.Request(self.base + path, data=b"x" * size, method="POST",
+                                             headers={"Stripe-Signature": "fixture-signature"})
+            with self.subTest(path=path, size=size):
+                if expected == 200:
+                    with opener.open(request, timeout=5) as result:
+                        self.assertEqual((result.status, result.read()), (200, b"fixture-signature"))
+                else:
+                    with self.assertRaises(urllib.error.HTTPError) as raised:
+                        opener.open(request, timeout=5)
+                    self.assertEqual(raised.exception.code, expected)
+                    raised.exception.close()
 
     def test_a_refusal_is_not_cached_and_keeps_the_security_headers(self):
         self.assertEqual(self.flip(True), [])

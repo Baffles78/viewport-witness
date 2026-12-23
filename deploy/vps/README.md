@@ -31,7 +31,7 @@ the managed release process below.
 6. Start `viewport-witness-egress`, then `viewport-witness`.
 7. Install the Nginx vhost and both Cloudflare snippets, run `nginx -t`, and reload Nginx.
    The vhost forwards to the release relay on port 3403; on a first, unmanaged instance with no
-   relay, change `proxy_pass` to port 3402. It also needs the paid ingress snippets (see "Paid ingress switch").
+   relay, change both `proxy_pass` directives to port 3402. It also needs the paid ingress snippets (see "Paid ingress switch").
 8. Add the proxied Cloudflare DNS record for `qa.honeygate.app`.
 9. Verify origin health, public TLS, payment discovery, 402 behavior, and a paid
    Base Sepolia request before considering mainnet.
