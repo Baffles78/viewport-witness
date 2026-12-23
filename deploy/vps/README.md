@@ -88,6 +88,38 @@ those checks fail. It waits while active work or unsettled payments make it
 unsafe to move the SQLite writer. After rollback it verifies the restored
 release and records the failed revision under `rejected/`.
 
+## Reload startup settings on the deployed slot
+
+Use this only for a reviewed, reversible configuration change on the current
+fenced container. Keep card sales closed and confirm there are no outstanding
+card orders or scans. Save the old settings first. Install the reviewed
+`restart_slot.py` beside the matching controller modules as root, mode 0644.
+Check `release_controller.py status` and use its full running SHA below.
+Take a fresh verified backup with the existing backup service.
+
+```bash
+cd /opt/viewport-witness-release
+systemctl start viewport-witness-backup.service
+python3 -B restart_slot.py --sha "$SHA"
+python3 -B release_controller.py status
+```
+
+Exit 75 means the release lock is busy. Retry after the other operation finishes.
+The command requires a completed approved deployment, an idle compatible
+database, a verified route and a fresh backup. It holds and drains the relay,
+checks again, and restarts only the saved container. It leaves the release
+and rollback journal intact. Check the same revision, public readiness,
+unsigned payment challenges, logs and the intended setting after the restart.
+
+If interrupted or refused after the hold, keep the relay held. Inspect status,
+restore the previous settings if needed, resolve pending Docker operations
+and refresh an expired backup. Run
+`python3 -B restart_slot.py --sha "$SHA" --recover`. Recovery only starts
+the saved slot if stopped and verifies health before releasing its own hold.
+It never stops a running slot. After recovery, repeat the normal command
+if the running process still needs to load restored settings. Never clear
+the hold or restart marker by hand. Escalate an unverified recovery.
+
 ## Rollback gate for paid reports
 
 `paid_retention.py` decides whether a previous release is a safe rollback target.
