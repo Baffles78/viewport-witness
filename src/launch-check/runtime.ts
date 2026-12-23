@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import type { Config } from '../config.js'
 import { JobStore } from '../db.js'
 import { WorkerRunner } from '../worker/runner.js'
@@ -13,9 +13,11 @@ import { LaunchStripe, type LaunchStripeConfig } from './stripe.js'
 import { verifyOwnership } from './ownership.js'
 import { passiveCheck } from './passive.js'
 import { checkOwnedBundles } from './bundles.js'
+import { liveControlDir, liveSalesOpen, readLiveStripeConfig } from './live-config.js'
 
 const scanReservationBytes = 24 * 1024 ** 2
 const scanDeadlineMs = 10 * 60_000
+const ownerBrowserStartupGraceMs = 20_000
 
 export interface LaunchEvidence {
   viewports: Array<{ name: string; width: number; height: number; overflow: boolean; omissions?: PassiveOmissions; axe: Array<{ id: string; description: string }> }>
@@ -35,7 +37,7 @@ export function launchStripeConfig(cfg: Config): LaunchStripeConfig | null {
     || !/^(sk|rk)_test_/.test(secret) || !signingSecret.startsWith('whsec_')
     || ![single, pack].every((price) => /^price_[A-Za-z0-9]+$/.test(price)) || single === pack)
     throw new Error('invalid_launch_check_stripe_configuration')
-  return { origin, secret, signingSecret, prices: { single, pack } }
+  return { origin, secret, signingSecret, prices: { single, pack }, livemode: false }
 }
 
 export class LaunchRuntime {
@@ -48,16 +50,24 @@ export class LaunchRuntime {
   private readonly lifetime: number
   private readonly reportCapacity: number
   private workerIncident = false
+  private ownerBrowserAlertAfter: number | null = null
   private nextFailedCleanup = 0
   private timer?: NodeJS.Timeout
   private task?: Promise<void> | undefined
   private readonly shutdown = new AbortController()
 
-  private constructor(cfg: Config, readonly billing: LaunchStripeConfig | null, dir: string) {
+  private constructor(cfg: Config, readonly billing: LaunchStripeConfig | null, dir: string,
+    private readonly controlDir: string | null) {
     this.stripe = billing ? new LaunchStripe(billing) : null
-    this.orders = new LaunchOrders(path.join(dir, 'orders.db'))
+    this.orders = new LaunchOrders(path.join(dir, 'orders.db'), billing?.livemode)
     this.jobStore = new JobStore(path.join(dir, 'jobs.db'))
-    this.jobStore.init()
+    try {
+      this.jobStore.init()
+    } catch (error) {
+      this.orders.close()
+      this.jobStore.close()
+      throw error
+    }
     this.screenshots = path.join(dir, 'reports')
     this.lifetime = cfg.RETENTION_DAYS * 24 * 3600_000
     this.runner = new WorkerRunner(this.jobStore, this.screenshots,
@@ -67,19 +77,43 @@ export class LaunchRuntime {
   }
 
   static async start(cfg: Config): Promise<LaunchRuntime | null> {
-    if (!cfg.LAUNCH_CHECK_ENABLED || cfg.NODE_ENV === 'production') return null
-    const dir = path.resolve(cfg.DATA_DIR, 'launch-check')
+    try {
+      return await this.open(cfg)
+    } catch (error) {
+      if (cfg.NODE_ENV !== 'production') throw error
+      console.error('[launch-check] error: startup failed; the card lane is paused')
+      return null
+    }
+  }
+
+  private static async open(cfg: Config): Promise<LaunchRuntime | null> {
+    const controlDir = cfg.NODE_ENV === 'production' ? liveControlDir(cfg.DATA_DIR) : null
+    if (!controlDir && !cfg.LAUNCH_CHECK_ENABLED) return null
+    const billing = controlDir ? readLiveStripeConfig(controlDir) : launchStripeConfig(cfg)
+    if (controlDir && !billing) return null
+    const dir = path.resolve(cfg.DATA_DIR, controlDir ? 'launch-check-live' : 'launch-check')
+    if (controlDir && liveSalesOpen(controlDir)) {
+      const ledger = await stat(path.join(dir, 'orders.db')).catch(() => null)
+      if (!ledger?.isFile() || ledger.size === 0) {
+        console.error('[launch-check] error: live ledger is unavailable; checkout is paused')
+        return null
+      }
+    }
     await mkdir(path.join(dir, 'reports'), { recursive: true, mode: 0o700 })
-    const runtime = new LaunchRuntime(cfg, launchStripeConfig(cfg), dir)
+    const runtime = new LaunchRuntime(cfg, billing, dir, controlDir)
     try {
       await runtime.retention.runCleanup()
       if (runtime.stripe) {
         for (const job of runtime.jobStore.listJobsByStatuses(['running']))
           runtime.jobStore.markJobRetryable(job.id)
-        try {
-          await runtime.runner.start()
-        } catch {
-          console.error('[launch-check] error: owner browser failed to start; checkout is paused')
+        // Production starts the owner browser on the background sweep so it
+        // cannot delay core application readiness. Admission waits for health.
+        if (!controlDir) {
+          try {
+            await runtime.runner.start()
+          } catch {
+            console.error('[launch-check] error: owner browser failed to start; checkout is paused')
+          }
         }
       }
       runtime.retention.startAutoCleanup(60_000)
@@ -107,8 +141,14 @@ export class LaunchRuntime {
     return Math.floor((this.reportCapacity - written) / scanReservationBytes)
   }
 
-  async admitCheckout(order: LaunchOrder): Promise<boolean> {
-    return this.runner.isHealthy() && this.orders.admitCheckout(order, await this.reportSlots())
+  salesOpen(): boolean {
+    return !this.controlDir || liveSalesOpen(this.controlDir)
+  }
+
+  async admitCheckout(order: LaunchOrder, price: string): Promise<boolean> {
+    if (!this.runner.isHealthy()) return false
+    const slots = await this.reportSlots()
+    return this.salesOpen() && this.orders.admitCheckout(order, slots, price)
   }
 
   async reserveScan(order: LaunchOrder, key: string) {
@@ -127,11 +167,15 @@ export class LaunchRuntime {
     await this.advanceRefund()
     await this.cleanupFailedScans()
     this.orders.prune(Date.now(), this.lifetime)
+    const observedAt = performance.now()
+    this.ownerBrowserAlertAfter ??= observedAt + ownerBrowserStartupGraceMs
     this.runner.recoverQueuedJobs()
     const attempt = this.orders.next()
     const healthy = this.runner.isHealthy()
-    if (healthy) this.workerIncident = false
-    else if (!this.workerIncident) {
+    if (healthy) {
+      this.workerIncident = false
+      this.ownerBrowserAlertAfter = 0
+    } else if (!this.workerIncident && observedAt >= this.ownerBrowserAlertAfter) {
       this.workerIncident = true
       console.error('[launch-check] error: owner browser unavailable; queued scans expire and restore credits')
     }

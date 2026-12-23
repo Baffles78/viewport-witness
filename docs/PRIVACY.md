@@ -32,7 +32,7 @@ or request IPs.
 - **Where it runs.** Only on the public pages listed above, and only on qa.honeygate.app; local
   and self-hosted copies of the service do not load it. It is never loaded on API, JSON,
   Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
-  `/terms`. The service has no account, admin or checkout pages.
+  `/terms`. Launch Check also uses first-party counters without GA4.
 - **How to opt out.** Adding `?tracking=off` to a page address (for example
   `/quickstart?tracking=off`) serves that page without the Google Analytics tag, so nothing is sent
   to Google for that page view. The Google Analytics opt-out browser add-on
@@ -117,6 +117,12 @@ backups can retain copies for their separate recovery lifecycle described below.
 Job records, screenshots, and reports are retained on the active service volume for seven days by default, then deleted. A configurable storage ceiling triggers oldest-first cleanup before the seven-day period if disk space is exhausted. Infrastructure backups or provider snapshots may retain encrypted or access-controlled copies for their own backup lifecycle; they are not available through the service API.
 
 Anonymous daily counters retain up to 30 UTC day buckets including today. Older counters are pruned on tracked requests and by the existing hourly cleanup while the service runs. Job source/mode labels expire with their job records.
+
+## Launch Check
+
+Launch Check stores the verified site address, order and payment references, and the report needed to deliver the service. Your browser gets a cookie scoped to your order so it can open your report and request a refund. Checkout is hosted by Stripe, which processes card and billing details. Viewport Witness receives payment status and references from Stripe.
+
+If you join the pilot waitlist, we use your email address to contact you about future availability. The active list keeps the email and signup date for up to 90 days.
 
 ## Service providers and data chains
 

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,7 +10,20 @@ import { config } from '../src/config.js'
 import { JobStore } from '../src/db.js'
 import { LaunchRuntime } from '../src/launch-check/runtime.js'
 import { LaunchStripe } from '../src/launch-check/stripe.js'
-import type { WorkerRunner } from '../src/worker/runner.js'
+import { WorkerRunner } from '../src/worker/runner.js'
+
+const liveConfigFixture = vi.hoisted(() => ({ provisioned: false, enabled: false }))
+vi.mock('../src/launch-check/live-config.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/launch-check/live-config.js')>()
+  return {
+    ...actual,
+    liveSalesOpen: () => liveConfigFixture.enabled,
+    readLiveStripeConfig: () => liveConfigFixture.provisioned ? {
+      livemode: true, origin: 'https://qa.honeygate.app', secret: ['rk', 'live', 'synthetic'].join('_'),
+      signingSecret: 'fixture-live-signing', prices: { single: 'price_single', pack: 'price_pack' },
+    } : null,
+  }
+})
 
 const fixtureUrl = 'https://launch-fixture.example.com/'
 const fixture = `<!doctype html><html lang="en"><head><title>Launch fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main style="background:#e7eae8;padding:24px"><h1>Field notes</h1><p>A local test fixture for Viewport Witness.</p><button></button></main><iframe title="External fixture" src="https://embed.example.com/"></iframe><script>fetch('/telemetry',{method:'POST',body:'fixture'}).catch(()=>{});</script>` +
@@ -80,7 +93,8 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     LAUNCH_CHECK_STRIPE_PACK_PRICE: 'price_pack', PAYMENT_MODE: 'test' as const,
   }
   const payment = vi.spyOn(LaunchStripe.prototype, 'checkout')
-    .mockResolvedValue({ id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' })
+    .mockImplementation(async (_order, admit) => await admit('price_pack')
+      ? { id: 'cs_test_fixture', url: 'https://checkout.stripe.com/c/pay/fixture' } : null)
   const refund = vi.spyOn(LaunchStripe.prototype, 'refund')
     .mockResolvedValue({ id: 're_test_fixture', status: 'succeeded', failed: false })
   const runtime = await LaunchRuntime.start(cfg)
@@ -177,3 +191,89 @@ it('runs free and paid Launch Check through HTTP, isolated Chromium and the paym
     refund.mockRestore()
   }
 }, 90_000)
+
+it('leaves production closed by default and routes the pilot waitlist after staged activation', async () => {
+  const scratch = await mkdtemp(path.join(tmpdir(), 'vw-launch-pilot-browser-'))
+  const store = new JobStore(':memory:')
+  store.init()
+  const cfg = { ...config, NODE_ENV: 'production' as const, DATA_DIR: scratch, LAUNCH_CHECK_ENABLED: true }
+  expect(await LaunchRuntime.start(cfg)).toBeNull()
+  liveConfigFixture.provisioned = true
+  const ledger = path.join(scratch, 'launch-check-live', 'orders.db')
+  await mkdir(path.dirname(ledger))
+  await writeFile(ledger, 'corrupt ledger fixture')
+  expect(await LaunchRuntime.start(cfg)).toBeNull()
+  await rm(ledger)
+  const runtime = await LaunchRuntime.start(cfg)
+  expect(runtime).toBeTruthy()
+  const server = createServer(createApp(store, { isHealthy: () => true } as WorkerRunner, cfg, null, runtime))
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string' || !runtime?.orders.pilot) throw new Error('fixture bind failed')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const recover = vi.spyOn(WorkerRunner.prototype, 'recoverQueuedJobs').mockReturnValue(0)
+    const browserHealth = vi.spyOn(WorkerRunner.prototype, 'isHealthy').mockReturnValue(false)
+    const alert = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const incident = '[launch-check] error: owner browser unavailable; queued scans expire and restore credits'
+    const sweep = async () => {
+      runtime.sweep()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+    try {
+      await sweep()
+      expect(recover).toHaveBeenCalledTimes(1)
+      expect(alert).not.toHaveBeenCalled()
+      clock.mockReturnValue(22_000)
+      await sweep()
+      expect(alert).toHaveBeenCalledExactlyOnceWith(incident)
+      browserHealth.mockReturnValue(true)
+      await sweep()
+      browserHealth.mockReturnValue(false)
+      await sweep()
+      expect(alert).toHaveBeenCalledTimes(2)
+      expect(alert).toHaveBeenLastCalledWith(incident)
+    } finally {
+      alert.mockRestore()
+      browserHealth.mockRestore()
+      recover.mockRestore()
+      clock.mockRestore()
+    }
+    const root = 'http://127.0.0.1:' + address.port + '/launch-check'
+    const order = () => fetch(root + '/orders', {
+      method: 'POST', body: new URLSearchParams({ url: fixtureUrl, plan: 'single' }), redirect: 'manual',
+    })
+    expect(await (await fetch(root)).text()).toContain('Card checkout is closed.')
+    expect((await order()).status).toBe(409)
+    expect((await fetch(root + '/stripe/webhook', {
+      method: 'POST', body: '{}', headers: { 'content-type': 'application/json' },
+    })).status).toBe(400)
+
+    liveConfigFixture.enabled = true
+    expect(await (await fetch(root)).text()).toContain('Verify site for three scans')
+    expect((await order()).status).toBe(303)
+    for (let index = 0; index < 20; index++) {
+      const id = runtime.orders.create(fixtureUrl, 'single')!.id
+      expect(runtime.orders.admitCheckout(runtime.orders.get(id)!, 24, 'price_single')).toBe(true)
+      expect(runtime.orders.grant(id, 'cs_live_fixture' + index, 'pi_fixture' + index, 1900)).toBe(true)
+    }
+    const html = await (await fetch(root)).text()
+    expect(html).toContain('Sold out')
+    expect(html).not.toContain('Verify site for one scan')
+    expect((await order()).status).toBe(409)
+    const joined = await fetch(root + '/waitlist', {
+      method: 'POST', body: new URLSearchParams({ email: 'pilot@example.com' }),
+    })
+    expect(joined.status).toBe(200)
+    expect(await joined.text()).toContain('You’re on the list.')
+    liveConfigFixture.enabled = false
+    expect((await order()).status).toBe(409)
+  } finally {
+    liveConfigFixture.enabled = false
+    liveConfigFixture.provisioned = false
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime?.stop()
+    store.close()
+    await rm(scratch, { force: true, recursive: true })
+  }
+}, 35_000)

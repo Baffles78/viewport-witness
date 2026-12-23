@@ -9,31 +9,36 @@ export interface LaunchStripeConfig {
   signingSecret: string
   prices: Record<Plan, string>
   origin: string
+  livemode: boolean
 }
 
+const launchMetadata = z.object({
+  product: z.literal('viewport-witness-launch-check'),
+  launch_price: z.string().optional(),
+})
 const session = z.object({
-  id: z.string().startsWith('cs_test_'),
-  livemode: z.literal(false),
+  id: z.string().regex(/^cs_(test|live)_[A-Za-z0-9]+$/),
+  livemode: z.boolean(),
   url: z.string().url().nullable(),
 })
 const event = z.object({
   id: z.string().startsWith('evt_'),
-  livemode: z.literal(false),
+  livemode: z.boolean(),
   type: z.string(),
   data: z.object({ object: z.unknown() }),
 })
 const paymentIntent = z.string().regex(/^pi_[A-Za-z0-9]+$/)
-const completedSession = z.object({
-  id: z.string().startsWith('cs_test_'),
+const orderSession = session.omit({ url: true }).extend({
   mode: z.literal('payment'),
-  livemode: z.literal(false),
+  client_reference_id: z.string().uuid(),
+  metadata: launchMetadata,
+})
+const completedSession = orderSession.extend({
   status: z.literal('complete'),
   payment_status: z.literal('paid'),
   currency: z.literal('usd'),
   amount_total: z.number().int(),
   amount_subtotal: z.number().int(),
-  client_reference_id: z.string().uuid(),
-  metadata: z.object({ product: z.literal('viewport-witness-launch-check') }),
   payment_intent: paymentIntent,
 })
 
@@ -43,6 +48,8 @@ const refundEvidence = z.object({
   metadata: z.object({ vw_launch_order: z.string().uuid() }),
   status: z.enum(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']),
 })
+const expiredSession = orderSession.extend({ status: z.literal('expired'), payment_status: z.literal('unpaid') })
+const sessionInMode = (id: string, livemode: boolean): boolean => id.startsWith(livemode ? 'cs_live_' : 'cs_test_')
 type RefundEvidence = z.infer<typeof refundEvidence>
 type RefundResult = { id: string; status: LaunchRefund['status']; failed: boolean }
 
@@ -72,13 +79,15 @@ export function verifyLaunchWebhook(
 }
 
 export function handleLaunchWebhook(
-  orders: LaunchOrders, raw: Buffer, signature: string | undefined, secret: string,
+  orders: LaunchOrders, raw: Buffer, signature: string | undefined,
+  config: Pick<LaunchStripeConfig, 'signingSecret' | 'livemode'>,
 ): 'invalid' | 'ignored' | 'paid' | 'hold' {
-  if (!verifyLaunchWebhook(raw, signature, secret)) return 'invalid'
+  if (!verifyLaunchWebhook(raw, signature, config.signingSecret)) return 'invalid'
   let body: unknown
   try { body = JSON.parse(raw.toString('utf8')) } catch { return 'invalid' }
   const parsed = event.safeParse(body)
-  if (!parsed.success) return 'invalid'
+  if (!parsed.success || parsed.data.livemode !== config.livemode
+    || Boolean(orders.pilot) !== config.livemode) return 'invalid'
   const { type, data } = parsed.data
   if (['refund.created', 'refund.updated', 'refund.failed'].includes(type)) {
     const receipt = refundEvidence.safeParse(data.object)
@@ -96,10 +105,22 @@ export function handleLaunchWebhook(
     if (reversal.success) orders.revoke(reversal.data.payment_intent)
     return 'ignored'
   }
+  const validOrderSession = (session: z.infer<typeof orderSession>): boolean => {
+    if (session.livemode !== config.livemode || !sessionInMode(session.id, config.livemode)) return false
+    return !config.livemode || orders.pilot?.matchesPrice(
+      session.client_reference_id, session.metadata.launch_price,
+    ) === true
+  }
+  if (type === 'checkout.session.expired') {
+    const expired = expiredSession.safeParse(data.object)
+    if (expired.success && validOrderSession(expired.data))
+      orders.expireCheckout(expired.data.client_reference_id, expired.data.id)
+    return 'ignored'
+  }
   if (type !== 'checkout.session.completed') return 'ignored'
 
   const tagged = z.object({
-    metadata: z.object({ product: z.literal('viewport-witness-launch-check') }),
+    metadata: launchMetadata,
     payment_status: z.literal('paid'),
   }).safeParse(data.object)
   if (!tagged.success) return 'ignored'
@@ -112,7 +133,7 @@ export function handleLaunchWebhook(
     return state === 'reversed' ? 'ignored' : 'hold'
   }
   const validated = completedSession.safeParse(data.object)
-  if (!validated.success) return hold('invalid_checkout_evidence')
+  if (!validated.success || !validOrderSession(validated.data)) return hold('invalid_checkout_evidence')
   const s = validated.data
   if (s.amount_total !== s.amount_subtotal) return hold('checkout_amount_mismatch')
   const granted = orders.grant(s.client_reference_id, s.id, s.payment_intent, s.amount_total)
@@ -123,9 +144,12 @@ export function handleLaunchWebhook(
   return granted ? 'paid' : 'ignored'
 }
 
+export class LaunchCheckoutRejected extends Error {}
+
 export class LaunchStripe {
   constructor(private readonly config: LaunchStripeConfig) {
-    if (!/^(sk|rk)_test_/.test(config.secret)) throw new Error('launch_check_requires_stripe_test_key')
+    const validKey = config.livemode ? /^rk_live_/ : /^(sk|rk)_test_/
+    if (!validKey.test(config.secret)) throw new Error('invalid_launch_check_stripe_key_mode')
   }
 
   async refund(request: LaunchRefund): Promise<RefundResult> {
@@ -169,7 +193,7 @@ export class LaunchStripe {
     return null
   }
 
-  async checkout(order: LaunchOrder): Promise<{ id: string; url: string }> {
+  async checkout(order: LaunchOrder, admit: (price: string) => Promise<boolean>): Promise<{ id: string; url: string } | null> {
     const price = this.config.prices[order.plan]
     const priceResponse = await fetch('https://api.stripe.com/v1/prices/' + encodeURIComponent(price), {
       headers: { Authorization: 'Bearer ' + this.config.secret },
@@ -178,15 +202,17 @@ export class LaunchStripe {
     })
     if (!priceResponse.ok) throw new Error('stripe_price_unavailable')
     z.object({
-      id: z.literal(price), livemode: z.literal(false), active: z.literal(true),
+      id: z.literal(price), livemode: z.literal(this.config.livemode), active: z.literal(true),
       currency: z.literal('usd'), type: z.literal('one_time'),
       unit_amount: z.literal(plans[order.plan].cents),
     }).parse(await priceResponse.json())
+    if (!await admit(price)) return null
 
     const path = '/launch-check/orders/' + order.id
     const url = this.config.origin + path
     const fields = new URLSearchParams({
       mode: 'payment',
+      integration_identifier: 'viewport-witness-launch-check-xmjtkbva',
       'allowed_payment_method_types[0]': 'card',
       'wallet_options[link][display]': 'never',
       'line_items[0][price]': price,
@@ -194,6 +220,7 @@ export class LaunchStripe {
       'adaptive_pricing[enabled]': 'false',
       client_reference_id: order.id,
       'metadata[product]': 'viewport-witness-launch-check',
+      'metadata[launch_price]': price,
       success_url: url,
       cancel_url: url,
       expires_at: String(Math.floor(order.created / 1000) + 3 * 3600),
@@ -210,9 +237,15 @@ export class LaunchStripe {
       redirect: 'error',
       signal: AbortSignal.timeout(8_000),
     })
+    // Stripe denies authorization before creating a session. Require its request ID;
+    // all other failures can follow a successful submission with an unknown outcome.
+    if ((response.status === 401 || response.status === 403) && /^req_[A-Za-z0-9]+$/.test(
+      response.headers.get('request-id') ?? '',
+    )) throw new LaunchCheckoutRejected('stripe_checkout_not_authorized')
     if (!response.ok) throw new Error('stripe_checkout_unavailable')
     const parsed = session.parse(await response.json())
-    if (!parsed.url || new URL(parsed.url).origin !== 'https://checkout.stripe.com')
+    if (parsed.livemode !== this.config.livemode || !sessionInMode(parsed.id, this.config.livemode)
+      || !parsed.url || new URL(parsed.url).origin !== 'https://checkout.stripe.com')
       throw new Error('stripe_checkout_unavailable')
     return { id: parsed.id, url: parsed.url }
   }

@@ -44,7 +44,14 @@ def run(*command, timeout=10):
 
 
 def relay_config(config):
-    return re.findall(rb"^\s*proxy_pass\s+(\S+);", config, re.M) == [b"http://127.0.0.1:3403"]
+    upstreams = re.findall(rb"^\s*proxy_pass\s+(\S+);", config, re.M)
+    relay = b"http://127.0.0.1:3403"
+    if upstreams == [relay]:
+        # Installed vhosts from before the dedicated webhook route.
+        return b"location = /launch-check/stripe/webhook" not in config
+    webhook = re.search(rb"location = /launch-check/stripe/webhook\s*\{([^{}]*)\}", config)
+    return (upstreams == [relay, relay] and webhook is not None
+            and re.search(rb"^\s*proxy_pass\s+http://127\.0\.0\.1:3403;", webhook[1], re.M) is not None)
 
 
 def relay_on_disk():
