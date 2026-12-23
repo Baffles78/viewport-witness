@@ -122,11 +122,12 @@ export function notAdmittedReply(reason: AdmissionRefusal | 'store_error'): {
   retryAfter?: string
   body: Record<string, unknown>
 } {
-  if (reason === 'payer_busy') {
+  if (reason === 'payer_busy' || reason === 'payer_cooldown') {
+    const code = reason === 'payer_busy' ? 'payment_payer_busy' : 'payment_payer_cooldown'
     return {
       status: 429,
       retryAfter: '60',
-      body: { error: 'payment_payer_busy', code: 'payment_payer_busy', retryAfterSeconds: 60, detail: PAYER_BUSY_DETAIL },
+      body: { error: code, code, retryAfterSeconds: 60, detail: PAYER_BUSY_DETAIL },
     }
   }
   if (reason === 'payment_used') {
@@ -173,7 +174,7 @@ export function unresolvedPaymentBody(jobId: string, paymentMode: string): Recor
 }
 
 export const PAYER_BUSY_DETAIL =
-  'Nothing was charged for this request. Earlier payments from this payer are still being confirmed; retry this same request in a minute.'
+  'Paid checks are temporarily paused for this payer. Keep existing job IDs and wait before retrying. Nothing was charged for this request.'
 
 const storagePressure = new WeakMap<object, boolean>()
 

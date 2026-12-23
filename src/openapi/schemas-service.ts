@@ -262,7 +262,7 @@ export const serviceSchemas = {
       nextAction: { type: 'string', enum: ['poll_same_job', 'stop'] },
       retryAfterSeconds: { type: 'integer' },
       detail: { type: 'string' },
-      paymentOutcome: { type: 'string', enum: ['not_charged'], description: 'Present when the check was not charged.' },
+      paymentOutcome: { type: 'string', enum: ['not_charged', 'settled'], description: 'The confirmed payment outcome, when available.' },
       paymentDetail: { type: 'string' },
     },
   },

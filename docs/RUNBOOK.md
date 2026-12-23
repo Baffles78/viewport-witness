@@ -15,7 +15,10 @@ It does not execute the request or promise to implement a feature.
 Read the private owner summary on a release containing this feature:
 
 ```bash
-docker exec viewport-witness node dist/feedback-summary.js /data/vw.db
+# Select the running application slot. Continue only if this prints exactly one name.
+VW_ACTIVE_CONTAINER=$(docker ps --format '{{.Names}}' | awk '/^viewport-witness(-next)?$/')
+printf '%s\n' "$VW_ACTIVE_CONTAINER"
+docker exec "$VW_ACTIVE_CONTAINER" node dist/feedback-summary.js /data/vw.db
 ```
 
 This opens SQLite read-only and summarizes the last 30 days. Review production groups
@@ -211,7 +214,10 @@ Storage ceiling:
 To check current storage:
 
 ```bash
-docker exec viewport-witness du -sh /data
+# Select the running application slot. Continue only if this prints exactly one name.
+VW_ACTIVE_CONTAINER=$(docker ps --format '{{.Names}}' | awk '/^viewport-witness(-next)?$/')
+printf '%s\n' "$VW_ACTIVE_CONTAINER"
+docker exec "$VW_ACTIVE_CONTAINER" du -sh /data
 ```
 
 ### Page history archive
@@ -231,7 +237,10 @@ To switch it off again, set `ARCHIVE_ENABLED=false` and restart. Existing archiv
 disk until you delete `/data/archive` yourself:
 
 ```bash
-docker exec viewport-witness du -sh /data/archive
+# Select the running application slot. Continue only if this prints exactly one name.
+VW_ACTIVE_CONTAINER=$(docker ps --format '{{.Names}}' | awk '/^viewport-witness(-next)?$/')
+printf '%s\n' "$VW_ACTIVE_CONTAINER"
+docker exec "$VW_ACTIVE_CONTAINER" du -sh /data/archive
 ```
 
 ---
@@ -398,29 +407,35 @@ use the release controller, not this manual path.
 
 ## Unresolved payments
 
-Paid checks are charged on success: a payment is verified up front and settled only after the
-check completes; a failed check is released unpaid, and a completed check that reached no conclusion is waived
-(settlement state `waived`: never settled, report delivered free). A definite answer is charged when its payment settles (if the request was sent and cannot be confirmed the job stays `unknown`, below; if it could not be sent before the settlement deadline it is released unpaid): PASS, FAIL, and a security-gate
-scan with any confirmed finding, even though its status is INCONCLUSIVE when only medium or low findings were found
-(`src/payment/charge-class.ts` is the one place that decides). A completed check whose settlement outcome is
-not proven stays `payment_pending` with settlement state `unknown` and its report withheld. It keeps its idempotency key, never expires, and tells the buyer
-not to pay again. Startup logs the count (`[payment] N unresolved payment(s)`). When the count reaches
-`PAYMENT_UNRESOLVED_LIMIT` (default 20) new paid requests get 503 before any charge.
-One payer may hold at most `PAYMENT_UNRESOLVED_PER_PAYER` (default 3) settling or unknown
-attempts (authorized payments also count at admission); its further payments get 429 with
-nothing charged. Rows still `settling` cannot be
-reconciled; wait until `list` shows them as `unknown`.
+The on-call operator reviews payment alerts when they arrive and checks open holds at each handoff. When an alert fires, confirm the serving slot, list the holds, and record what remains unresolved. Use the documented paid-ingress switch if a rollback or incident requires a paid maintenance window.
+
+| State | Outcome and action |
+| --- | --- |
+| `authorized` | The check is running or queued. Keep its job ID. |
+| `waived` | An undetermined check is delivered free. |
+| `released` or `rejected` | The payment was not collected. Failed checks and provably undispatched claims are released automatically. |
+| `settling` | The service may still be waiting for the facilitator. Wait for a terminal result or an `unknown` row. |
+| `unknown` | Preserve the report and job ID. The buyer must not repay. Reconcile only from authoritative evidence. |
+| `settled` | A definite result was charged. Keep the job ID even if its report can no longer be read. |
+
+A definite result includes PASS, FAIL and a security scan with any confirmed finding.
+New paid requests can be paused before a charge while payments are being reconciled.
+A payer can receive a temporary 429 after repeated target failures or while it has outstanding payments.
+Wait for the retry interval and keep existing job IDs.
 
 ```bash
-docker exec viewport-witness node dist/payment-reconcile-cli.js list
-docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
-docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
+# Select the running application slot. Continue only if this prints exactly one name.
+VW_ACTIVE_CONTAINER=$(docker ps --format '{{.Names}}' | awk '/^viewport-witness(-next)?$/')
+printf '%s\n' "$VW_ACTIVE_CONTAINER"
+
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js list
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
+docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<proof>"
 ```
 
-Find the transfer that belongs to this job: the exact price to the revenue address on the listed network from the payer of this job's verified authorization (its payer address and authorization nonce, not only price and recipient, because two jobs can share those). A request sent just before the job's settle deadline can still land after it, and a deferred settlement may be well after `createdAt`, so do not limit the search to a time window. Record `settled` only with proof tied to the exact authorization (payer and authorization nonce on EVM, the exact signed transaction on Solana); if you cannot prove the match, leave the job unresolved. `settled` releases the held report (legacy rows: queues the job) once. Use `unpaid` only with proof the payment
-can no longer settle (unused EVM authorization past `validBefore`, expired Solana blockhash
-with no matching signature). A timeout or failed lookup is not proof. Details:
-`docs/PAID-ADMISSION-RECOVERY.md`.
+The list includes the stored payment identity and the local dispatch deadline. This deadline can precede the authorization’s actual expiry. The service does not retain raw payer addresses, nonces or signed payloads. Obtain the exact authorization from independently verified evidence. To match an EVM record, use the canonical network, scheme, authorization kind, asset, normalized payer address and nonce from `src/payment/identity.ts` to recompute its payment ID. For Solana the identity uses the hash of the signed transaction’s message bytes. Matching an amount, recipient or time window alone is insufficient.
+
+Record `settled` only when a finalized transaction proves that the exact authorization paid the configured recipient. Record `unpaid` only with proof that it expired without payment. For EIP-3009, document the authorization’s actual `validBefore`, a finalized block later than that deadline, and the token contract result showing the matching nonce was unused. Permit2 and Solana require their own proof. A timeout or missing lookup is insufficient. If the evidence can’t be established, leave the job unresolved and keep its report withheld. See [paid admission recovery](PAID-ADMISSION-RECOVERY.md).
 
 ---
 

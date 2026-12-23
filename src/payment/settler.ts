@@ -21,9 +21,13 @@ export function createSettler(cfg: Config): Settler | null {
   }
   // One client per settle, so its send guard checks this job's deadline.
   return {
-    settle: (payload, requirements, guard) =>
-      createCdpFacilitatorClient({ ...credentials, ...(guard ? { beforeSend: () => guard.beforeSend() } : {}) })
-        .settle(payload, requirements),
+    tracksDispatch: true,
+    settle: async (payload, requirements, guard) => {
+      const verified = await createCdpFacilitatorClient(credentials).verify(payload, requirements)
+      if (!verified.isValid) throw new Error('settlement_authorization_no_longer_verified')
+      return createCdpFacilitatorClient({ ...credentials, ...(guard ? { beforeSend: () => guard.beforeSend() } : {}) })
+        .settle(payload, requirements)
+    },
   }
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -56,8 +56,10 @@ describe('payment reconcile CLI', () => {
     expect(run(['unpaid', ID]).code).toBe(2)
     expect(run(['unpaid', ID, '--evidence', 'timeout']).code).toBe(2)
     expect(store.getJobByIdempotencyKey('cli-key')?.id).toBe(ID)
-    const ok = run(['unpaid', ID, '--evidence', 'authorizationState unused after validBefore 2026-11-08T22:00Z'])
-    expect(ok.code).toBe(0)
+    const args = ['unpaid', ID, '--evidence', 'authorizationState unused after validBefore 2026-11-08T22:00Z']
+    expect(run(args).code).toBe(1)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 400_000)
+    try { expect(run(args).code).toBe(0) } finally { clock.mockRestore() }
     expect(store.getJobByIdempotencyKey('cli-key')).toBeNull()
     expect(store.getJob(ID)).toMatchObject({ status: 'failed', settlementState: 'rejected' })
   })

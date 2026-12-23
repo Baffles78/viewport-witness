@@ -23,11 +23,12 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { JobKind, JobRecord } from '../types.js'
 import type { GrowthEvent } from '../growth.js'
 import { canonicalTransaction, migrateSettlementTables, transactionOwner } from './settlement-receipts.js'
+import { NOT_DISPATCHED, payerCoolingDown, permitDispatch, restoreUnsentClaim, undispatchedIds } from './settlement-dispatch.js'
 import { waiveFinishedCheck } from './settlement-waive.js'
 
 export { canonicalTransaction }
 
-export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payment_exists' | 'payment_used' | 'key_bound'
+export type AdmissionRefusal = 'capacity' | 'payer_busy' | 'payer_cooldown' | 'payment_exists' | 'payment_used' | 'key_bound'
 
 export type AdmissionResult =
   | { admitted: true }
@@ -148,11 +149,10 @@ export class SettlementStore {
         result = { admitted: false, reason: 'key_bound', existing: byKey }
       } else if (this.paymentUsed([params.paymentId, ...(params.paymentAliases ?? [])])) {
         result = { admitted: false, reason: 'payment_used' }
-      } else if (
-        params.customerId &&
-        params.payerUnresolvedLimit !== undefined &&
-        this.countUnresolved(params.customerId, RESERVED) >= params.payerUnresolvedLimit
-      ) {
+      } else if (params.customerId && payerCoolingDown(this.conn, params.customerId, now)) {
+        result = { admitted: false, reason: 'payer_cooldown' }
+      } else if (params.customerId && params.payerUnresolvedLimit !== undefined
+        && this.countUnresolved(params.customerId, RESERVED) >= params.payerUnresolvedLimit) {
         result = { admitted: false, reason: 'payer_busy' }
       } else if (this.countUnresolved(undefined, RESERVED) >= params.unresolvedLimit) {
         result = { admitted: false, reason: 'capacity' }
@@ -250,15 +250,15 @@ export class SettlementStore {
    * The single point where a settle may be dispatched: only a completed check
    * still authorized moves to settling, and only once.
    */
-  beginSettlement(id: string, now = Date.now()): boolean {
+  beginSettlement(id: string, now = Date.now(), tracked = false): boolean {
     // The deadline is part of the claim, so a settle is never dispatched after it.
     const result = this.conn
       .prepare(
-        `UPDATE jobs SET settlement_state = 'settling', settlement_updated_at = ?
+        `UPDATE jobs SET settlement_state = 'settling', settlement_updated_at = ?, settlement_note = ?
          WHERE id = ? AND settlement_state = 'authorized' AND status = 'payment_pending' AND report_path IS NOT NULL
            AND (settle_deadline IS NULL OR settle_deadline > ?)`,
       )
-      .run(now, id, now)
+      .run(now, tracked ? NOT_DISPATCHED : null, id, now)
     const begun = Number(result.changes) === 1
     // Once dispatched, the signed payment is never needed again.
     if (begun) this.deps.authorizations.delete(id)
@@ -341,12 +341,10 @@ export class SettlementStore {
     return owner !== null && owner !== exceptId ? owner : null
   }
 
-  /** A claimed settle that was never sent (its deadline passed first) goes back to be released. */
-  releaseUnsentClaim(id: string, reason: string): boolean {
-    this.conn
-      .prepare(`UPDATE jobs SET settlement_state = 'authorized' WHERE id = ? AND settlement_state = 'settling'`)
-      .run(id)
-    return this.release(id, reason)
+  permitDispatch(id: string): boolean { return permitDispatch(this.conn, id) }
+
+  releaseUnsentClaim(id: string, reason: string, requireEvidence = false): boolean {
+    return restoreUnsentClaim(this.conn, id, requireEvidence) && this.release(id, reason)
   }
 
   /**
@@ -397,8 +395,13 @@ export class SettlementStore {
     return Number(result.changes) === 1
   }
 
-  /** Startup recovery: a settle interrupted by a crash has an unproven outcome. */
+  releaseUndispatchedClaims(before: number): number {
+    return undispatchedIds(this.conn, before).filter((id) => this.releaseUnsentClaim(id, NOT_DISPATCHED, true)).length
+  }
+
+  /** Startup recovery keeps only claims that may have been sent. */
   recoverInterrupted(): number {
+    this.releaseUndispatchedClaims(Number.MAX_SAFE_INTEGER)
     const result = this.conn
       .prepare(
         `UPDATE jobs SET settlement_state = 'unknown',

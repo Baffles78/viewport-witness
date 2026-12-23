@@ -204,6 +204,30 @@ describe('same-job recovery conformance', () => {
     expect(gone).toHaveBeenCalledTimes(2)
   })
 
+  it('bounds retries for network errors and follows the service payment polling interval', async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockRejectedValueOnce(new Error('network fixture'))
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'payment_pending', paymentOutcome: 'unresolved', retryAfterSeconds: 60 }, 202))
+      .mockResolvedValueOnce(jsonResponse({ ...terminalReport(id, 'https://example.com'), paymentOutcome: 'settled' }))
+    const sleep = vi.fn(async (_ms: number) => {})
+    const result = await runReleaseCheck(makeManifest(), { ...options(fetchFn), sleep })
+    expect(result.decision).toBe('PASS')
+    expect(result.pages[0]?.reasons).toContain('The payment was settled.')
+    expect(sleep.mock.calls).toEqual([[0], [60_000]])
+    expect(fetchFn.mock.calls.filter(([url]) => String(url).endsWith('/v1/checks'))).toHaveLength(1)
+  })
+
+  it('tells a buyer with a permanently missing settled report to contact support', async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ id, status: 'queued' }, 202))
+      .mockResolvedValueOnce(jsonResponse({ id, error: 'report_unavailable', nextAction: 'stop', paymentOutcome: 'settled' }, 500))
+    const result = await runReleaseCheck(makeManifest(), options(fetchFn))
+    expect(result.pages[0]?.reasons.join(' ')).toContain('permanently unavailable. The payment was settled.')
+    expect(result.pages[0]?.reasons.join(' ')).toContain('do not repay')
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
   it('stops at a permanent job failure without resubmitting', async () => {
     const fetchFn = vi
       .fn()

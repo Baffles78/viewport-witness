@@ -74,7 +74,7 @@ describe('a security scan with medium or low findings is a definite answer: char
     const job = store.getJob(id)!
     expect(job).toMatchObject({ status: 'complete', settlementState: 'settled' })
     expect(reportDeliverable(job)).toBe(true)
-    expect(paymentFields(job)).toEqual({}) // charged: no not_charged field
+    expect(paymentFields(job)).toEqual({ paymentOutcome: 'settled' })
     expect(reportResponse(await readStoredReport(job, dir), '0')).toMatchObject({ status: 'INCONCLUSIVE', id })
   })
 
