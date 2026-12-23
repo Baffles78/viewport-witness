@@ -27,6 +27,8 @@ describe('verified authorization expiry', () => {
     const requirements = req('eip155:8453', 60)
     const fiveMinutesFromNow = evm(T / 1000 + 300)
     expect(authorizationExpiryFor(fiveMinutesFromNow, requirements)).toBe(T + 300_000)
+    const padded = { payload: { authorization: { validBefore: String(T / 1000 + 300).padStart(78, '0') } } } as unknown as PaymentPayload
+    expect(authorizationExpiryFor(padded, requirements)).toBe(T + 300_000)
     expect(settleDeadlineFor(fiveMinutesFromNow, requirements, T, 45_000)).toBe(T + 45_000)
   })
 

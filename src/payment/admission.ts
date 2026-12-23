@@ -81,7 +81,7 @@ export function authorizationExpiryFor(
   const authorization = inner[permit2 ? 'permit2Authorization' : 'authorization']
   if (!authorization || typeof authorization !== 'object' || Array.isArray(authorization)) return undefined
   const value = (authorization as Record<string, unknown>)[permit2 ? 'deadline' : 'validBefore']
-  if (typeof value !== 'string' || !/^(?:[0-9]{1,16}|0x[0-9a-fA-F]{1,64})$/.test(value)) return undefined
+  if (typeof value !== 'string' || !/^(?:[0-9]{1,78}|0x[0-9a-fA-F]{1,64})$/.test(value)) return undefined
   const milliseconds = BigInt(value) * 1000n
   return milliseconds > 0n && milliseconds <= 8_640_000_000_000_000n ? Number(milliseconds) : undefined
 }
