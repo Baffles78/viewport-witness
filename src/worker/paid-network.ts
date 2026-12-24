@@ -6,9 +6,11 @@ import type { BrowserObservation } from './browser-observation.js'
 /** Context options that keep traffic where the request policy can see it. */
 export const PAID_CONTEXT_OPTIONS = { serviceWorkers: 'block', acceptDownloads: false } as const
 
-// WebRTC can open peer connections that never pass through request routing.
-function disableWebRtc(): void {
-  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'])
+// These open connections that request routing never sees: WebRTC and
+// WebTransport directly, and Workers through their own unrouted WebSocket.
+function disableUnroutedTransports(): void {
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel',
+    'WebTransport', 'Worker', 'SharedWorker'])
     try { delete (globalThis as Record<string, unknown>)[name] } catch { /* non-configurable */ }
 }
 
@@ -21,7 +23,7 @@ export async function installPaidNetwork(
   context: BrowserContext, page: Page, observation: BrowserObservation,
 ): Promise<() => number> {
   let requestCount = 0
-  await context.addInitScript(disableWebRtc)
+  await context.addInitScript(disableUnroutedTransports)
   // The target may open other pages; the check observes only its own page.
   context.on('page', (other) => {
     if (other !== page) void other.close({ runBeforeUnload: false }).catch(() => undefined)

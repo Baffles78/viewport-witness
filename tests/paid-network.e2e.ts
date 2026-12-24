@@ -57,6 +57,11 @@ describe('paid browser network policy', () => {
     expect(result.consoleErrors).toContain('sw:blocked')
   })
 
+  it('leaves no unrouted path through workers or WebTransport', async () => {
+    const result = await check(`console.error('unrouted:' + [typeof Worker, typeof SharedWorker, typeof WebTransport].join(','))`)
+    expect(result.consoleErrors).toContain('unrouted:undefined,undefined,undefined')
+  })
+
   it('still applies the policy and caps to the first page', async () => {
     const result = await check(`fetch('https://192.168.0.1/x').catch(() => {})`)
     expect(blockedOrigins(result)).toContain('https://192.168.0.1')

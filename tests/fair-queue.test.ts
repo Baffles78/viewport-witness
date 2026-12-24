@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { retriesTimeout, takeFairly } from '../src/worker/fair-queue.js'
+import { markServed, retriesTimeout, takeFairly } from '../src/worker/fair-queue.js'
 import { WorkerRunner } from '../src/worker/runner.js'
 import type { JobStore } from '../src/db.js'
 
@@ -8,21 +8,42 @@ const payerOf = (id: string) => payers[id] ?? null
 const queueOf = (...ids: string[]) => ids.map((jobId) => ({ jobId }))
 
 describe('fair worker queue', () => {
+  const served = (entries: Array<[string, number]>) => new Map(entries)
+
   it('serves another payer before a payer runs a second job', () => {
     const queue = queueOf('a2', 'a3', 'b1')
-    expect(takeFairly(queue, 'A', payerOf)?.jobId).toBe('b1')
+    expect(takeFairly(queue, served([['A', 0]]), payerOf)?.jobId).toBe('b1')
     expect(queue.map((item) => item.jobId)).toEqual(['a2', 'a3'])
   })
 
   it('keeps first-in-first-out order when no one else is waiting', () => {
-    const queue = queueOf('a2', 'a3')
-    expect(takeFairly(queue, 'A', payerOf)?.jobId).toBe('a2')
-    expect(takeFairly(queueOf('a1', 'b1'), null, payerOf)?.jobId).toBe('a1')
-    expect(takeFairly([], 'A', payerOf)).toBeUndefined()
+    expect(takeFairly(queueOf('a2', 'a3'), served([['A', 0]]), payerOf)?.jobId).toBe('a2')
+    expect(takeFairly(queueOf('a1', 'b1'), served([]), payerOf)?.jobId).toBe('a1')
+    expect(takeFairly([], served([]), payerOf)).toBeUndefined()
   })
 
-  it('lets unlabelled jobs through ahead of a repeat payer', () => {
-    expect(takeFairly(queueOf('a2', 'free'), 'A', payerOf)?.jobId).toBe('free')
+  it('does not let two identities take every turn from a third payer', () => {
+    payers['c1'] = 'C'
+    const lastServed = served([])
+    const queue = queueOf('a1', 'b1', 'a2', 'a3', 'c1')
+    const order: string[] = []
+    for (let turn = 0; queue.length; turn++) {
+      const item = takeFairly(queue, lastServed, payerOf)!
+      markServed(lastServed, payerOf(item.jobId), turn)
+      order.push(item.jobId)
+    }
+    expect(order.indexOf('c1')).toBe(2)
+  })
+
+  it('gives unlabelled jobs one shared turn instead of resetting fairness', () => {
+    const lastServed = served([['', 1], ['A', 0]])
+    expect(takeFairly(queueOf('free', 'a2'), lastServed, payerOf)?.jobId).toBe('a2')
+  })
+
+  it('keeps the served map bounded', () => {
+    const lastServed = served([])
+    for (let i = 0; i < 1500; i++) markServed(lastServed, `p${i}`, i)
+    expect(lastServed.size).toBe(1000)
   })
 
   it('alternates payers end to end in the worker', async () => {

@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import type { Browser } from 'playwright'
 import { launchWorkerBrowser, type BrowserSandboxMode, type LaunchBrowserOptions } from './launch-browser-options.js'
-import { retriesTimeout, takeFairly } from './fair-queue.js'
+import { markServed, retriesTimeout, takeFairly } from './fair-queue.js'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
@@ -31,7 +31,8 @@ export class WorkerRunner {
   private shuttingDown = false
   private currentJobId: string | null = null
   private currentAbortController: AbortController | null = null
-  private lastPayer: string | null = null
+  private readonly lastServed = new Map<string, number>()
+  private turn = 0
 
   constructor(
     private readonly store: JobStore,
@@ -140,7 +141,7 @@ export class WorkerRunner {
     }
 
     this.processing = true
-    const item = takeFairly(this.queue, this.lastPayer, (id) => this.store.getJob(id)?.customerId ?? null)
+    const item = takeFairly(this.queue, this.lastServed, (id) => this.store.getJob(id)?.customerId ?? null)
     if (!item) {
       this.processing = false
       return
@@ -148,7 +149,7 @@ export class WorkerRunner {
 
     try {
       this.currentJobId = item.jobId
-      this.lastPayer = this.store.getJob(item.jobId)?.customerId ?? null
+      markServed(this.lastServed, this.store.getJob(item.jobId)?.customerId ?? null, this.turn++)
       await this.runJobWithTimeout(item)
     } catch (err: unknown) {
       const msg = (err as Error).message ?? 'unknown error'

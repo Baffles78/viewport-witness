@@ -7,20 +7,32 @@ import type { JobRecord } from '../types.js'
  */
 
 /**
- * Remove and return the next item, taking turns between payers: prefer the
- * first item whose payer differs from the one just served. Jobs with no payer
- * label never wait behind anyone. Order is otherwise first in, first out.
+ * Remove and return the next item in payer round-robin: the queued payer
+ * served least recently goes first (never served counts as earliest). Jobs
+ * with no payer label share one turn. Ties keep first-in-first-out order.
  */
 export function takeFairly<T extends { jobId: string }>(
   queue: T[],
-  lastPayer: string | null,
+  lastServed: Map<string, number>,
   payerOf: (jobId: string) => string | null,
 ): T | undefined {
-  if (lastPayer !== null) {
-    const index = queue.findIndex((item) => payerOf(item.jobId) !== lastPayer)
-    if (index > 0) return queue.splice(index, 1)[0]
-  }
-  return queue.shift()
+  let best = -1
+  let bestTurn = Infinity
+  queue.forEach((item, index) => {
+    const turn = lastServed.get(payerOf(item.jobId) ?? '') ?? -1
+    if (turn < bestTurn) {
+      best = index
+      bestTurn = turn
+    }
+  })
+  return best < 0 ? undefined : queue.splice(best, 1)[0]
+}
+
+/** Record that a payer's job started, for takeFairly. Keeps the map bounded. */
+export function markServed(lastServed: Map<string, number>, payer: string | null, turn: number): void {
+  lastServed.delete(payer ?? '')
+  lastServed.set(payer ?? '', turn)
+  if (lastServed.size > 1000) lastServed.delete(lastServed.keys().next().value as string)
 }
 
 /** A timed-out paid check fails (free) instead of re-running; others retry once. */
