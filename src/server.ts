@@ -74,6 +74,8 @@ async function main(): Promise<void> {
     config.PAYMENT_MODE,
     archive,
     settlement,
+    null,
+    config.BROWSER_SANDBOX,
   )
   await runner.start()
   // Reconciled payments become durable queued rows; pick them up without a

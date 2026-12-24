@@ -536,7 +536,7 @@ ENABLE_MAINNET_PAYMENTS=false
 | ----------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `/ready` returns `"worker": "fail"` | Browser not started                                           | Restart service; check logs for Playwright errors                                               |
 | `/ready` returns `"db": "fail"`     | SQLite file permissions                                       | Check `/data` volume mount and user permissions                                                 |
-| Job stuck in `running`              | Worker timeout                                                | One retry is automatic; restart requeues persisted retryable work                               |
+| Job stuck in `running`              | Worker timeout                                                | Unpaid jobs retry once; a paid job that times out fails, free; restart requeues retryable work  |
 | `payment_not_configured` 503        | Paid mode lacks CDP credentials or the customer hash secret   | Set `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, and `CUSTOMER_HASH_SECRET` or switch to `test` mode |
 | Solana receiver is unexpected       | Wrong payment mode or public destination configuration        | Disable the Solana rail and correct the separate test/revenue addresses before retrying         |
 | `mainnet_payments_disabled` 503     | `PAYMENT_MODE=production` but `ENABLE_MAINNET_PAYMENTS=false` | Set `ENABLE_MAINNET_PAYMENTS=true` (after review) or use `test` mode                            |
