@@ -43,17 +43,29 @@ both `PAYMENT_MODE` and `ENABLE_MAINNET_PAYMENTS`, and a real $0.08 smoke paymen
 
 Chromium runs with its own sandbox and an environment that holds only `PATH`
 and `LANG`, never the service's secrets. Docker's default seccomp profile
-blocks the user namespaces the sandbox needs, so create the container with
-`--security-opt seccomp=/opt/viewport-witness/deploy/chromium-seccomp.json`
-(the Compose file does this for the first-install path). The profile is Docker's default plus `chroot`, `clone`
+blocks the user namespaces the sandbox needs, so every slot is created with
+`--security-opt seccomp=/opt/viewport-witness-release/chromium-seccomp.json`
+and `BROWSER_SANDBOX=required` (the Compose file does the same for the
+first-install path). The profile is Docker's default plus `chroot`, `clone`
 and `unshare`; no capability is added and `no-new-privileges` stays on. Keep
 Docker's default AppArmor profile: Ubuntu 24.04 refuses user namespaces to
-unconfined processes. Both release slots must use the same profile, so change
-it for both slots together. With the profile in place set
-`BROWSER_SANDBOX=required`. Under the default `auto`, a host that refuses the
-sandbox logs `[worker] SECURITY: Chromium sandbox unavailable` and the browser
-starts without it. To undo, recreate the slots without the seccomp option and
-with `BROWSER_SANDBOX` unset.
+unconfined processes.
+
+Install `chromium-seccomp.json` beside the release controller modules
+(`/opt/viewport-witness-release/`, root, mode 0644) together with
+`release_sandbox.py`. The controller compares each slot's seccomp profile with
+that pinned copy and refuses any other profile. The two slots must otherwise
+match, but one may carry the sandbox hardening while the other does not, so
+the sandbox can be rolled out and rolled back one slot at a time. A slot with
+`BROWSER_SANDBOX=required` and no profile is refused.
+
+`/ready` reports `browserSandbox` (`on`, `off` or `unknown`). `off` means the
+`auto` fallback started Chromium without its sandbox and logged
+`[worker] SECURITY: Chromium sandbox unavailable`. The release controller
+treats a slot that reports `off` as not ready, so such a build is never
+promoted; older builds that omit the field stay valid rollback targets. To
+undo the hardening, recreate a slot without the seccomp option and without
+`BROWSER_SANDBOX`.
 
 ## Managed production releases
 

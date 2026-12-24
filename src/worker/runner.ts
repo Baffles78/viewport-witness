@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import type { Browser } from 'playwright'
-import { launchWorkerBrowser, type BrowserSandboxMode, type LaunchBrowserOptions } from './launch-browser-options.js'
+import { isSandboxed, launchWorkerBrowser, type BrowserSandboxMode, type LaunchBrowserOptions } from './launch-browser-options.js'
 import { markServed, retriesTimeout, takeFairly } from './fair-queue.js'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
@@ -117,6 +117,11 @@ export class WorkerRunner {
       }
       this.browser = null
     }
+  }
+
+  /** Whether the running browser has the Chromium sandbox; shown on /ready. */
+  browserSandbox(): 'on' | 'off' | 'unknown' {
+    return this.browser ? (isSandboxed(this.browser) ? 'on' : 'off') : 'unknown'
   }
 
   isHealthy(): boolean {

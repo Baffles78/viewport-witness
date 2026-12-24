@@ -42,9 +42,10 @@ export function makeStore(): JobStore {
   } as unknown as JobStore
 }
 
-export function makeRunner(): WorkerRunner {
+export function makeRunner(sandbox: 'on' | 'off' | 'unknown' = 'on'): WorkerRunner {
   return {
     isHealthy: () => true,
+    browserSandbox: () => sandbox,
   } as unknown as WorkerRunner
 }
 

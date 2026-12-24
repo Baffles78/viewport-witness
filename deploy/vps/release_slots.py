@@ -6,6 +6,7 @@ import json
 import re
 
 from release_router import save_marker, sync_directory
+from release_sandbox import pinned_profile, split_sandbox
 from release_telemetry import SHA
 
 SLOTS = {3402: "viewport-witness", 3404: "viewport-witness-next"}
@@ -35,6 +36,7 @@ class WarmSlots:
             raise RuntimeError("Both release slots must be prepared.")
         result = {}
         runtime = None
+        profile = pinned_profile()
         for port, row in zip(self.slots, rows, strict=True):
             config, host, state = row["Config"], row["HostConfig"], row["State"]
             descriptor = {"port": port, "container": row["Id"], "image": row["Image"],
@@ -56,8 +58,10 @@ class WarmSlots:
                 or state["Running"] != (state["Status"] == "running")
             ):
                 raise RuntimeError("A release slot does not match its required runtime configuration.")
-            settings = (sorted(config["Env"]), config["User"], host["NetworkMode"],
-                        *(host.get(key) for key in ("CapAdd", "CapDrop", "SecurityOpt", "PidsLimit", "Memory",
+            # The slots may differ only in the pinned browser-sandbox hardening (release_sandbox.py).
+            env, security = split_sandbox(config["Env"], host.get("SecurityOpt"), profile)
+            settings = (sorted(env), config["User"], host["NetworkMode"], security or None,
+                        *(host.get(key) for key in ("CapAdd", "CapDrop", "PidsLimit", "Memory",
                                                     "NanoCpus", "Init", "Sysctls")))
             if runtime is not None and settings != runtime:
                 raise RuntimeError("The prepared release slots do not have matching runtime settings.")

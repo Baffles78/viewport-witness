@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { Browser, LaunchOptions } from 'playwright'
-import { browserLaunchOptions, launchWorkerBrowser } from '../src/worker/launch-browser-options.js'
+import { browserLaunchOptions, isSandboxed, launchWorkerBrowser } from '../src/worker/launch-browser-options.js'
 
 const SECRETS = {
   CDP_API_KEY_ID: 'cdp-id', CDP_API_KEY_SECRET: 'cdp-secret', CUSTOMER_HASH_SECRET: 'hash',
@@ -38,7 +38,7 @@ describe('browser launch isolation', () => {
 
   it('launches sandboxed when the host allows it', async () => {
     const launch = vi.fn(async (_options: LaunchOptions) => ({}) as Browser)
-    await launchWorkerBrowser(null, 'required', launch)
+    expect(isSandboxed(await launchWorkerBrowser(null, 'required', launch))).toBe(true)
     expect(launch).toHaveBeenCalledTimes(1)
     expect(launch.mock.calls[0]![0].chromiumSandbox).toBe(true)
   })
@@ -55,7 +55,8 @@ describe('browser launch isolation', () => {
       if (options.chromiumSandbox) throw new Error('No usable sandbox!')
       return {} as Browser
     })
-    await launchWorkerBrowser(null, 'auto', launch)
+    const fallback = await launchWorkerBrowser(null, 'auto', launch)
+    expect(isSandboxed(fallback)).toBe(false)
     expect(launch.mock.calls.map(([options]) => options.chromiumSandbox)).toEqual([true, false])
     expect(launch.mock.calls[1]![0].env).toEqual(launch.mock.calls[0]![0].env)
     expect(warn.mock.calls[0]?.[0]).toMatch(/SECURITY: Chromium sandbox unavailable/)

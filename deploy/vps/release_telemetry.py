@@ -78,7 +78,15 @@ def readiness(port=3402, timeout=4):
     addr = f"http://127.0.0.1:{port}/ready"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(addr, timeout=timeout) as response:
-        return response.geturl() == addr and response.status == 200
+        if response.geturl() != addr or response.status != 200:
+            return False
+        try:
+            body = json.loads(response.read(4096))
+        except ValueError:
+            return False
+        # A build that reports its browser sandbox off (the auto fallback) is not healthy.
+        # Older builds omit the field and remain acceptable rollback targets.
+        return isinstance(body, dict) and body.get("browserSandbox") != "off"
 
 
 def sample(expected_sha, activated_at, container="viewport-witness", port=3402, log=LOG):
