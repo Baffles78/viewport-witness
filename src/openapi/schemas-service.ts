@@ -146,6 +146,11 @@ export const serviceSchemas = {
       ready: { type: 'boolean' },
       db: { type: 'string', enum: ['ok', 'fail'] },
       worker: { type: 'string', enum: ['ok', 'fail'] },
+      browserSandbox: {
+        type: 'string',
+        enum: ['on', 'off', 'unknown'],
+        description: 'Whether the check browser runs with the Chromium sandbox. off: started without it (BROWSER_SANDBOX=auto fallback).',
+      },
     },
   },
   PaymentDiscovery: {

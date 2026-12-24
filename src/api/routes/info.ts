@@ -117,6 +117,8 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
       ready,
       db: dbOk ? 'ok' : 'fail',
       worker: workerOk ? 'ok' : 'fail',
+      // 'off' means the auto fallback is active: the browser runs without its sandbox.
+      browserSandbox: runner.browserSandbox(),
     })
   })
 

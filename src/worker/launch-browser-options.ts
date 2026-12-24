@@ -53,6 +53,14 @@ export function isSandboxFailure(error: unknown): boolean {
 
 type Launch = (options: LaunchOptions) => Promise<Browser>
 
+// Browsers started by the auto fallback, without the Chromium sandbox.
+const unsandboxed = new WeakSet<Browser>()
+
+/** Whether this worker browser runs with the Chromium sandbox. */
+export function isSandboxed(browser: Browser): boolean {
+  return !unsandboxed.has(browser)
+}
+
 /** Start Chromium with its sandbox; see BrowserSandboxMode for the fallback. */
 export async function launchWorkerBrowser(
   owner: LaunchBrowserOptions | null,
@@ -65,6 +73,8 @@ export async function launchWorkerBrowser(
     if (mode === 'required' || !isSandboxFailure(error)) throw error
     console.warn('[worker] SECURITY: Chromium sandbox unavailable on this host; running the browser '
       + 'without it. Allow user namespaces (deploy/chromium-seccomp.json) and set BROWSER_SANDBOX=required.')
-    return await launch(browserLaunchOptions(owner, false))
+    const browser = await launch(browserLaunchOptions(owner, false))
+    unsandboxed.add(browser)
+    return browser
   }
 }
