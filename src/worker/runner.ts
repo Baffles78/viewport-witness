@@ -1,6 +1,7 @@
 import crypto from 'crypto'
-import { chromium, type Browser } from 'playwright'
-import { launchBrowserOptions, type LaunchBrowserOptions } from './launch-browser-options.js'
+import type { Browser } from 'playwright'
+import { launchWorkerBrowser, type BrowserSandboxMode, type LaunchBrowserOptions } from './launch-browser-options.js'
+import { retriesTimeout, takeFairly } from './fair-queue.js'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
@@ -30,6 +31,7 @@ export class WorkerRunner {
   private shuttingDown = false
   private currentJobId: string | null = null
   private currentAbortController: AbortController | null = null
+  private lastPayer: string | null = null
 
   constructor(
     private readonly store: JobStore,
@@ -39,6 +41,7 @@ export class WorkerRunner {
     archive: ArchiveManager | null = null,
     private readonly settlement: JobSettlement | null = null,
     private readonly ownerBrowser: LaunchBrowserOptions | null = null,
+    private readonly sandbox: BrowserSandboxMode = 'auto',
   ) {
     this.secondaryArchive = new SecondaryArchive(archive)
   }
@@ -56,18 +59,7 @@ export class WorkerRunner {
 
   private async ensureBrowser(): Promise<void> {
     if (this.browser?.isConnected() || this.shuttingDown) return
-    this.browserLaunch ??= chromium.launch({
-      ...(this.ownerBrowser ? launchBrowserOptions(this.ownerBrowser) : {}),
-      headless: true,
-      timeout: 15_000,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-first-run',
-      ],
-    })
+    this.browserLaunch ??= launchWorkerBrowser(this.ownerBrowser, this.sandbox)
     const launch = this.browserLaunch
     try {
       const browser = await launch
@@ -148,7 +140,7 @@ export class WorkerRunner {
     }
 
     this.processing = true
-    const item = this.queue.shift()
+    const item = takeFairly(this.queue, this.lastPayer, (id) => this.store.getJob(id)?.customerId ?? null)
     if (!item) {
       this.processing = false
       return
@@ -156,6 +148,7 @@ export class WorkerRunner {
 
     try {
       this.currentJobId = item.jobId
+      this.lastPayer = this.store.getJob(item.jobId)?.customerId ?? null
       await this.runJobWithTimeout(item)
     } catch (err: unknown) {
       const msg = (err as Error).message ?? 'unknown error'
@@ -261,7 +254,7 @@ export class WorkerRunner {
         }
         const retryable = this.store.getJob(item.jobId)
         if (msg === 'job_timeout' && !this.shuttingDown && retryable?.status === 'retryable') {
-          if (retryable.retryCount <= 1) {
+          if (retriesTimeout(job, retryable.retryCount)) {
             this.queue.push(item)
           } else {
             this.store.updateJobStatus(item.jobId, 'failed', {

@@ -13,6 +13,8 @@ const configSchema = z.object({
   LAUNCH_CHECK_ENABLED: z.string().optional().transform((value) => value === 'true'),
   LAUNCH_CHECK_ORIGIN: z.string().optional(),
   LAUNCH_CHECK_BROWSER_WRAPPER: z.string().optional(),
+  // Chromium sandbox: 'auto' falls back with a warning where the host forbids it.
+  BROWSER_SANDBOX: z.enum(['auto', 'required']).default('auto'),
   LAUNCH_CHECK_STRIPE_KEY: z.string().optional(),
   LAUNCH_CHECK_STRIPE_SIGNING_SECRET: z.string().optional(),
   LAUNCH_CHECK_STRIPE_SINGLE_PRICE: z.string().optional(),
@@ -135,6 +137,7 @@ export type Config = {
   LAUNCH_CHECK_ENABLED?: boolean
   LAUNCH_CHECK_ORIGIN?: string | undefined
   LAUNCH_CHECK_BROWSER_WRAPPER?: string | undefined
+  BROWSER_SANDBOX?: 'auto' | 'required'
   LAUNCH_CHECK_STRIPE_KEY?: string | undefined
   LAUNCH_CHECK_STRIPE_SIGNING_SECRET?: string | undefined
   LAUNCH_CHECK_STRIPE_SINGLE_PRICE?: string | undefined

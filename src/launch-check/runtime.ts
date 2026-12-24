@@ -71,7 +71,7 @@ export class LaunchRuntime {
     this.screenshots = path.join(dir, 'reports')
     this.lifetime = cfg.RETENTION_DAYS * 24 * 3600_000
     this.runner = new WorkerRunner(this.jobStore, this.screenshots,
-      cfg.WORKER_TIMEOUT_MS, 'test', null, null, { wrapper: cfg.LAUNCH_CHECK_BROWSER_WRAPPER })
+      cfg.WORKER_TIMEOUT_MS, 'test', null, null, { wrapper: cfg.LAUNCH_CHECK_BROWSER_WRAPPER }, cfg.BROWSER_SANDBOX)
     this.reportCapacity = Math.min(cfg.MAX_STORAGE_GB, 0.2) * 1024 ** 3
     this.retention = new RetentionManager(this.jobStore, this.screenshots, this.reportCapacity, false)
   }

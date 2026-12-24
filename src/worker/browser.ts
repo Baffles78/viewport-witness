@@ -1,10 +1,10 @@
 import { installLaunchNetwork } from './launch-network.js'
+import { installPaidNetwork, PAID_CONTEXT_OPTIONS } from './paid-network.js'
 import { coverageAssertions } from './assertions.js'
 import crypto from 'crypto'
 import { promises as fs } from 'fs'
 import path from 'path'
 import type { Browser, Page } from 'playwright'
-import { validatePublicHttpsUrl } from '../ssrf.js'
 import { observeInteraction } from './interaction.js'
 import { observeLayout } from './layout.js'
 import { runAccessibilityCheck } from './accessibility.js'
@@ -40,7 +40,7 @@ export async function runViewportCheck(
     userAgent: 'Mozilla/5.0 (compatible; ViewportWitness/0.1)',
     ignoreHTTPSErrors: false,
     javaScriptEnabled: true,
-    ...(ownedOrigin ? { serviceWorkers: 'block' as const, acceptDownloads: false } : {}),
+    ...PAID_CONTEXT_OPTIONS,
   })
 
   const abortHandler = (): void => {
@@ -57,7 +57,6 @@ export async function runViewportCheck(
     await installPerformanceObservers(page)
     const observation = new BrowserObservation(page)
     const { consoleErrors, failedRequests } = observation
-    let requestCount = 0
     let redirectCount = 0
     let loadStatus: 'success' | 'timeout' | 'error' = 'error'
     let loadTimeMs = 0
@@ -74,56 +73,9 @@ export async function runViewportCheck(
     )
 
     // Request interception for SSRF and resource limiting
+    let requestCount = (): number => 0
     if (ownedOrigin) await installLaunchNetwork(context, page, ownedOrigin, observation, signal)
-    else await page.route('**/*', async (route) => {
-      const request = route.request()
-      const reqUrl = request.url()
-
-      requestCount++
-      if (requestCount > MAX_REQUESTS) {
-        observation.blocked('request_limit', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      if (observation.responseBytes > MAX_RESPONSE_BYTES) {
-        observation.blocked('response_limit', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      // Apply the complete URL policy to the initial navigation, redirects, and
-      // every subrequest. This includes schemes, ports, URL credentials, local
-      // names, inline IPs, and DNS-resolved IPs.
-      try {
-        const urlCheck = await validatePublicHttpsUrl(reqUrl)
-        if (!urlCheck.valid) {
-          await route.abort('blockedbyclient')
-          observation.blocked('url_policy', reqUrl, urlCheck.reason ?? 'blocked_url')
-          return
-        }
-      } catch {
-        observation.blocked('validation_error', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-        let redirect = request.redirectedFrom()
-        let depth = 0
-        while (redirect) {
-          depth++
-          redirect = redirect.redirectedFrom()
-        }
-        if (depth > 5) {
-          observation.blocked('redirect_limit', reqUrl)
-          await route.abort('blockedbyclient')
-          return
-        }
-      }
-
-      await route.continue()
-    })
+    else requestCount = await installPaidNetwork(context, page, observation)
 
     // Navigation
     try {
@@ -183,7 +135,7 @@ export async function runViewportCheck(
     } = layoutData
 
     const performanceEvidence = await collectPerformanceEvidence(page, {
-      requestCount: Math.min(requestCount, MAX_REQUESTS + 1),
+      requestCount: Math.min(requestCount(), MAX_REQUESTS + 1),
       transferredBytes: Math.min(
         MAX_RESPONSE_BYTES,
         Math.max(0, Math.round(observation.responseBytes)),

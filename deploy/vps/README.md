@@ -39,6 +39,22 @@ the managed release process below.
 Mainnet remains a separate release. It requires an exact-source review, changing
 both `PAYMENT_MODE` and `ENABLE_MAINNET_PAYMENTS`, and a real $0.08 smoke payment.
 
+## Browser sandbox
+
+Chromium runs with its own sandbox and an environment that holds only `PATH`
+and `LANG`, never the service's secrets. Docker's default seccomp profile
+blocks the user namespaces the sandbox needs, so create the container with
+`--security-opt seccomp=/opt/viewport-witness/deploy/chromium-seccomp.json`
+(the Compose file does this for the first-install path). The profile is Docker's default plus `chroot`, `clone`
+and `unshare`; no capability is added and `no-new-privileges` stays on. Keep
+Docker's default AppArmor profile: Ubuntu 24.04 refuses user namespaces to
+unconfined processes. Both release slots must use the same profile, so change
+it for both slots together. With the profile in place set
+`BROWSER_SANDBOX=required`. Under the default `auto`, a host that refuses the
+sandbox logs `[worker] SECURITY: Chromium sandbox unavailable` and the browser
+starts without it. To undo, recreate the slots without the seccomp option and
+with `BROWSER_SANDBOX` unset.
+
 ## Managed production releases
 
 `viewport-witness-live-release.timer` processes the protected queue under

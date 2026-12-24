@@ -11,6 +11,8 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
+      # Lets Chromium start its own sandbox (user namespaces); no capability is added.
+      - seccomp=/opt/viewport-witness/deploy/chromium-seccomp.json
     cap_drop:
       - ALL
     mem_limit: 1536m
@@ -23,6 +25,7 @@ services:
       - ${VIEWPORT_WITNESS_ENV_FILE:-/etc/viewport-witness/viewport-witness.env}
     environment:
       NODE_ENV: production
+      BROWSER_SANDBOX: required
       DATA_DIR: /data
       SCREENSHOTS_DIR: /data/screenshots
       DB_PATH: /data/vw.db
