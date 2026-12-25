@@ -214,6 +214,7 @@ export class LaunchRuntime {
         if (!entry || entry.loadStatus !== 'success' || entry.screenshotBytes <= 0
           || !entry.accessibility.completed || entry.layoutObservation !== 'measured'
           || entry.scanCoverage?.complete !== true
+          || Boolean(entry.targetMismatch)
           || new URL(entry.finalUrl).origin !== url.origin)
           throw new Error('incomplete_viewport')
         return { name, ...entry.dimensions, overflow: entry.overflowDetected,

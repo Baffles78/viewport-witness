@@ -1,4 +1,5 @@
 import { hasLimitedScan } from '../report-coverage.js'
+import { hasTargetMismatch } from '../target-match.js'
 import type { MachineVerdict, QAReport, Viewport, ViewportResult } from '../types.js'
 import { VIEWPORT_NAMES } from '../types.js'
 import { summarizeAccessibility } from './accessibility-summary.js'
@@ -9,7 +10,9 @@ export function computeReportStatus(
 ): 'PASS' | 'FAIL' | 'INCONCLUSIVE' {
   const results = Object.values(viewports).filter((v): v is ViewportResult => v !== undefined)
 
-  if (results.length === 0 || results.some(hasLimitedScan)) return 'INCONCLUSIVE'
+  if (results.length === 0 || results.some(hasLimitedScan) || results.some(hasTargetMismatch)) {
+    return 'INCONCLUSIVE'
+  }
 
   const hasLoadFailure = results.some((r) => r.loadStatus !== 'success')
   const hasCriticalViolations = results.some((r) =>
@@ -61,6 +64,18 @@ export function buildVerdict(
         viewport,
         detail:
           'Inspect restrictions and raw evidence before target changes; do not automatically retry or relax protections.',
+      })
+      continue
+    }
+    if (result.targetMismatch) {
+      warnings++
+      reasons.push(`${viewport}: ${result.targetMismatch.detail}`)
+      actions.push({
+        code: 'target_mismatch',
+        priority: 'high',
+        viewport,
+        detail:
+          'Confirm the requested URL returns an HTTP 2xx target page without redirecting to another site, login gate, error page, or bot challenge; do not treat wrong-page observations as target defects.',
       })
       continue
     }

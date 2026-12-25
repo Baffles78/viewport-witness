@@ -63,6 +63,48 @@ describe('bounded HTML fetch', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  it('allows canonical same-site redirects and rejects cross-site or login redirects before fetching them', async () => {
+    const canonical: PinnedRequester = vi.fn(async (url) =>
+      url.hostname === 'www.example.com'
+        ? {
+            status: 301,
+            url: url.toString(),
+            headers: new Headers({ location: 'https://example.com/' }),
+            body: Buffer.alloc(0),
+          }
+        : {
+            status: 200,
+            url: url.toString(),
+            headers: new Headers({ 'content-type': 'text/html' }),
+            body: Buffer.from('<main>ok</main>'),
+          },
+    )
+    const ok = await fetchBoundedHtml('https://www.example.com/', undefined, {
+      resolver: publicResolver,
+      requester: canonical,
+    })
+    expect(ok.finalUrl).toBe('https://example.com/')
+    expect(ok.redirects).toBe(1)
+
+    const crossSite = requester(302, '', { location: 'https://other-site.example.org/login' })
+    await expect(
+      fetchBoundedHtml('https://public.example.com/page', undefined, {
+        resolver: publicResolver,
+        requester: crossSite,
+      }),
+    ).rejects.toThrow('cross_site_redirect')
+    expect(crossSite).toHaveBeenCalledTimes(1)
+
+    const loginRedirect = requester(302, '', { location: 'https://public.example.com/login' })
+    await expect(
+      fetchBoundedHtml('https://public.example.com/dashboard', undefined, {
+        resolver: publicResolver,
+        requester: loginRedirect,
+      }),
+    ).rejects.toThrow('unexpected_redirect')
+    expect(loginRedirect).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects non-HTML and oversized declared responses', async () => {
     await expect(
       fetchBoundedHtml('https://public.example.com/page', undefined, {
@@ -172,5 +214,68 @@ describe('reports', () => {
     expect(report.findings.map((item) => item.code)).toContain('form_action_implicit')
     expect(report.findings.map((item) => item.code)).toContain('password_form_uses_get')
     expect(report.findings.length).toBeLessThanOrEqual(30)
+  })
+
+  it('does not flag ordinary http links, metadata links, comments, or literal text as mixed content', () => {
+    const cleanHeaders = new Headers({
+      'content-security-policy': "default-src 'self'",
+      'strict-transport-security': 'max-age=31536000',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    })
+    const html = `<!doctype html><html><head>
+      <link rel="profile" href="http://gmpg.org/xfn/11">
+      <link rel="canonical" href="http://example.com/">
+      <link rel="alternate" type="application/rss+xml" href="http://example.com/feed">
+      <link rel="preconnect" href="http://fonts.example.org">
+    </head><body>
+      <a href="http://example.org/partner">Partner</a>
+      <area href="http://example.org/map" alt="Map">
+      <!-- <script src="http://comment.example.com/a.js"></script><script src="https://cdn.example.net/comment.js"></script> -->
+      <p>Example markup: href="http://literal.example.com/" src="http://literal.example.com/x.png"</p>
+    </body></html>`
+    const report = buildSecurityReport('id', 0, 1000, 'test', {
+      ...base,
+      headers: cleanHeaders,
+      html,
+    })
+    expect(report.status).toBe('PASS')
+    expect(report.findings).toEqual([])
+  })
+
+  it('flags insecure subresources, srcset entries, and form targets as mixed content', () => {
+    const cleanHeaders = new Headers({
+      'content-security-policy': "default-src 'self'",
+      'strict-transport-security': 'max-age=31536000',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    })
+    const html = `<!doctype html><html><head>
+      <link rel="stylesheet" href="http://cdn.example.org/site.css">
+      <script src="http://cdn.example.org/app.js"></script>
+    </head><body>
+      <img src="https://example.com/ok.png" srcset="https://example.com/1x.png 1x, http://cdn.example.org/2x.png 2x">
+      <iframe src="http://embed.example.org/widget"></iframe>
+      <video poster="http://cdn.example.org/poster.jpg"></video>
+      <object data="http://cdn.example.org/doc.pdf"></object>
+    </body></html>`
+    const report = buildSecurityReport('id', 0, 1000, 'test', {
+      ...base,
+      headers: cleanHeaders,
+      html,
+    })
+    expect(report.status).toBe('FAIL')
+    const mixed = report.findings.filter((item) => item.code === 'mixed_content')
+    expect(mixed.every((item) => item.severity === 'high')).toBe(true)
+    expect(mixed.map((item) => item.evidence)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('http://cdn.example.org/site.css'),
+        expect.stringContaining('http://cdn.example.org/app.js'),
+        expect.stringContaining('http://cdn.example.org/2x.png'),
+        expect.stringContaining('http://embed.example.org/widget'),
+        expect.stringContaining('http://cdn.example.org/poster.jpg'),
+        expect.stringContaining('http://cdn.example.org/doc.pdf'),
+      ]),
+    )
   })
 })

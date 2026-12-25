@@ -2,6 +2,7 @@ import https from 'node:https'
 import type { LookupFunction } from 'node:net'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { resolvePublicAddresses, validateUrl } from './ssrf.js'
+import { classifyNavigationRedirect } from './target-match.js'
 
 const BYTE_LIMIT = 1024 * 1024
 const REDIRECT_LIMIT = 5
@@ -178,6 +179,10 @@ export async function fetchBoundedHtml(
       if (controller.signal.aborted) throw new Error(abortReason ?? 'fetch_timeout')
       if (!resolution.safe || resolution.addresses.length === 0)
         throw new Error(`blocked_destination:${resolution.reason ?? 'unknown'}`)
+      if (redirects > 0) {
+        const mismatch = classifyNavigationRedirect(rawUrl, current)
+        if (mismatch) throw new Error(mismatch.reason)
+      }
       const pinned = resolution.addresses[0]
       if (!pinned) throw new Error('blocked_destination:dns_no_records')
       const response = await (options.requester ?? requestPinned)(

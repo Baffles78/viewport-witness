@@ -24,10 +24,15 @@ export async function installPaidNetwork(
 ): Promise<() => number> {
   let requestCount = 0
   await context.addInitScript(disableUnroutedTransports)
-  // The target may open other pages; the check observes only its own page.
-  context.on('page', (other) => {
-    if (other !== page) void other.close({ runBeforeUnload: false }).catch(() => undefined)
-  })
+  // The target may open popups; close them without closing Playwright-created
+  // internal pages (such as @axe-core/playwright's finishRun blank page).
+  const closePopups = (target: Page): void => {
+    target.on('popup', (popup) => {
+      closePopups(popup)
+      void popup.close({ runBeforeUnload: false }).catch(() => undefined)
+    })
+  }
+  closePopups(page)
 
   // Shared admission for HTTP(S) and WebSocket traffic.
   const admit = async (url: string, policyUrl = url): Promise<boolean> => {

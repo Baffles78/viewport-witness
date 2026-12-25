@@ -164,6 +164,8 @@ export interface ViewportResult {
   viewport: Viewport
   dimensions: ViewportDimensions
   loadStatus: 'success' | 'timeout' | 'error'
+  httpStatus?: number | null
+  targetMismatch?: import('./target-match.js').TargetMismatch
   loadTimeMs: number
   finalUrl: string
   redirectCount: number
