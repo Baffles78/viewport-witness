@@ -40,9 +40,12 @@ describe('paid browser network policy', () => {
   const blockedOrigins = (result: Awaited<ReturnType<typeof check>>) =>
     result.failedRequests.filter((r) => r.reason.startsWith('scanner_url_policy')).map((r) => r.url)
 
-  it('applies the URL policy to popups the page opens', async () => {
-    const result = await check(`window.open('https://10.1.2.3/popup')`)
-    expect(blockedOrigins(result)).toContain('https://10.1.2.3')
+  it('applies the URL policy to popups the page opens and completes accessibility analysis', async () => {
+    const result = await check(
+      `window.open('https://10.1.2.3/popup'); window.open('https://10.1.2.4/popup', '_blank', 'noopener')`,
+    )
+    expect(blockedOrigins(result)).toEqual(expect.arrayContaining(['https://10.1.2.3', 'https://10.1.2.4']))
+    expect(result.accessibility.completed).toBe(true)
   })
 
   it('applies the URL policy to WebSockets', async () => {

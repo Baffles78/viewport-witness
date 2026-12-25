@@ -1,4 +1,5 @@
 import { hasLimitedScan, renderedOrigin } from '../report-coverage.js'
+import { hasTargetMismatch } from '../target-match.js'
 import { createHash } from 'node:crypto'
 import {
   VIEWPORT_NAMES,
@@ -34,6 +35,7 @@ function loadMeasured(result: ViewportResult | undefined): boolean {
   return (
     !!result &&
     !hasLimitedScan(result) &&
+    !hasTargetMismatch(result) &&
     result.loadStatus === 'success' &&
     !result.pageCrash &&
     result.screenshotBytes > 0 &&
@@ -49,7 +51,9 @@ function state(before: Observation, after: Observation): RepairState | undefined
 }
 
 function observation(result: ViewportResult | undefined, check: string): Observation {
-  if (!result || hasLimitedScan(result)) return { measured: false, broken: false }
+  if (!result || hasLimitedScan(result) || hasTargetMismatch(result)) {
+    return { measured: false, broken: false }
+  }
   const loaded = loadMeasured(result)
   switch (check) {
     case 'page-load':

@@ -17,6 +17,25 @@ export const viewportSchemas = {
         },
       },
       loadStatus: { type: 'string', enum: ['success', 'timeout', 'error'] },
+      httpStatus: {
+        type: 'integer',
+        nullable: true,
+        description: 'HTTP status code returned by the main document navigation when observed.',
+      },
+      targetMismatch: {
+        type: 'object',
+        required: ['reason', 'detail'],
+        description:
+          'Present when navigation returned an HTTP error, redirected to another site or gate page, or hit a bot challenge instead of the requested page. Reports with a target mismatch finish INCONCLUSIVE and are not charged.',
+        properties: {
+          reason: {
+            type: 'string',
+            enum: ['http_error', 'cross_site_redirect', 'unexpected_redirect', 'challenge_page'],
+          },
+          httpStatus: { type: 'integer', nullable: true },
+          detail: { type: 'string' },
+        },
+      },
       loadTimeMs: { type: 'integer' },
       finalUrl: { type: 'string' },
       redirectCount: { type: 'integer' },

@@ -368,6 +368,7 @@ export class WorkerRunner {
       const publicResult: Partial<InternalViewportResult> = { ...result }
       delete publicResult.screenshotPath
       delete publicResult.visibleSelectorCount
+      delete publicResult.networkSettled
       publicViewportResults[viewport] = publicResult as ViewportResult
     }
 
@@ -408,7 +409,7 @@ export class WorkerRunner {
       const summary = summarizeAssertions(publicViewportResults)
       reportObj.assertions = summary
       const { failed } = summary
-      if (failed > 0) {
+      if (failed > 0 && reportObj.status !== 'INCONCLUSIVE') {
         reportObj.status = 'FAIL'
         reportObj.verdict = buildVerdict('FAIL', publicViewportResults)
         reportObj.verdict.blockingIssues += failed
