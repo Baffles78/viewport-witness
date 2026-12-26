@@ -21,6 +21,7 @@ const privacyPath = join(__dirname, '../../../docs/PRIVACY.md')
 const termsPath = join(__dirname, '../../../docs/TERMS.md')
 const logoPath = join(__dirname, '../../../assets/viewport-witness.png')
 const agentsPath = join(__dirname, '../../../agents.html')
+const templateStudyPath = join(__dirname, '../../../research/starter-templates.html')
 const samplesPath = join(__dirname, '../../../samples/example')
 const releaseDemoPath = join(__dirname, '../../../samples/release-demo')
 
@@ -138,6 +139,10 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
     sendPublicHtml(req, res, agentsPath)
   })
 
+  router.get('/research/starter-templates', (req: Request, res: Response) => {
+    sendPublicHtml(req, res, templateStudyPath)
+  })
+
   // Fixed public demonstration files; never serve a data directory or job ID here.
   router.get('/samples/example/', (req: Request, res: Response) => {
     sendPublicHtml(req, res, join(samplesPath, 'index.html'))
@@ -183,6 +188,7 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
     const paths = [
       '/agents',
       '/quickstart',
+      '/research/starter-templates',
       '/samples/example/',
       '/samples/release-demo/',
       '/llms.txt',

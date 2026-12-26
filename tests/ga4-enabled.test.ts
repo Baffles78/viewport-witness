@@ -19,7 +19,7 @@ const LIVE = 'qa.honeygate.app'
 const TAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-N6MX6WSGWF'
 // The page script (copy buttons, tabs) is first-party and sends nothing without the Google tag.
 const SITE_SCRIPT = '<script src="/assets/site.js" defer></script>'
-const HTML_PAGES = ['/agents', '/samples/example/', '/samples/release-demo/']
+const HTML_PAGES = ['/agents', '/research/starter-templates', '/samples/example/', '/samples/release-demo/']
 
 const get = getWithHost
 

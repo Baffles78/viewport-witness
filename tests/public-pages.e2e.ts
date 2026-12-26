@@ -12,7 +12,13 @@ import { createInfoRouter } from '../src/api/routes/info.js'
 import { createSiteAssetsRouter } from '../src/api/routes/site-assets.js'
 import { makeConfig, makeRunner, makeStore } from './helpers/info-server.js'
 
-const PAGES = ['/agents', '/quickstart', '/samples/release-demo/', '/samples/example/']
+const PAGES = [
+  '/agents',
+  '/quickstart',
+  '/research/starter-templates',
+  '/samples/release-demo/',
+  '/samples/example/',
+]
 const VIEWPORTS = [
   { width: 375, height: 812 },
   { width: 812, height: 375 },
