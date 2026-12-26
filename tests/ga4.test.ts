@@ -107,6 +107,73 @@ describe('Google Analytics 4 tag', () => {
     expect(run('https://qa.honeygate.app/agents', '').config.page_referrer).toBe('')
   })
 
+  it('marks automated browsers and ?apex_internal visitors as internal traffic', () => {
+    const run = (search: string, webdriver: boolean, stored: string | null = null) => {
+      const store = new Map<string, string>()
+      if (stored !== null) store.set('apex_internal', stored)
+      const ctx: { dataLayer: unknown[][] } & Record<string, unknown> = {
+        dataLayer: [],
+        URLSearchParams,
+        Date,
+        navigator: { webdriver },
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => void store.set(k, v),
+          removeItem: (k: string) => void store.delete(k),
+        },
+        location: { origin: 'https://qa.honeygate.app', pathname: '/agents', search },
+        document: { referrer: '', currentScript: { dataset: { ga4Id: 'G-TEST1234' } } },
+      }
+      ctx.window = ctx
+      runInNewContext(GA4_INLINE_SCRIPT, ctx)
+      const calls = ctx.dataLayer.map((args) => Array.from(args as ArrayLike<unknown>))
+      const setAt = calls.findIndex(
+        (c) => c[0] === 'set' && (c[1] as { traffic_type?: string })?.traffic_type === 'internal',
+      )
+      const configAt = calls.findIndex((c) => c[0] === 'config')
+      return {
+        internal: setAt >= 0 && setAt < configAt,
+        stored: store.get('apex_internal') ?? null,
+      }
+    }
+    expect(run('', false)).toEqual({ internal: false, stored: null })
+    expect(run('', true)).toEqual({ internal: true, stored: null })
+    expect(run('?apex_internal=1', false)).toEqual({ internal: true, stored: '1' })
+    expect(run('', false, '1')).toEqual({ internal: true, stored: '1' })
+    expect(run('?apex_internal=0', false, '1')).toEqual({ internal: false, stored: null })
+    expect(run('?apex_internal=yes', false)).toEqual({ internal: false, stored: null })
+    // Blocked storage still marks automated browsers and never breaks the tag.
+    const blocked = { dataLayer: [] as unknown[][] } as { dataLayer: unknown[][] } & Record<
+      string,
+      unknown
+    >
+    Object.assign(blocked, {
+      URLSearchParams,
+      Date,
+      navigator: { webdriver: true },
+      location: {
+        origin: 'https://qa.honeygate.app',
+        pathname: '/agents',
+        search: '?apex_internal=1',
+      },
+      document: { referrer: '', currentScript: { dataset: { ga4Id: 'G-TEST1234' } } },
+    })
+    Object.defineProperty(blocked, 'localStorage', {
+      get() {
+        throw new Error('SecurityError')
+      },
+    })
+    blocked.window = blocked
+    runInNewContext(GA4_INLINE_SCRIPT, blocked)
+    const calls = blocked.dataLayer.map((args) => Array.from(args as ArrayLike<unknown>))
+    expect(
+      calls.some(
+        (c) => c[0] === 'set' && (c[1] as { traffic_type?: string })?.traffic_type === 'internal',
+      ),
+    ).toBe(true)
+    expect(calls.some((c) => c[0] === 'config')).toBe(true)
+  })
+
   it('places the tag just before </body>', () => {
     const html = withGa4('<html><body><p>x</p></body></html>', 'G-TEST1234')
     expect(html).toMatch(/<p>x<\/p><script data-ga4-id[\s\S]*<\/script>\n<\/body><\/html>$/)
@@ -118,8 +185,10 @@ describe('Google Analytics 4 tag', () => {
     expect(GA4_INLINE_SCRIPT_HASH).toBe(`'sha256-${digest}'`)
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8')
     const pageCsp = conf.match(/~\^\/\(\?:quickstart\|agents[^\n]*"([^"]+)";/)?.[1] ?? ''
-    expect(pageCsp).toContain(
-      `script-src 'self' ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com https://static.cloudflareinsights.com;`,
+    // At most one extra hash: the previous bootstrap, kept for the rollback build.
+    expect(pageCsp).toContain(`script-src 'self' ${GA4_INLINE_SCRIPT_HASH} `)
+    expect(pageCsp).toMatch(
+      /script-src 'self' '[^']+'(?: 'sha256-[A-Za-z0-9+/]+=*')? https:\/\/\*\.googletagmanager\.com https:\/\/static\.cloudflareinsights\.com;/,
     )
     expect(pageCsp).toContain(
       "connect-src 'self' https://cloudflareinsights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;",
