@@ -89,9 +89,13 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   router.get('/', (req: Request, res: Response) => {
     res.setHeader('Link', DISCOVERY_LINK_HEADER)
     res.vary('Accept')
-    // A browser (HTML preferred over JSON) gets the human page; agents, curl and fetch clients
-    // that send */*, JSON or no Accept header keep the JSON descriptor.
-    if (req.accepts(['json', 'html']) === 'html') return res.redirect(302, '/agents')
+    // A browser (HTML preferred over JSON) gets the human page, keeping the query so ?tracking
+    // and ?apex_internal still apply; agents, curl and fetch clients that send */*, JSON or no
+    // Accept header keep the JSON descriptor.
+    if (req.accepts(['json', 'html']) === 'html') {
+      const query = req.originalUrl.indexOf('?')
+      return res.redirect(302, '/agents' + (query >= 0 ? req.originalUrl.slice(query) : ''))
+    }
     res.json(serviceDescriptor(cfg))
   })
 

@@ -19,7 +19,9 @@ const NEW_YORK_DATE = new Intl.DateTimeFormat('en-CA', {
 // The reader headline runs on New York dates whose day count since 1970-01-01 is even
 // (2026-12-27, 2026-12-29, ...); the control runs on odd ones (2026-12-26, 2026-12-28, ...).
 export function exp1Variant(now: Date = new Date()): Exp1Variant {
-  const day = Date.parse(NEW_YORK_DATE.format(now)) / 86_400_000
+  const part = (type: string) =>
+    Number(NEW_YORK_DATE.formatToParts(now).find((p) => p.type === type)?.value)
+  const day = Date.UTC(part('year'), part('month') - 1, part('day')) / 86_400_000
   return day % 2 === 0 ? 'reader' : 'control'
 }
 

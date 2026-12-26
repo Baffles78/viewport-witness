@@ -110,6 +110,11 @@ describe('GET /', () => {
     expect(browser.headers.get('location')).toBe('/agents')
     expect(browser.headers.get('vary')).toMatch(/Accept/)
     expect(browser.headers.get('link')).toBeTruthy()
+    const optedOut = await fetch(`http://127.0.0.1:${port}/?tracking=off`, {
+      redirect: 'manual',
+      headers: { Accept: 'text/html' },
+    })
+    expect(optedOut.headers.get('location')).toBe('/agents?tracking=off')
     for (const accept of ['*/*', 'application/json', 'application/json, text/html']) {
       const agent = await fetch(`http://127.0.0.1:${port}/`, {
         redirect: 'manual',
