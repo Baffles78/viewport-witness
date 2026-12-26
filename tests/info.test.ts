@@ -266,6 +266,7 @@ describe('agent discovery pages', () => {
     expect(res.headers.get('content-type')).toMatch(/xml/)
     expect(text).toContain('https://qa.honeygate.app/agents')
     expect(text).toContain('https://qa.honeygate.app/quickstart')
+    expect(text).toContain('https://qa.honeygate.app/research/starter-templates')
     expect(text).toContain('https://qa.honeygate.app/samples/release-demo/')
     expect(text).toContain('https://qa.honeygate.app/openapi.json')
   })

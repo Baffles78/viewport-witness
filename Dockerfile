@@ -46,6 +46,7 @@ COPY --chown=pwuser:pwuser package.json ./
 COPY --chown=pwuser:pwuser llms.txt ./
 COPY --chown=pwuser:pwuser skill.md ./
 COPY --chown=pwuser:pwuser agents.html ./
+COPY --chown=pwuser:pwuser research/ ./research/
 COPY --chown=pwuser:pwuser samples/example/ ./samples/example/
 COPY --chown=pwuser:pwuser samples/release-demo/ ./samples/release-demo/
 COPY --chown=pwuser:pwuser samples/release-brief/ ./samples/release-brief/
