@@ -76,13 +76,16 @@ export function ga4Allowed(req: Pick<Request, 'query' | 'get'>): boolean {
 
 // Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set,
 // the request is for the live host and the visitor has not used the ?tracking opt-out.
+// An optional transform rewrites the page text first (the /agents headline experiment).
 export function sendPublicHtml(
   req: Pick<Request, 'query' | 'get'>,
   res: Response,
   file: string,
   id: string = GA4_MEASUREMENT_ID,
+  transform?: (html: string) => string,
 ): void {
-  if (!validGa4Id(id) || !ga4Allowed(req)) return res.sendFile(file)
+  const tagged = Boolean(validGa4Id(id)) && ga4Allowed(req)
+  if (!tagged && !transform) return res.sendFile(file)
   let html: string
   try {
     html = readFileSync(file, 'utf8')
@@ -91,5 +94,6 @@ export function sendPublicHtml(
     res.status(404).type('text/plain').send('Not Found')
     return
   }
-  res.type('html').send(withGa4(html, id))
+  if (transform) html = transform(html)
+  res.type('html').send(tagged ? withGa4(html, id) : html)
 }

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PNG } from 'pngjs'
 import { servers, makeConfig, startServer } from './helpers/info-server.js'
+import { config as defaultConfig } from '../src/config.js'
+import { EXP1_CONTROL_HEADLINE, EXP1_READER_HEADLINE } from '../src/headline-experiment.js'
 
 afterEach(async () => {
   await Promise.all(
@@ -77,9 +79,7 @@ describe('GET /', () => {
       const response = await fetch(`http://127.0.0.1:${port}${path}`)
       expect(response.status).toBe(200)
       const text = await response.text()
-      expect(text).toContain(
-        'https://qa.honeygate.app/quickstart',
-      )
+      expect(text).toContain('https://qa.honeygate.app/quickstart')
       expect(text.replace(/\s+/g, ' ')).toContain('without loading a wallet')
     }
   })
@@ -97,9 +97,35 @@ describe('GET /', () => {
     const res = await fetch(`http://127.0.0.1:${port}/`)
     const body = (await res.json()) as Record<string, unknown>
     expect(body.skillDocs).toBe('/skill.md')
-    expect(body.quickstart).toBe(
-      'https://qa.honeygate.app/quickstart',
-    )
+    expect(body.quickstart).toBe('https://qa.honeygate.app/quickstart')
+  })
+
+  it('sends browsers to the human page and keeps JSON for agents', async () => {
+    const { port } = await startServer(makeConfig())
+    const browser = await fetch(`http://127.0.0.1:${port}/`, {
+      redirect: 'manual',
+      headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+    })
+    expect(browser.status).toBe(302)
+    expect(browser.headers.get('location')).toBe('/agents')
+    expect(browser.headers.get('vary')).toMatch(/Accept/)
+    expect(browser.headers.get('link')).toBeTruthy()
+    const optedOut = await fetch(`http://127.0.0.1:${port}/?tracking=off`, {
+      redirect: 'manual',
+      headers: { Accept: 'text/html' },
+    })
+    expect(optedOut.headers.get('location')).toBe('/agents?tracking=off')
+    for (const accept of ['*/*', 'application/json', 'application/json, text/html']) {
+      const agent = await fetch(`http://127.0.0.1:${port}/`, {
+        redirect: 'manual',
+        headers: { Accept: accept },
+      })
+      expect(agent.status).toBe(200)
+      expect(agent.headers.get('vary')).toMatch(/Accept/)
+      expect(((await agent.json()) as Record<string, unknown>).service).toBe(
+        'ViewportWitness by Apex Labs',
+      )
+    }
   })
 
   it('advertises paymentDiscovery at /.well-known/x402', async () => {
@@ -141,6 +167,17 @@ describe('GET /llms.txt', () => {
     expect(text).toContain('https://qa.honeygate.app/samples/release-demo/')
     expect(text).toContain('https://qa.honeygate.app/mcp')
     expect(text).toContain('https://registryhound.com/')
+  })
+
+  it('lists the default configured tool prices', async () => {
+    const { port } = await startServer(makeConfig())
+    const text = await (await fetch(`http://127.0.0.1:${port}/llms.txt`)).text()
+    // The config defaults, which the live service uses (its x402 challenges match them).
+    const c = defaultConfig
+    expect(text).toContain(
+      `Prices: check_page $${c.PRICE_USDC}, verify_page $${c.VERIFY_PRICE_USDC}, compare_page $${c.COMPARE_PRICE_USDC}, ` +
+        `extract_page $${c.EXTRACT_PRICE_USDC}, web_release_gate $${c.SECURITY_PRICE_USDC}, get_report free (USDC).`,
+    )
   })
 
   it('does not claim the service is test/default or mainnet-disabled', async () => {
@@ -224,7 +261,9 @@ describe('agent discovery pages', () => {
     }
     expect(text).toContain('https://qa.honeygate.app/mcp')
     expect(text).toContain('"@type": "SoftwareApplication"')
-    expect(text).toContain('Catch broken pages before your AI agent merges them.')
+    expect(
+      [EXP1_CONTROL_HEADLINE, EXP1_READER_HEADLINE].filter((headline) => text.includes(headline)),
+    ).toHaveLength(1)
     expect(text).toContain('Claude Code')
     expect(text).toContain('Codex')
     expect(text).toContain('Cursor')
@@ -238,7 +277,9 @@ describe('agent discovery pages', () => {
     expect(res.status).toBe(200)
     const flat = text.replace(/\\\n\s*/g, '')
     expect(text).toContain('<a class="btn btn-primary" href="/quickstart"')
-    expect(flat).toContain('claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp')
+    expect(flat).toContain(
+      'claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp',
+    )
     expect(flat).toContain('codex mcp add viewport-witness --url https://qa.honeygate.app/mcp')
     expect(text).toContain('"mcpServers"')
     expect(text).toContain('<td data-label="Price" class="price">$0.005</td>')

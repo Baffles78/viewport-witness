@@ -8,6 +8,7 @@ import { getPaymentDiscovery } from '../../payment/index.js'
 import { PUBLIC_BASE_URL } from '../../public.js'
 import { DISCOVERY_LINK_HEADER, mcpServerCard, serviceDescriptor } from '../../discovery/descriptor.js'
 import { sendPublicHtml } from '../../ga4.js'
+import { withExp1Headline } from '../../headline-experiment.js'
 import { readFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -86,8 +87,16 @@ try {
 export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Config): Router {
   const router = createRouter()
 
-  router.get('/', (_req: Request, res: Response) => {
+  router.get('/', (req: Request, res: Response) => {
     res.setHeader('Link', DISCOVERY_LINK_HEADER)
+    res.vary('Accept')
+    // A browser (HTML preferred over JSON) gets the human page, keeping the query so ?tracking
+    // and ?apex_internal still apply; agents, curl and fetch clients that send */*, JSON or no
+    // Accept header keep the JSON descriptor.
+    if (req.accepts(['json', 'html']) === 'html') {
+      const query = req.originalUrl.indexOf('?')
+      return res.redirect(302, '/agents' + (query >= 0 ? req.originalUrl.slice(query) : ''))
+    }
     res.json(serviceDescriptor(cfg))
   })
 
@@ -136,7 +145,7 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   })
 
   router.get('/agents', (req: Request, res: Response) => {
-    sendPublicHtml(req, res, agentsPath)
+    sendPublicHtml(req, res, agentsPath, undefined, (html) => withExp1Headline(html))
   })
 
   router.get('/research/starter-templates', (req: Request, res: Response) => {
