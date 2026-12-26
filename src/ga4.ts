@@ -17,16 +17,17 @@ const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
 // Studio visits are marked traffic_type=internal (GA4's "Internal Traffic" data filter): any
 // automated browser (navigator.webdriver), or a browser that opened a page with
 // ?apex_internal=1, which sets localStorage apex_internal=1 until ?apex_internal=0 removes it.
+// The set must come before gtag('js'): set later, gtag.js leaves tt off the automatic page_view.
 export const GA4_INLINE_SCRIPT =
   'window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}' +
   "gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});" +
   "gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',region:['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH','RE','GP','MQ','GF','YT','MF','AX','GI','JE','GG','IM']});" +
   "if(navigator.globalPrivacyControl||new URLSearchParams(location.search).has('tracking')){gtag('consent','update',{analytics_storage:'denied'});}" +
   "gtag('set','ads_data_redaction',true);" +
-  "gtag('js',new Date());" +
   'var _i=navigator.webdriver===true;' +
   "try{var _a=new URLSearchParams(location.search).get('apex_internal');if(_a==='1')localStorage.setItem('apex_internal','1');if(_a==='0')localStorage.removeItem('apex_internal');_i=_i||localStorage.getItem('apex_internal')==='1';}catch(e){}" +
   "if(_i){gtag('set',{traffic_type:'internal'});}" +
+  "gtag('js',new Date());" +
   'var _r=document.referrer.split(/[?#]/)[0];' +
   "if(_r.indexOf(location.origin+'/')===0||_r===location.origin){_r=location.origin+'/';}" +
   "gtag('config',document.currentScript.dataset.ga4Id,{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:_r});"
