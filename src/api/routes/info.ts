@@ -31,8 +31,8 @@ const mcpRegistryManifest = {
   name: 'io.github.Baffles78/viewport-witness',
   title: 'ViewportWitness by Apex Labs',
   description:
-    'Agent website testing: browser QA, visual regression, Markdown extraction, and security checks.',
-  version: '0.2.1',
+    'Website QA, assertions, visual comparison, Markdown extraction and passive security checks via x402.',
+  version: '0.2.3',
   repository: {
     url: 'https://github.com/Baffles78/viewport-witness',
     source: 'github',
