@@ -30,12 +30,42 @@ the managed release process below.
 5. Build once with `docker compose -f deploy/docker-compose.vps.yml build`.
 6. Start `viewport-witness-egress`, then `viewport-witness`.
 7. Install the Nginx vhost and both Cloudflare snippets, run `nginx -t`, and reload Nginx.
+   The vhost forwards to the release relay on port 3403; on a first, unmanaged instance with no
+   relay, change both `proxy_pass` directives to port 3402. It also needs the paid ingress snippets (see "Paid ingress switch").
 8. Add the proxied Cloudflare DNS record for `qa.honeygate.app`.
 9. Verify origin health, public TLS, payment discovery, 402 behavior, and a paid
    Base Sepolia request before considering mainnet.
 
 Mainnet remains a separate release. It requires an exact-source review, changing
 both `PAYMENT_MODE` and `ENABLE_MAINNET_PAYMENTS`, and a real $0.08 smoke payment.
+
+## Browser sandbox
+
+Chromium runs with its own sandbox and an environment that holds only `PATH`
+and `LANG`, never the service's secrets. Docker's default seccomp profile
+blocks the user namespaces the sandbox needs, so every slot is created with
+`--security-opt seccomp=/opt/viewport-witness-release/chromium-seccomp.json`
+and `BROWSER_SANDBOX=required` (the Compose file does the same for the
+first-install path). The profile is Docker's default plus `chroot`, `clone`
+and `unshare`; no capability is added and `no-new-privileges` stays on. Keep
+Docker's default AppArmor profile: Ubuntu 24.04 refuses user namespaces to
+unconfined processes.
+
+Install `chromium-seccomp.json` beside the release controller modules
+(`/opt/viewport-witness-release/`, root, mode 0644) together with
+`release_sandbox.py`. The controller compares each slot's seccomp profile with
+that pinned copy and refuses any other profile. The two slots must otherwise
+match, but one may carry the sandbox hardening while the other does not, so
+the sandbox can be rolled out and rolled back one slot at a time. A slot with
+`BROWSER_SANDBOX=required` and no profile is refused.
+
+`/ready` reports `browserSandbox` (`on`, `off` or `unknown`). `off` means the
+`auto` fallback started Chromium without its sandbox and logged
+`[worker] SECURITY: Chromium sandbox unavailable`. The release controller
+treats a slot that reports `off` as not ready, so such a build is never
+promoted; older builds that omit the field stay valid rollback targets. To
+undo the hardening, recreate a slot without the seccomp option and without
+`BROWSER_SANDBOX`.
 
 ## Managed production releases
 
@@ -85,6 +115,46 @@ checks live requests and resources for 15 minutes. It requests rollback when
 those checks fail. It waits while active work or unsettled payments make it
 unsafe to move the SQLite writer. After rollback it verifies the restored
 release and records the failed revision under `rejected/`.
+
+## Reload startup settings on the deployed slot
+
+Use this only for a reviewed, reversible file change on the mounted data
+volume, such as the Launch Check control file. Restarting the same fenced
+container preserves its original environment. Environment changes require
+a managed release. Have an operator present during a quiet period. Keep card sales closed and confirm there are no outstanding
+card orders or scans. Save the old settings first. Install the reviewed
+`restart_slot.py` beside the matching controller modules as root, mode 0644.
+Check `release_controller.py status` and use its full running SHA below.
+Take a fresh verified backup with the existing backup service.
+
+```bash
+cd /opt/viewport-witness-release
+systemctl start viewport-witness-backup.service
+python3 -B restart_slot.py --sha "$SHA"
+python3 -B release_controller.py status
+```
+
+Exit 75 means the release lock is busy. Retry after the other operation finishes.
+The command requires a completed approved deployment, an idle compatible
+database, a verified route and a fresh backup. It holds and drains the relay,
+checks again, and restarts only the saved container. It leaves the release
+and rollback journal intact. Check the same revision, public readiness,
+unsigned payment challenges, logs and the intended setting after the restart.
+
+A slow drain or failed pre-stop check resumes the unchanged healthy slot
+when the route and hold still match. Check status before retrying. If
+interrupted or still held, keep the relay held. Inspect status,
+restore the previous settings if needed, resolve pending Docker operations
+and refresh an expired backup. Run
+`python3 -B restart_slot.py --sha "$SHA" --recover`. Recovery only starts
+the saved slot if stopped and verifies health before releasing its own hold.
+It never stops a running slot. After recovery, repeat the normal command
+if the running process still needs to load restored settings. Never clear
+the hold, Docker intent or restart marker by hand. If a Docker transition
+stays unconfirmed, compare the saved container ID and start time with
+Docker status and escalate for supervised recovery. Do not issue manual
+stop commands or enqueue another release. Resolve any restart marker
+before the next deployment, even if traffic is already flowing.
 
 ## Rollback gate for paid reports
 
@@ -142,6 +212,19 @@ sandbox and the systemd start were not exercised here (no systemd on the test ma
 
 Keep the supervised boot drop-in installed. On the managed host, restarting by
 running Compose can replace a pinned slot or take down the serving container.
+
+## Files that must keep Unix line endings
+
+Install files from a checkout with LF line endings (`.gitattributes` enforces this for `deploy/`
+and `operations/`), so that a hash comparison of the host against this repository means something.
+
+## Host-only dependencies and extras
+
+- `operations/backup_sqlite.py` uploads and prunes R2 copies through
+  `/opt/backups/r2-retention-guard.py`, which is shared host tooling outside this repository.
+  Install `viewport-witness-backup.service.d/95-r2-backup-guard.conf` with the backup unit.
+- `viewport-witness-pilot-public.service` and `.timer` run `operations/pilot_public_reply_notify.py`
+  from `/opt/viewport-witness-pilot`. The script does nothing after 7 December 2026.
 
 ## Retiring an unmanaged instance
 

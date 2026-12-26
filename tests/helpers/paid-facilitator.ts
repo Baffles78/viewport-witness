@@ -30,7 +30,7 @@ export function resetFacilitator(): void {
 
 export const facilitatorModule = {
   CDP_FACILITATOR_URL: 'https://facilitator.invalid',
-  createCdpFacilitatorClient: () => ({
+  createCdpFacilitatorClient: (options?: { beforeSend?: () => void }) => ({
     async getSupported() {
       return {
         kinds: [
@@ -49,6 +49,7 @@ export const facilitatorModule = {
       return fac.verify(p as never, r as never)
     },
     async settle(p: unknown, r: { network: string }) {
+      options?.beforeSend?.()
       fac.settleCalls++
       return fac.settle(p, r)
     },

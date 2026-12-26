@@ -10,6 +10,7 @@ export class RetentionManager {
     private readonly store: JobStore,
     private readonly screenshotsDir: string,
     private readonly maxStorageBytes: number,
+    private readonly evictBeforeExpiry = true,
   ) {}
 
   // Returns the resolved absolute path only when it is a strict child of screenshotsDir.
@@ -21,6 +22,13 @@ export class RetentionManager {
       return null
     }
     return candidate
+  }
+
+  async discardJob(id: string): Promise<void> {
+    const jobDir = this.resolveJobDir(id)
+    if (jobDir === null || this.store.settlement.protectedFromEviction(id)) return
+    await fs.rm(jobDir, { recursive: true, force: true })
+    this.store.deleteJob(id)
   }
 
   async runCleanup(): Promise<{ deletedJobs: number; freedBytes: number }> {
@@ -54,7 +62,7 @@ export class RetentionManager {
 
     // Enforce storage ceiling: delete oldest jobs first
     const totalBytes = await this.getTotalStorageBytes()
-    if (totalBytes > this.maxStorageBytes) {
+    if (this.evictBeforeExpiry && totalBytes > this.maxStorageBytes) {
       const excess = totalBytes - this.maxStorageBytes
       let cleared = 0
       // Get all job dirs sorted by creation time (oldest first via dir mtime)

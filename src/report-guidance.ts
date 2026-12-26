@@ -1,4 +1,5 @@
 import { coverageFindings, hasLimitedScan } from './report-coverage.js'
+import { hasTargetMismatch } from './target-match.js'
 import { VIEWPORT_NAMES, type QAReport, type Viewport, type ViewportResult } from './types.js'
 import { summarizeAccessibility } from './worker/accessibility-summary.js'
 
@@ -208,9 +209,11 @@ export function buildDiagnosis(
   return {
     overview: VIEWPORT_NAMES.some((v) => hasLimitedScan(viewports[v]))
       ? 'Scanner restrictions limited coverage. Inspect restrictions and raw observations before attributing defects or changing target code.'
-      : coverage.incompleteRuleOccurrences > 0
-        ? `${overview} ${coverage.incompleteRuleOccurrences} accessibility rule checks were inconclusive and need manual review; these are not confirmed violations.`
-        : overview,
+      : VIEWPORT_NAMES.some((v) => hasTargetMismatch(viewports[v]))
+        ? 'Navigation did not land on a valid HTTP 2xx target page. Inspect the target mismatch details before attributing defects or changing target code.'
+        : coverage.incompleteRuleOccurrences > 0
+          ? `${overview} ${coverage.incompleteRuleOccurrences} accessibility rule checks were inconclusive and need manual review; these are not confirmed violations.`
+          : overview,
     findings: coverageFindings(viewports, findings).slice(0, MAX_FINDINGS),
   }
 }

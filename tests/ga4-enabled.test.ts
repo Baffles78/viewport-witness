@@ -2,7 +2,7 @@ import express from 'express'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createDeploymentGuideRouter } from '../src/api/routes/deployment-guide.js'
 import { createReleaseBriefSampleRouter } from '../src/api/routes/release-brief-sample.js'
-import { GA4_INLINE_SCRIPT_HASH, sendPublicHtml } from '../src/ga4.js'
+import { sendPublicHtml } from '../src/ga4.js'
 import { JobStore } from '../src/db.js'
 import { GA4_MEASUREMENT_ID } from '../src/public.js'
 import { createInfoRouter } from '../src/api/routes/info.js'
@@ -17,6 +17,8 @@ afterEach(async () => {
 
 const LIVE = 'qa.honeygate.app'
 const TAG_SRC = 'https://www.googletagmanager.com/gtag/js?id=G-N6MX6WSGWF'
+// The page script (copy buttons, tabs) is first-party and sends nothing without the Google tag.
+const SITE_SCRIPT = '<script src="/assets/site.js" defer></script>'
 const HTML_PAGES = ['/agents', '/samples/example/', '/samples/release-demo/']
 
 const get = getWithHost
@@ -74,13 +76,11 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     }
   })
 
-  it('loads on the live quickstart HTML with a matching CSP but not in its JSON or text samples', async () => {
+  it('loads on the live quickstart HTML but not in its JSON or text samples', async () => {
     const port = await liveLikeServer()
     const html = await get(port, '/quickstart', LIVE)
-    expect(html.csp).toContain(
-      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com`,
-    )
-    expect(html.csp).toContain('connect-src https://*.google-analytics.com')
+    // nginx owns the policy for this page; a second one from the app would be intersected with it.
+    expect(html.csp).toBe('')
     expect(html.text).toContain(`<script async src="${TAG_SRC}"></script>\n</body>`)
     const json = await get(port, '/quickstart', LIVE, { accept: 'application/json' })
     expect(json.text).not.toContain('googletagmanager')
@@ -89,7 +89,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     expect(brief.text).not.toContain('gtag')
   })
 
-  it('serves no tag and no Google CSP on local, Docker, self-hosted or spoofed hosts', async () => {
+  it('serves no tag on local, Docker, self-hosted or spoofed hosts', async () => {
     const port = await liveLikeServer()
     const guidePort = port
     const others: [string, Record<string, string>][] = [
@@ -108,8 +108,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     for (const [host, headers] of others) {
       const guide = await get(guidePort, '/quickstart', host, headers)
       expect(guide.status, host).toBe(200)
-      expect(guide.csp, host).not.toContain('google')
-      expect(guide.text, host).not.toContain('<script')
+      expect(guide.text.replace(SITE_SCRIPT, ''), host).not.toContain('<script')
       for (const path of HTML_PAGES) {
         const page = await get(port, path, host, headers)
         expect(page.status, `${host}${path}`).toBe(200)
@@ -128,7 +127,6 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     ]
     for (const [host, headers] of cases) {
       const guide = await get(port, '/quickstart', host, headers)
-      expect(guide.csp, host).toContain('https://*.googletagmanager.com')
       expect(guide.text, host).toContain(`<script async src="${TAG_SRC}"></script>`)
       for (const path of HTML_PAGES)
         expect((await get(port, path, host, headers)).text, `${host}${path}`).toContain(TAG_SRC)
@@ -139,8 +137,7 @@ describe('Google Analytics 4 tag with the default measurement ID', () => {
     const guidePort = await liveLikeServer()
     for (const query of ['?tracking=off', '?tracking=']) {
       const html = await get(guidePort, '/quickstart' + query, LIVE)
-      expect(html.csp).not.toContain('google')
-      expect(html.text).not.toContain('<script')
+      expect(html.text.replace(SITE_SCRIPT, '')).not.toContain('<script')
       expect(html.text).toContain('<html lang="en">')
     }
     const port = await liveLikeServer()

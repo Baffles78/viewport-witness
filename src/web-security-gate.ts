@@ -3,6 +3,106 @@ import { load } from 'cheerio'
 import type { PaymentMode, SecurityFinding, SecurityReport } from './types.js'
 import { safePublicUrl, type BoundedHtml } from './web-products.js'
 
+const MIXED_CONTENT_LINK_RELS = new Set([
+  'stylesheet',
+  'preload',
+  'modulepreload',
+  'prefetch',
+  'icon',
+  'shortcut',
+  'apple-touch-icon',
+  'manifest',
+  'mask-icon',
+])
+
+const MIXED_CONTENT_ATTRS: Array<[selector: string, attr: string]> = [
+  ['script[src]', 'src'],
+  ['iframe[src]', 'src'],
+  ['frame[src]', 'src'],
+  ['embed[src]', 'src'],
+  ['img[src]', 'src'],
+  ['audio[src]', 'src'],
+  ['video[src]', 'src'],
+  ['video[poster]', 'poster'],
+  ['source[src]', 'src'],
+  ['track[src]', 'src'],
+  ['input[type="image"][src]', 'src'],
+  ['object[data]', 'data'],
+  ['base[href]', 'href'],
+  ['form[action]', 'action'],
+  ['button[formaction]', 'formaction'],
+  ['input[formaction]', 'formaction'],
+]
+
+function extractSrcsetUrls(raw: string): string[] {
+  const urls: string[] = []
+  let i = 0
+  while (i < raw.length && urls.length < 20) {
+    while (i < raw.length && (raw[i] === ',' || /\s/.test(raw[i] as string))) i++
+    if (i >= raw.length) break
+    const start = i
+    while (i < raw.length && !/\s/.test(raw[i] as string)) i++
+    let candidate = raw.slice(start, i)
+    if (candidate.endsWith(',')) {
+      candidate = candidate.slice(0, -1)
+    } else {
+      // Skip optional width/density descriptor until the next comma.
+      while (i < raw.length && raw[i] !== ',') i++
+    }
+    if (candidate) urls.push(candidate)
+  }
+  return urls
+}
+
+function collectMixedContentUrls(document: ReturnType<typeof load>, isHttpsPage: boolean): string[] {
+  if (!isHttpsPage) return []
+  const urls: string[] = []
+  const pushIfInsecure = (raw: string | undefined): void => {
+    const value = raw?.trim()
+    if (value && /^http:\/\//i.test(value) && urls.length < 10) urls.push(value)
+  }
+
+  for (const [selector, attr] of MIXED_CONTENT_ATTRS) {
+    if (urls.length >= 10) break
+    document(selector).each((_index, element) => {
+      if (urls.length >= 10) return false
+      pushIfInsecure(document(element).attr(attr))
+      return undefined
+    })
+  }
+
+  if (urls.length < 10) {
+    document('link[href]').each((_index, element) => {
+      if (urls.length >= 10) return false
+      const link = document(element)
+      const relTokens = (link.attr('rel') ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean)
+      if (relTokens.some((token) => MIXED_CONTENT_LINK_RELS.has(token))) {
+        pushIfInsecure(link.attr('href'))
+      }
+      return undefined
+    })
+  }
+
+  if (urls.length < 10) {
+    document('img[srcset], source[srcset]').each((_index, element) => {
+      if (urls.length >= 10) return false
+      const srcset = document(element).attr('srcset')
+      if (srcset) {
+        for (const candidate of extractSrcsetUrls(srcset)) {
+          if (urls.length >= 10) return false
+          pushIfInsecure(candidate)
+        }
+      }
+      return undefined
+    })
+  }
+
+  return urls
+}
+
 // web_release_gate product: passive release-security findings from one fetched page.
 function finding(
   code: string,
@@ -103,13 +203,13 @@ export function buildSecurityReport(
         ),
       )
   }
-  const mixed = [
-    ...fetched.html.matchAll(/(?:src|href|action)\s*=\s*["'](http:\/\/[^"']+)/gi),
-  ].slice(0, 10)
-  for (const match of mixed) {
+  const parsedFinalUrl = new URL(fetched.finalUrl)
+  const origin = parsedFinalUrl.origin
+  const document = load(fetched.html)
+  for (const rawUrl of collectMixedContentUrls(document, parsedFinalUrl.protocol === 'https:')) {
     let evidence = 'an insecure HTTP URL'
     try {
-      evidence = safePublicUrl(match[1] as string)
+      evidence = safePublicUrl(rawUrl)
     } catch {
       // Keep malformed evidence generic.
     }
@@ -122,8 +222,6 @@ export function buildSecurityReport(
       ),
     )
   }
-  const origin = new URL(fetched.finalUrl).origin
-  const document = load(fetched.html)
   document('form')
     .slice(0, 20)
     .each((_index, element) => {
@@ -175,25 +273,27 @@ export function buildSecurityReport(
         )
       }
     })
-  for (const match of [
-    ...fetched.html.matchAll(/<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>/gi),
-  ].slice(0, 20)) {
-    const attrs = `${match[1] ?? ''} ${match[3] ?? ''}`
-    try {
-      const scriptUrl = new URL(match[2] as string, fetched.finalUrl)
-      if (scriptUrl.origin !== origin && !/\bintegrity\s*=/i.test(attrs))
-        findings.push(
-          finding(
-            'cross_origin_script_without_sri',
-            'medium',
-            `Cross-origin script lacks integrity metadata: ${scriptUrl.origin}`,
-            'Add a valid integrity attribute and crossorigin policy, or serve the script locally.',
-          ),
-        )
-    } catch {
-      /* malformed URLs are ignored by this passive check */
-    }
-  }
+  document('script[src]')
+    .slice(0, 20)
+    .each((_index, element) => {
+      const script = document(element)
+      const src = script.attr('src')?.trim()
+      if (!src) return
+      try {
+        const scriptUrl = new URL(src, fetched.finalUrl)
+        if (scriptUrl.origin !== origin && !script.attr('integrity')?.trim())
+          findings.push(
+            finding(
+              'cross_origin_script_without_sri',
+              'medium',
+              `Cross-origin script lacks integrity metadata: ${scriptUrl.origin}`,
+              'Add a valid integrity attribute and crossorigin policy, or serve the script locally.',
+            ),
+          )
+      } catch {
+        /* malformed URLs are ignored by this passive check */
+      }
+    })
   const unique = [
     ...new Map(findings.map((item) => [`${item.code}:${item.evidence}`, item])).values(),
   ].slice(0, 30)

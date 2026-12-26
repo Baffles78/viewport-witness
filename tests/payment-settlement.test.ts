@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PaymentPayload, PaymentRequirements } from '@x402/core/types'
-import { settleDeadlineFor } from '../src/payment/admission.js'
+import { authorizationExpiryFor, settleDeadlineFor } from '../src/payment/admission.js'
 import { paymentHoldBody, reportDeliverable } from '../src/payment/delivery.js'
 import { readStoredReport } from '../src/report-reader.js'
 import type { JobRecord } from '../src/types.js'
@@ -9,7 +9,7 @@ const T = Date.UTC(2026, 11, 21, 12)
 const evm = (validBefore: number) =>
   ({ payload: { authorization: { validBefore: String(validBefore) } } }) as unknown as PaymentPayload
 const req = (network: string, maxTimeoutSeconds = 300) =>
-  ({ network, maxTimeoutSeconds }) as unknown as PaymentRequirements
+  ({ scheme: 'exact', network, maxTimeoutSeconds }) as unknown as PaymentRequirements
 
 describe('settle deadline', () => {
   it('stops before the EVM authorization or the quoted timeout lapses, whichever is first', () => {
@@ -19,6 +19,25 @@ describe('settle deadline', () => {
   it('bounds Solana by the configured blockhash window', () => {
     const payload = { payload: { transaction: 'x' } } as unknown as PaymentPayload
     expect(settleDeadlineFor(payload, req('solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'), T, 45_000)).toBe(T + 45_000)
+  })
+})
+
+describe('verified authorization expiry', () => {
+  it('keeps the EVM timestamp separate from the local dispatch deadline', () => {
+    const requirements = req('eip155:8453', 60)
+    const fiveMinutesFromNow = evm(T / 1000 + 300)
+    expect(authorizationExpiryFor(fiveMinutesFromNow, requirements)).toBe(T + 300_000)
+    const padded = { payload: { authorization: { validBefore: String(T / 1000 + 300).padStart(78, '0') } } } as unknown as PaymentPayload
+    expect(authorizationExpiryFor(padded, requirements)).toBe(T + 300_000)
+    expect(settleDeadlineFor(fiveMinutesFromNow, requirements, T, 45_000)).toBe(T + 45_000)
+  })
+
+  it('uses the verified EVM scheme and does not infer expiry from a Solana window or an unrecognized value', () => {
+    const payload = { payload: { permit2Authorization: { deadline: String(T / 1000 + 400) },
+      authorization: { validBefore: String(T / 1000 + 200) } } } as unknown as PaymentPayload
+    expect(authorizationExpiryFor(payload, req('eip155:8453'))).toBe(T + 400_000)
+    expect(authorizationExpiryFor(payload, req('solana:fixture'))).toBeUndefined()
+    expect(authorizationExpiryFor(evm(9_999_999_999_999_999), req('eip155:8453'))).toBeUndefined()
   })
 })
 

@@ -21,6 +21,7 @@ export const GROWTH_PRODUCTS = [
   'extract',
   'security',
   'discovery',
+  'launch_check',
 ] as const
 export const GROWTH_EVENTS = [
   'quickstart_open',
@@ -37,6 +38,12 @@ export const GROWTH_EVENTS = [
   'job_failed',
   'payment_pending_failed',
   'parser_rejected_response',
+  'launch_free_scan',
+  'launch_paywall_view',
+  'launch_checkout_start',
+  'launch_paid',
+  'launch_report_view',
+  'launch_rescan',
   'mcp_initialize',
   'mcp_tools_list',
   'mcp_tool_call',

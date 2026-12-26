@@ -1,3 +1,4 @@
+import { releasePollAction } from './release-check-poll.js'
 import { releaseMarkdown, type SummaryPages } from './release-markdown.js'
 import { readJson } from './release-response.js'
 import { releaseProduct, releaseJobId as jobId } from './release-product.js'
@@ -369,21 +370,21 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
     let terminal = false
     let warnings: number | undefined
     let findings: Array<{ diagnosis: string; fix: string }> | undefined
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     for (let poll = 0; poll < attempts; poll++) {
-      let body: Record<string, unknown>
+      let body: Record<string, unknown>, responseOk = false
       try {
         const response = await request(reportUrl)
+        responseOk = response.ok
         body = await readJson(response)
-        if (!response.ok && body.nextAction !== 'poll_same_job') {
-          if (body.id === page.jobId && body.paymentOutcome === 'not_charged') reasons = ['The report could not be read, but the payment was not charged; keep this job ID and do not repay.']
-          break
-        }
+        if (!response.ok && body.nextAction !== 'poll_same_job' && body.nextAction !== 'stop') break
       } catch {
-        break
+        if (poll + 1 < attempts) await sleep(interval)
+        continue
       }
       if (body.id !== page.jobId || (body.url !== undefined && body.url !== url)) break
       if (
-        ['PASS', 'FAIL', 'INCONCLUSIVE'].includes(String(body.status)) &&
+        responseOk && ['PASS', 'FAIL', 'INCONCLUSIVE'].includes(String(body.status)) &&
         body.kind === product.kind
       ) {
         if (typeof body.url !== 'string' || body.url !== url) break
@@ -426,6 +427,7 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
           .map(safeText)
           .filter(Boolean)
         if (body.paymentOutcome === 'not_charged') reasons.unshift('Inconclusive result: the payment was not charged.')
+        if (body.paymentOutcome === 'settled') reasons.unshift('The payment was settled.')
         const warningCount = (body.verdict as { warnings?: unknown })?.warnings
         if (
           typeof warningCount === 'number' &&
@@ -446,23 +448,10 @@ export async function runReleaseCheck(manifest: ReleaseManifest, options: Option
             .filter((finding) => finding.diagnosis || finding.fix)
         break
       }
-      if (body.status === 'failed' && body.nextAction === 'poll_same_job') {
-        // The check failed and its payment hold is being released: poll for the final outcome.
-        reasons = ['The check failed; its payment is being released. Nothing was charged; keep polling the same job.']
-      } else if (body.status === 'failed') {
-        const notCharged = body.paymentOutcome === 'not_charged' ? ' Its payment was not charged.' : ''
-        reasons = [`The job failed permanently; no further payment will be attempted for it.${notCharged}`]
-        break
-      }
-      if (body.error === 'report_temporarily_unavailable')
-        reasons = [`The report could not be read just now; keep polling the same job.${body.paymentOutcome === 'not_charged' ? ' The payment was not charged.' : ''}`]
-      if (body.status === 'retryable') {
-        reasons = ['The worker is recovering the same job; retain its ID and do not repay.']
-      }
-      if (poll + 1 < attempts)
-        await (options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(
-          interval,
-        )
+      const next = releasePollAction(body, interval)
+      if (next.reason) reasons = [next.reason]
+      if (next.stop) { terminal = true; break }
+      if (poll + 1 < attempts) await sleep(next.delay)
     }
     page.decision = decision
     page.terminal = terminal

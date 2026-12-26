@@ -1,13 +1,15 @@
 import { promises as fs } from 'fs'
 import http from 'http'
-import { config, validateConfig } from './config.js'
+import { config, DEFAULT_PAYMENT_UNRESOLVED_LIMIT, validateConfig } from './config.js'
 import { JobStore } from './db.js'
 import { RetentionManager } from './retention.js'
 import { WorkerRunner } from './worker/runner.js'
 import { createApp } from './api/index.js'
 import { ArchiveManager } from './archive.js'
 import { createDeliveredArchiver } from './payment/archive-delivered.js'
+import { LaunchRuntime } from './launch-check/runtime.js'
 import { drainHttp } from './http-drain.js'
+import { createPaymentHoldMonitor } from './payment/hold-monitor.js'
 import { createConfiguredSettlement } from './payment/settler.js'
 
 async function main(): Promise<void> {
@@ -21,8 +23,7 @@ async function main(): Promise<void> {
   // Initialize database
   const store = new JobStore(config.DB_PATH)
   store.init()
-  // A settle interrupted by a crash or restart has no proven outcome. Keep the
-  // original attempt, key and intent, and mark it for reconciliation.
+  // Release provably undispatched claims. Keep potentially sent requests for reconciliation.
   const interrupted = store.recoverInterruptedSettlements()
   if (interrupted > 0) {
     console.error(`[payment] ${interrupted} interrupted settlement(s) need reconciliation`)
@@ -31,10 +32,13 @@ async function main(): Promise<void> {
   // start can no longer be collected: release them unpaid (never charged).
   const lost = store.settlement.releaseUnheldAtStartup('payment_authorization_lost_on_restart')
   if (lost > 0) console.warn(`[payment] ${lost} paid job(s) from before restart released unpaid`)
-  const unresolved = store.countUnresolvedPayments()
-  if (unresolved > 0) {
-    console.error(`[payment] ${unresolved} unresolved payment(s); see docs/RUNBOOK.md#unresolved-payments`)
+  const monitorHolds = createPaymentHoldMonitor(config.PAYMENT_UNRESOLVED_LIMIT ?? DEFAULT_PAYMENT_UNRESOLVED_LIMIT, (count) => {
+    console.error(`[payment] error: ${count} unresolved payments need reconciliation; see docs/RUNBOOK.md#unresolved-payments`)
+  })
+  const checkHolds = (): void => {
+    try { monitorHolds(store.countUnresolvedPayments()) } catch { /* Monitoring never controls payment. */ }
   }
+  checkHolds()
 
   // Initialize retention manager (run cleanup every hour)
   const retention = new RetentionManager(
@@ -70,6 +74,8 @@ async function main(): Promise<void> {
     config.PAYMENT_MODE,
     archive,
     settlement,
+    null,
+    config.BROWSER_SANDBOX,
   )
   await runner.start()
   // Reconciled payments become durable queued rows; pick them up without a
@@ -79,12 +85,14 @@ async function main(): Promise<void> {
   void settlement.sweep()
   const queueSweep = setInterval(() => {
     try { runner.recoverQueuedJobs() } catch { /* next sweep retries */ }
+    checkHolds()
     void settlement.sweep().then(archiveDelivered).catch(() => { /* next sweep retries */ })
   }, 60_000)
   queueSweep.unref()
 
   // Create Express app
-  const app = createApp(store, runner, config, archive)
+  const launch = await LaunchRuntime.start(config)
+  const app = createApp(store, runner, config, archive, launch)
   const server = http.createServer(app)
 
   // Graceful shutdown handler
@@ -100,7 +108,7 @@ async function main(): Promise<void> {
     try {
       const drained = await drainHttp(server, async () => {
         try {
-          await runner.stop()
+          try { await launch?.stop() } finally { await runner.stop() }
         } finally {
           try {
             retention.stop()

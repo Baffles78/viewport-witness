@@ -24,10 +24,20 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
+# Compile the Linux socket policy for the owner-report browser. The compiler
+# and kernel headers are kept out of the serving image.
+FROM node:22-slim AS launch-browser
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/launch-check-no-network.c /tmp/launch-check-no-network.c
+RUN cc -Wall -Wextra -Werror -O2 -o /vw-launch-no-network /tmp/launch-check-no-network.c
+
 # ── Stage 3: Final image with Playwright ─────────────────────────────────────
 FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
 WORKDIR /app
+
+COPY --from=launch-browser /vw-launch-no-network /usr/local/bin/vw-launch-no-network
 
 # Copy built artifacts and production deps
 COPY --chown=pwuser:pwuser --from=builder /app/dist ./dist
@@ -40,7 +50,7 @@ COPY --chown=pwuser:pwuser samples/example/ ./samples/example/
 COPY --chown=pwuser:pwuser samples/release-demo/ ./samples/release-demo/
 COPY --chown=pwuser:pwuser samples/release-brief/ ./samples/release-brief/
 COPY --chown=pwuser:pwuser docs/PRIVACY.md docs/TERMS.md ./docs/
-COPY --chown=pwuser:pwuser assets/viewport-witness.png ./assets/
+COPY --chown=pwuser:pwuser assets/ ./assets/
 COPY --chown=pwuser:pwuser deploy/serve-exclusive.sh ./serve-exclusive.sh
 
 # Create data directory owned by the service user

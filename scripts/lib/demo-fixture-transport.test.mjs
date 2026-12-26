@@ -57,3 +57,26 @@ test('rejects lookalike origins instead of substituting HTML for an unexpected t
 test('preserves abort binding so the production policy can still reject requests', async () => {
   await (await fixture('https://example.com/')).abort()
 })
+test('substitutes the fixture for context-level routes too', async () => {
+  let registered, fulfilled
+  const context = {
+    route: async (_pattern, handler) => {
+      registered = handler
+    },
+    newPage: async () => ({}),
+  }
+  const browser = { newContext: async () => context }
+  installDemoFixtureTransport(browser, async () => '<main>ctx</main>')
+  const wrapped = await browser.newContext()
+  await wrapped.route('**/*', (route) => route.continue())
+  await registered({
+    request: () => ({ url: () => 'https://example.com/' }),
+    continue() {
+      throw new Error('network continuation')
+    },
+    fulfill(value) {
+      fulfilled = value
+    },
+  })
+  assert.equal(fulfilled.body, '<main>ctx</main>')
+})

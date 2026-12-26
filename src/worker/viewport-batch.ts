@@ -22,6 +22,7 @@ export async function runViewportBatch(
   signal: AbortSignal,
   assertions: VerifyCheck[],
   concurrency = 2,
+  ownedOrigin?: string,
 ): Promise<{
   viewportResults: Partial<Record<Viewport, InternalViewportResult>>
   limitations: string[]
@@ -44,7 +45,14 @@ export async function runViewportBatch(
           jobId,
           signal,
           assertions,
+          ownedOrigin,
         )
+        if (ownedOrigin) {
+          result.consoleErrors = []
+          result.layoutLocatorHints = []
+          for (const violation of result.accessibility.violations) violation.nodes = []
+          delete result.annotations
+        }
         entries[idx] = { viewport, result }
       } catch (err: unknown) {
         if (signal.aborted) throw new Error('job_aborted')
@@ -78,6 +86,14 @@ export async function runViewportBatch(
       }
       if (result.layoutObservation !== 'measured') {
         limitations.push(`viewport:${viewport} layout observation unavailable.`)
+      }
+      if (result.networkSettled === false) {
+        limitations.push(
+          `viewport:${viewport} page kept background network activity open past the settle window; captured after load.`,
+        )
+      }
+      if (result.targetMismatch) {
+        limitations.push(`viewport:${viewport} ${result.targetMismatch.detail}`)
       }
       if (result.screenshotBytes > 0) {
         store.recordScreenshot(

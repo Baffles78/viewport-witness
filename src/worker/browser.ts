@@ -1,9 +1,10 @@
+import { installLaunchNetwork } from './launch-network.js'
+import { installPaidNetwork, PAID_CONTEXT_OPTIONS } from './paid-network.js'
 import { coverageAssertions } from './assertions.js'
 import crypto from 'crypto'
 import { promises as fs } from 'fs'
 import path from 'path'
 import type { Browser, Page } from 'playwright'
-import { validatePublicHttpsUrl } from '../ssrf.js'
 import { observeInteraction } from './interaction.js'
 import { observeLayout } from './layout.js'
 import { runAccessibilityCheck } from './accessibility.js'
@@ -15,6 +16,7 @@ import type { Viewport, ViewportResult, VerifyCheck, VisibleSelectorCount } from
 import { observeVisibleSelectorCount, unavailableSelectorCount } from './visible-selector-count.js'
 import { VIEWPORTS as VP } from '../types.js'
 import { observeCaptureReadiness } from './capture-readiness.js'
+import { classifyTargetMismatch, type TargetMismatch } from '../target-match.js'
 
 import { BrowserObservation, redactOrigin as redactUrl } from './browser-observation.js'
 import {
@@ -31,13 +33,21 @@ export async function runViewportCheck(
   jobId: string,
   signal?: AbortSignal,
   checks: VerifyCheck[] = [],
-): Promise<ViewportResult & { screenshotPath: string; visibleSelectorCount?: VisibleSelectorCount }> {
+  ownedOrigin?: string,
+): Promise<
+  ViewportResult & {
+    screenshotPath: string
+    visibleSelectorCount?: VisibleSelectorCount
+    networkSettled?: boolean
+  }
+> {
   const dimensions = VP[viewport]
   const context = await browser.newContext({
     viewport: dimensions,
     userAgent: 'Mozilla/5.0 (compatible; ViewportWitness/0.1)',
     ignoreHTTPSErrors: false,
     javaScriptEnabled: true,
+    ...PAID_CONTEXT_OPTIONS,
   })
 
   const abortHandler = (): void => {
@@ -54,12 +64,14 @@ export async function runViewportCheck(
     await installPerformanceObservers(page)
     const observation = new BrowserObservation(page)
     const { consoleErrors, failedRequests } = observation
-    let requestCount = 0
     let redirectCount = 0
     let loadStatus: 'success' | 'timeout' | 'error' = 'error'
+    let httpStatus: number | null = null
+    let networkSettled = true
     let loadTimeMs = 0
     let finalUrl = targetUrl
     let successfulNavigation = false
+    let targetMismatch: TargetMismatch | undefined
     const startTime = Date.now()
 
     // Track actual transferred bytes without using route.fetch(). route.fetch()
@@ -71,66 +83,31 @@ export async function runViewportCheck(
     )
 
     // Request interception for SSRF and resource limiting
-    await page.route('**/*', async (route) => {
-      const request = route.request()
-      const reqUrl = request.url()
+    let requestCount = (): number => 0
+    if (ownedOrigin) await installLaunchNetwork(context, page, ownedOrigin, observation, signal)
+    else requestCount = await installPaidNetwork(context, page, observation)
 
-      requestCount++
-      if (requestCount > MAX_REQUESTS) {
-        observation.blocked('request_limit', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      if (observation.responseBytes > MAX_RESPONSE_BYTES) {
-        observation.blocked('response_limit', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      // Apply the complete URL policy to the initial navigation, redirects, and
-      // every subrequest. This includes schemes, ports, URL credentials, local
-      // names, inline IPs, and DNS-resolved IPs.
-      try {
-        const urlCheck = await validatePublicHttpsUrl(reqUrl)
-        if (!urlCheck.valid) {
-          await route.abort('blockedbyclient')
-          observation.blocked('url_policy', reqUrl, urlCheck.reason ?? 'blocked_url')
-          return
-        }
-      } catch {
-        observation.blocked('validation_error', reqUrl)
-        await route.abort('blockedbyclient')
-        return
-      }
-
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-        let redirect = request.redirectedFrom()
-        let depth = 0
-        while (redirect) {
-          depth++
-          redirect = redirect.redirectedFrom()
-        }
-        if (depth > 5) {
-          observation.blocked('redirect_limit', reqUrl)
-          await route.abort('blockedbyclient')
-          return
-        }
-      }
-
-      await route.continue()
-    })
-
-    // Navigation
+    // Navigation: wait for load first, then allow a bounded settle window for
+    // networkidle so pages with persistent analytics/chat streams do not fail as timeouts.
     try {
       const response = await page.goto(targetUrl, {
-        timeout: 30000,
-        waitUntil: 'networkidle',
+        timeout: 25_000,
+        waitUntil: 'load',
       })
+
+      httpStatus = response ? response.status() : null
+      finalUrl = page.url()
+      if (response?.ok() === true) {
+        try {
+          await page.waitForLoadState('networkidle', { timeout: 5_000 })
+        } catch {
+          networkSettled = false
+        }
+        finalUrl = page.url()
+      }
 
       loadTimeMs = Date.now() - startTime
       loadStatus = 'success'
-      finalUrl = page.url()
       successfulNavigation = response?.ok() === true
 
       // Count redirects
@@ -142,6 +119,39 @@ export async function runViewportCheck(
           r = r.redirectedFrom()
         }
       }
+
+      let title = ''
+      let hasChallengeMarker = false
+      try {
+        const meta = await withTimeout(
+          page.evaluate(() => ({
+            title: document.title || '',
+            hasChallengeMarker: Boolean(
+              document.querySelector(
+                '#challenge-running, #cf-challenge-running, #challenge-stage, form#challenge-form[action*="__cf_chl"]',
+              ) || '_cf_chl_opt' in window,
+            ),
+          })),
+          2_000,
+          'target_meta_timeout',
+        )
+        title = meta.title
+        hasChallengeMarker = meta.hasChallengeMarker
+      } catch {
+        // Metadata probe failed; rely on URL and status classification.
+      }
+      const mismatch = classifyTargetMismatch({
+        requestedUrl: targetUrl,
+        finalUrl,
+        httpStatus,
+        title,
+        hasChallengeMarker,
+      })
+      if (mismatch) {
+        targetMismatch = mismatch
+        successfulNavigation = false
+      }
+      if (ownedOrigin && !successfulNavigation) loadStatus = 'error'
     } catch (err: unknown) {
       loadTimeMs = Date.now() - startTime
       const msg = (err as Error).message ?? ''
@@ -178,7 +188,7 @@ export async function runViewportCheck(
     } = layoutData
 
     const performanceEvidence = await collectPerformanceEvidence(page, {
-      requestCount: Math.min(requestCount, MAX_REQUESTS + 1),
+      requestCount: Math.min(requestCount(), MAX_REQUESTS + 1),
       transferredBytes: Math.min(
         MAX_RESPONSE_BYTES,
         Math.max(0, Math.round(observation.responseBytes)),
@@ -188,7 +198,8 @@ export async function runViewportCheck(
     // Declarative, read-only assertions (src/worker/page-assertions.ts).
     const assertions = checks.filter((check) => check.type !== 'visibleSelectorCount' && check.type !== 'captureReady')
     const countCheck = checks.find((check) => check.type === 'visibleSelectorCount')
-    const assertionResults = captureReadiness && captureReadiness !== 'ready'
+    const skipTargetAssertions = Boolean(targetMismatch) || Boolean(captureReadiness && captureReadiness !== 'ready')
+    const assertionResults = skipTargetAssertions
       ? undefined : await evaluatePageAssertions(page, assertions, layoutData, [
       ...consoleErrors,
       ...Array.from(
@@ -315,6 +326,9 @@ export async function runViewportCheck(
       viewport,
       dimensions,
       loadStatus,
+      ...(httpStatus !== null ? { httpStatus } : {}),
+      ...(targetMismatch ? { targetMismatch } : {}),
+      networkSettled,
       loadTimeMs,
       finalUrl: redactUrl(finalUrl),
       redirectCount,
@@ -329,6 +343,7 @@ export async function runViewportCheck(
       pageCrash: observation.pageCrash,
       javascriptErrorCount: observation.javascriptErrorCount,
       scanCoverage,
+      ...(ownedOrigin ? { passiveOmissions: observation.passiveOmissions } : {}),
       ...(visibleSelectorCount ? { visibleSelectorCount } : {}),
       failedRequests,
       overflowDetected,
@@ -339,10 +354,12 @@ export async function runViewportCheck(
       performance: performanceEvidence,
       accessibility: accessibilityResult,
       interactionObservations,
-      ...(captureReadiness && captureReadiness !== 'ready' && assertions.length
+      ...(skipTargetAssertions && assertions.length
         ? { assertions: assertions.map((assertion) => ({
           assertion, passed: false, measured: false,
-          detail: 'Assertion not measured because required capture readiness was not established.',
+          detail: targetMismatch
+            ? 'Assertion not measured because the requested target page did not load.'
+            : 'Assertion not measured because required capture readiness was not established.',
         })) }
         : assertionResults
           ? { assertions: coverageAssertions(assertionResults, !scanCoverage.complete) }

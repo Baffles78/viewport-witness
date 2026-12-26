@@ -11,6 +11,7 @@ three browser viewports (phone portrait, phone landscape, desktop).
 - Live before/after demo: https://qa.honeygate.app/samples/release-demo/
 - Sample report: https://qa.honeygate.app/samples/example/
 - Agent landing page: https://qa.honeygate.app/agents
+- Glama connector listing (tools, quality score, endpoint health): https://glama.ai/mcp/connectors/io.github.Baffles78/viewport-witness
 - Pair with RegistryHound for verified U.S. public registry data via MCP: https://registryhound.com/
 
 ## Pay-per-use flow in four steps

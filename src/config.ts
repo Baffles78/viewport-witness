@@ -10,6 +10,15 @@ const usdcPriceSchema = z
   })
 
 const configSchema = z.object({
+  LAUNCH_CHECK_ENABLED: z.string().optional().transform((value) => value === 'true'),
+  LAUNCH_CHECK_ORIGIN: z.string().optional(),
+  LAUNCH_CHECK_BROWSER_WRAPPER: z.string().optional(),
+  // Chromium sandbox: 'auto' falls back with a warning where the host forbids it.
+  BROWSER_SANDBOX: z.enum(['auto', 'required']).default('auto'),
+  LAUNCH_CHECK_STRIPE_KEY: z.string().optional(),
+  LAUNCH_CHECK_STRIPE_SIGNING_SECRET: z.string().optional(),
+  LAUNCH_CHECK_STRIPE_SINGLE_PRICE: z.string().optional(),
+  LAUNCH_CHECK_STRIPE_PACK_PRICE: z.string().optional(),
   DEMAND_EVENT_RETENTION_DAYS: z.coerce.number().int().min(14).max(30).default(30),
   DEMAND_PURCHASE_RETENTION_DAYS: z.coerce.number().int().min(14).max(90).default(90),
   DEMAND_MAX_EVENTS: z.coerce.number().int().min(1).max(50000).default(50000),
@@ -125,6 +134,14 @@ const configSchema = z.object({
 })
 
 export type Config = {
+  LAUNCH_CHECK_ENABLED?: boolean
+  LAUNCH_CHECK_ORIGIN?: string | undefined
+  LAUNCH_CHECK_BROWSER_WRAPPER?: string | undefined
+  BROWSER_SANDBOX?: 'auto' | 'required'
+  LAUNCH_CHECK_STRIPE_KEY?: string | undefined
+  LAUNCH_CHECK_STRIPE_SIGNING_SECRET?: string | undefined
+  LAUNCH_CHECK_STRIPE_SINGLE_PRICE?: string | undefined
+  LAUNCH_CHECK_STRIPE_PACK_PRICE?: string | undefined
   DEMAND_EVENT_RETENTION_DAYS?: number
   DEMAND_PURCHASE_RETENTION_DAYS?: number
   DEMAND_MAX_EVENTS?: number

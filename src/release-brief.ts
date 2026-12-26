@@ -75,6 +75,8 @@ export function buildReleaseCheck(
     renderedPages: VIEWPORT_NAMES.map((viewport) => ({
       viewport,
       finalOrigin: renderedOrigin(report.viewports?.[viewport]?.finalUrl ?? ''),
+      httpStatus: report.viewports?.[viewport]?.httpStatus ?? null,
+      targetMismatch: report.viewports?.[viewport]?.targetMismatch ?? null,
       redirectCount: report.viewports?.[viewport]?.redirectCount ?? null,
       scannerLimited: hasLimitedScan(report.viewports?.[viewport]),
       scanCoverage: report.viewports?.[viewport]?.scanCoverage ?? null,
@@ -117,6 +119,11 @@ export function buildReleaseCheck(
                 scanCoverage: v.scanCoverage ?? null,
                 retainedRequestCount: v.performance?.resources?.requestCount ?? null,
               }
+            if (finding.code === 'target-mismatch')
+              return {
+                httpStatus: v.httpStatus ?? null,
+                targetMismatch: v.targetMismatch ?? null,
+              }
             if (finding.code === 'console-errors')
               return {
                 consoleErrorCount: v.consoleErrors.length,
@@ -140,7 +147,9 @@ export function buildReleaseCheck(
       verifyFix:
         finding.code === 'scan-coverage-limited'
           ? 'Inspect the existing report and restrictions. A limited scan cannot establish a fix; do not automatically repay, retry or relax protections.'
-          : 'After applying the fix, run the same check at all three viewports with fresh spending approval if paid. Inspect the new evidence and confirm this finding is resolved. A new report does not prove the fix by itself.',
+          : finding.code === 'target-mismatch'
+            ? 'Confirm the target URL returns HTTP 2xx without redirecting to another site, login gate, error page, or challenge before rerunning the check.'
+            : 'After applying the fix, run the same check at all three viewports with fresh spending approval if paid. Inspect the new evidence and confirm this finding is resolved. A new report does not prove the fix by itself.',
     })),
     remainingFindingGroups: Math.max(0, raw.length - 5),
     findingCountScope: 'Count of supplied diagnosis groups; input report may already cap findings.',

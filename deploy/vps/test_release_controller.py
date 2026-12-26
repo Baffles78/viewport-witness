@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from release_controller import (
+    relay_on_disk,
     DockerBackend, IMAGE, SocketRelay, database_ready, operate, outcome_exit_code, recovery_needed, route_connected,
     valid_backup,
 )
@@ -29,6 +30,17 @@ class ReleaseControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(route_connected())
                 site.write_bytes(relay + b"# Changed without verifying the route\n")
                 self.assertFalse(route_connected())
+
+    def test_launch_check_webhook_must_share_the_verified_relay(self):
+        config = (Path(__file__).resolve().parent.parent / "nginx" / "qa.honeygate.app.conf").read_bytes()
+        with patch("release_controller.SITE") as site:
+            site.read_bytes.return_value = config
+            self.assertTrue(relay_on_disk())
+            site.read_bytes.return_value = config.replace(b"            proxy_pass http://127.0.0.1:3403;\n", b"")
+            self.assertFalse(relay_on_disk())
+            site.read_bytes.return_value = config.replace(b"            proxy_pass http://127.0.0.1:3403;",
+                                                          b"            proxy_pass http://127.0.0.1:3402;")
+            self.assertFalse(relay_on_disk())
 
     def test_backup_must_be_recent_and_verified(self):
         now = datetime.datetime(2026, 12, 3, tzinfo=datetime.timezone.utc)

@@ -189,7 +189,7 @@ Local defaults to `PAYMENT_MODE=test`. No CDP keys needed for test mode. Results
 `paymentMode: "test"` and do not represent real payment settlements.
 
 The bundled Google Analytics tag only runs on qa.honeygate.app. Local, Docker and self-hosted
-copies serve the HTML pages without it and without its CSP sources.
+copies serve the HTML pages without it. The page security headers come from the nginx config, not the app.
 
 ---
 

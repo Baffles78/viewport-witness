@@ -4,318 +4,232 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#e7eae8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c2124" media="(prefers-color-scheme: dark)" />
     <title>Before and after a deployment check | ViewportWitness</title>
+    <meta name="description" content="A real ViewportWitness report on a broken demo page, the fixes, and the passing repeat check." />
+    <link rel="icon" href="/assets/icon-64.png" type="image/png" />
+    <link rel="preload" href="/assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- scripts/generate-example-sample.mjs reuses this style block. -->
     <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #f8fafc;
-        --surface: #ffffff;
-        --ink: #0f172a;
-        --muted: #475569;
-        --border: #cbd5e1;
-        --accent: #0f766e;
-        --accent-soft: #ccfbf1;
-        --accent-ink: #115e59;
-        --fail-bg: #fee2e2;
-        --fail-ink: #991b1b;
-        --pass-bg: #dcfce7;
-        --pass-ink: #166534;
-        --warn-bg: #fef3c7;
-        --warn-ink: #92400e;
-        --code-bg: #f1f5f9;
-        --focus: #0d9488;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #0b1120;
-          --surface: #111827;
-          --ink: #f1f5f9;
-          --muted: #94a3b8;
-          --border: #334155;
-          --accent: #2dd4bf;
-          --accent-soft: #134e4a;
-          --accent-ink: #99f6e4;
-          --fail-bg: #7f1d1d;
-          --fail-ink: #fecaca;
-          --pass-bg: #14532d;
-          --pass-ink: #bbf7d0;
-          --warn-bg: #451a03;
-          --warn-ink: #fde68a;
-          --code-bg: #0f172a;
-          --focus: #2dd4bf;
-        }
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--ink);
-        font: 400 1rem/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-        text-rendering: optimizeLegibility;
-      }
-      ::selection {
-        background: var(--accent-soft);
-        color: var(--accent-ink);
-      }
-      .skip-link {
-        position: absolute;
-        left: -9999px;
-        top: auto;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-      }
-      .skip-link:focus {
-        position: fixed;
-        left: 1rem;
-        top: 1rem;
-        width: auto;
-        height: auto;
-        padding: 0.55rem 0.9rem;
-        background: var(--surface);
-        color: var(--ink);
-        border: 2px solid var(--focus);
-        border-radius: 8px;
-        z-index: 100;
-        font-weight: 600;
-        text-decoration: none;
-      }
-      a {
-        color: var(--accent);
-        text-underline-offset: 3px;
-      }
-      a:hover {
-        opacity: 0.85;
-      }
-      a:focus-visible {
-        outline: 2px solid var(--focus);
-        outline-offset: 2px;
-        border-radius: 4px;
-      }
-      .wrap {
-        max-width: 58rem;
-        margin: 0 auto;
-        padding: 1.25rem 1.25rem 3.5rem;
-      }
-      .site-header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem 1.5rem;
-        padding-bottom: 1.25rem;
-        margin-bottom: 2rem;
-        border-bottom: 1px solid var(--border);
-      }
-      .brand {
-        font-weight: 700;
-        font-size: 1.05rem;
-        letter-spacing: -0.01em;
-        color: var(--ink);
-        text-decoration: none;
-      }
-      .nav {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem;
-        font-size: 0.92rem;
-      }
-      .nav a {
-        color: var(--muted);
-        text-decoration: none;
-        font-weight: 500;
-      }
-      .nav a:hover {
-        color: var(--ink);
-        text-decoration: underline;
-      }
-      h1,
-      h2 {
-        line-height: 1.22;
-        letter-spacing: -0.02em;
-        text-wrap: balance;
-        scroll-margin-top: 1.5rem;
-      }
-      h1 {
-        font-size: clamp(1.7rem, 3.4vw, 2.35rem);
-        margin: 0 0 0.85rem;
-      }
-      h2 {
-        font-size: 1.25rem;
-        margin: 0 0 0.65rem;
-      }
-      p {
-        margin: 0 0 1rem;
-        max-width: 68ch;
-      }
-      .notice {
-        padding: 0.95rem 1.1rem;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        background: var(--warn-bg);
-        color: var(--warn-ink);
-        margin: 1rem 0 1.75rem;
-        max-width: 68ch;
-      }
-      .compare-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
-        gap: 1rem;
-        margin: 1.5rem 0;
-      }
-      .panel {
-        padding: 1.2rem;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--surface);
-      }
-      .panel ul,
-      .panel ol {
-        margin: 0.75rem 0 0;
-        padding-left: 1.25rem;
-      }
-      .panel li {
-        margin-bottom: 0.45rem;
-      }
-      .badge {
-        display: inline-block;
-        padding: 0.18rem 0.6rem;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 700;
-        vertical-align: middle;
-        margin-left: 0.35rem;
-      }
-      .badge-fail {
-        background: var(--fail-bg);
-        color: var(--fail-ink);
-      }
-      .badge-pass {
-        background: var(--pass-bg);
-        color: var(--pass-ink);
-      }
-      .section-block {
-        margin: 2rem 0;
-        padding: 1.2rem;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--surface);
-      }
-      code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.9em;
-        background: var(--code-bg);
-        padding: 0.15rem 0.35rem;
-        border-radius: 5px;
-      }
-      .site-footer {
-        margin-top: 2.5rem;
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--border);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem 1.5rem;
-        font-size: 0.9rem;
-        color: var(--muted);
-      }
+      @font-face{font-family:Archivo;src:url(/assets/fonts/archivo.woff2) format("woff2");font-weight:400 800;font-stretch:100% 125%;font-display:swap}
+      @font-face{font-family:"IBM Plex Mono";src:url(/assets/fonts/ibm-plex-mono.woff2) format("woff2");font-weight:400;font-display:swap}
+      /* Metric-matched stand-ins so nothing moves when the web fonts arrive (or never do). */
+      @font-face{font-family:"Archivo Fallback";src:local("Arial");size-adjust:98.6%;ascent-override:89.1%;descent-override:21.3%;line-gap-override:0%}
+      @font-face{font-family:"Archivo Wide Fallback";src:local("Arial Bold"),local("Arial-BoldMT");size-adjust:116.1%;ascent-override:75.6%;descent-override:18.1%;line-gap-override:0%}
+      :root{color-scheme:light dark;--table:#e7eae8;--sheet:#fff;--ink:#15191c;--ink-2:#525c63;--edge:#6b757b;--hair:#c3cac6;--grease:#c8102e;--on-grease:#fff;--pass:#096b4a;--link:#0067a3;--crop:#00a3b4;--code:#0e1113;--code-ink:#e7eae8;--code-2:#b9c2c7;--code-edge:#2b3136;--on-primary:#fff;--s-1:4px;--s-2:8px;--s-3:16px;--s-4:24px;--s-5:40px;--s-6:64px;--s-7:104px;--sans:Archivo,"Archivo Fallback",system-ui,sans-serif;--wide:Archivo,"Archivo Wide Fallback",system-ui,sans-serif;--mono:"IBM Plex Mono","Courier New",monospace}
+      @media (prefers-color-scheme:dark){:root{--table:#1c2124;--sheet:#15191c;--ink:#e7eae8;--ink-2:#9aa5ab;--edge:#7c868c;--hair:#2f373c;--grease:#ff6b7d;--on-grease:#15191c;--pass:#4fd1a1;--link:#5fb0e8;--on-primary:#15191c}}
+      *{box-sizing:border-box}
+      html{-webkit-text-size-adjust:100%}
+      ::selection{background:var(--ink);color:var(--table)}
+      body{margin:0;background:var(--table);color:var(--ink);font:400 1.0625rem/1.55 var(--sans);text-rendering:optimizeLegibility}
+      a{color:var(--link);text-underline-offset:3px}
+      a:focus-visible,.strip:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+      .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+      .skip-link:focus{position:fixed;left:var(--s-3);top:var(--s-3);width:auto;height:auto;padding:var(--s-2) var(--s-3);background:var(--sheet);color:var(--ink);border:2px solid var(--ink);border-radius:6px;z-index:100;font-weight:700}
+      .sr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+      code,.mono{font-family:var(--mono);font-weight:400}
+      code{font-size:.9em;overflow-wrap:anywhere}
+      h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance;letter-spacing:-.015em;scroll-margin-top:var(--s-4)}
+      h2{font-size:clamp(1.5rem,3.4vw,2.25rem);font-weight:700}
+      h3{font-size:1.1875rem;font-weight:600;letter-spacing:-.005em}
+      p{margin:0 0 var(--s-3);max-width:62ch;text-wrap:pretty}
+      .wrap{max-width:1248px;margin:0 auto;padding:0 var(--s-3)}
+      @media (min-width:768px){.wrap{padding:0 var(--s-4)}}
+      .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);padding:var(--s-2) 0;border-bottom:1px solid var(--hair)}
+      .brand{display:inline-flex;align-items:center;min-height:44px;font-family:var(--wide);font-weight:800;font-stretch:112%;font-size:1.0625rem;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+      .nav{display:flex;flex-wrap:wrap;gap:0 var(--s-4);font-size:.9375rem}
+      .nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);text-decoration:none;font-weight:500}
+      .nav a:hover{color:var(--ink);text-decoration:underline}
+      .lead{margin:0;font-size:clamp(1.125rem,1.6vw,1.25rem);line-height:1.5;color:var(--ink-2);max-width:58ch}
+      .actions{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3)}
+      .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 var(--s-4);border:1px solid var(--ink);border-radius:6px;font-weight:700;text-decoration:none;touch-action:manipulation}
+      .btn-primary{background:var(--ink);color:var(--on-primary)}
+      .btn-primary:hover{opacity:.88}
+      @media (max-width:479px){.btn{flex:1 1 100%}}
+      .note{color:var(--ink-2)}
+      h2+.note{margin-top:var(--s-3)}
+      .run{position:relative}
+      .run-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3);max-width:none;margin:0 0 var(--s-2)}
+      .run-head strong{font-weight:600}
+      .run-head .mono,.swipe{font-size:.875rem;color:var(--ink-2)}
+      .stamp{display:inline-block;padding:2px 12px;border:3px solid currentColor;border-radius:4px;font-family:var(--wide);font-weight:800;font-stretch:125%;font-size:1.75rem;line-height:1.15;letter-spacing:.03em;text-transform:uppercase;transform:rotate(-4deg)}
+      .stamp-fail{color:var(--grease)}
+      .stamp-pass{color:var(--pass)}
+      .strip{display:flex;align-items:flex-end;gap:var(--s-3);margin:0 -10px;padding:10px 10px var(--s-2);overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 10px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+      .frame{flex:none;margin:0;scroll-snap-align:start}
+      .shot{position:relative;display:block;background:#fff;border:1px solid var(--edge);border-radius:2px}
+      .shot::before,.shot::after{content:"";position:absolute;width:12px;height:12px;border:0 solid var(--crop);pointer-events:none}
+      .shot::before{left:-7px;top:-7px;border-width:2px 0 0 2px}
+      .shot::after{right:-7px;bottom:-7px;border-width:0 2px 2px 0}
+      .frame img{display:block;height:230px;width:auto;border-radius:1px}
+      .frame figcaption{margin-top:var(--s-2);font:400 .8125rem/1.3 var(--mono);color:var(--ink-2)}
+      .pin{position:absolute;pointer-events:none}
+      .pin svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#c8102e;stroke-width:3;stroke-linecap:round}
+      .pin b{position:absolute;left:-9px;top:-11px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#c8102e;color:#fff;font:400 .8125rem/1 var(--mono)}
+      @media (prefers-reduced-motion:no-preference){.pin svg{animation:draw .6s cubic-bezier(.2,.7,.2,1) both}@keyframes draw{from{clip-path:inset(-6px 100% -6px -6px)}to{clip-path:inset(-6px)}}}
+      .findings{display:grid;gap:0 var(--s-4);margin:var(--s-4) 0 0;padding:0;list-style:none;counter-reset:f}
+      @media (min-width:900px){.findings{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      .findings li{counter-increment:f;position:relative;padding:var(--s-3) 0 var(--s-3) 34px;border-top:1px solid var(--edge)}
+      .findings li::before{content:counter(f);position:absolute;left:0;top:18px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--grease);color:var(--on-grease);font:400 .8125rem/1 var(--mono)}
+      .findings strong{display:block;font-weight:600;line-height:1.35}
+      .findings code{display:block;margin-top:var(--s-1);color:var(--ink-2);font-size:.8125rem}
+      .site-footer{display:flex;flex-wrap:wrap;gap:0 var(--s-4);margin-top:var(--s-7);padding:var(--s-3) 0 var(--s-5);border-top:1px solid var(--hair);font-size:.9375rem}
+      .site-footer a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2)}
+      @media (forced-colors:active){.shot,.stamp{border-color:CanvasText}}
+      h1{font-family:var(--wide);font-size:clamp(1.875rem,4.6vw,3rem);font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}
+      main{padding-top:var(--s-5)}
+      section{padding-top:var(--s-6)}
+      .intro{display:grid;gap:var(--s-3)}
+      .intro p{margin:0}
+      .run-head h2{margin-right:var(--s-2)}
+      @media (min-width:1280px){.strip{overflow:visible;justify-content:space-between}.frame img{height:274px}.swipe{display:none}}
+      .shot:focus-visible{outline-offset:4px}
+      .findings p{margin:var(--s-2) 0 0;font-size:.9375rem;color:var(--ink-2)}
+      .findings.warn li::before{background:var(--ink-2);color:var(--table)}
+      .nowrap{white-space:nowrap}
+      .files{display:flex;flex-wrap:wrap;gap:0 var(--s-4);max-width:none;margin:var(--s-3) 0 0}
+      .files a{display:inline-flex;align-items:center;min-height:44px}
+      .fixes{margin:var(--s-3) 0 0;padding-left:1.25rem}
+      .fixes li{margin-bottom:var(--s-2);max-width:62ch}
+      .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--s-3) var(--s-4);margin:var(--s-4) 0 0}
+      .facts dt{font-size:.9375rem;color:var(--ink-2)}
+      .facts dd{margin:0;font-weight:600}
+      h2+p{margin-top:var(--s-3)}
+      .end{margin-top:var(--s-6);padding-top:var(--s-4);border-top:3px solid var(--ink)}
     </style>
+    <script src="/assets/site.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
     <div class="wrap">
       <header class="site-header">
-        <a class="brand" href="/agents">ViewportWitness</a>
+        <a class="brand" href="/agents" translate="no">ViewportWitness</a>
         <nav class="nav" aria-label="Primary">
-          <a href="/agents">Overview</a>
           <a href="/quickstart">Quickstart</a>
-          <a href="/samples/example/">Example Report</a>
-          <a href="proof.json">Proof JSON</a>
+          <a href="/samples/example/">example.com report</a>
+          <a href="/agents#tools">Pricing</a>
         </nav>
       </header>
       <main id="main">
-        <h1>Catch a broken release, then verify the fix</h1>
-        <p class="notice">
-          <strong>Synthetic demonstration, not customer evidence.</strong> These are real Chromium
-          captures and reports from a fictional product page. The test supplies local HTML through
-          an isolated transport; it does not scan the real Example Domain website. No on-chain
-          payment, funded wallet, or production API call was used.
-        </p>
-
-        <div class="compare-grid">
-          <section class="panel" aria-labelledby="before-heading">
-            <h2 id="before-heading">Before: <span class="badge badge-fail">FAIL</span></h2>
-            <p>
-              The first release has a fixed-width hero that overflows both phone views, a button
-              without an accessible name, and a JavaScript initialization error. The report found
-              eight blocking observations across the three views, representing three problem types.
-            </p>
-            <ul>
-              <li><a href="broken/phonePortrait.png">Broken phone portrait (375 × 812)</a></li>
-              <li><a href="broken/phoneLandscape.png">Broken phone landscape (812 × 375)</a></li>
-              <li><a href="broken/desktop.png">Broken desktop (1440 × 900)</a></li>
-              <li>
-                <a href="broken/report.md">Findings and suggested fixes</a> ·
-                <a href="broken/report.json">Full JSON report</a>
-              </li>
-            </ul>
-          </section>
-
-          <section class="panel" aria-labelledby="after-heading">
-            <h2 id="after-heading">After: <span class="badge badge-pass">PASS</span></h2>
-            <p>
-              The repeat check found zero blocking issues, zero warnings, and no overflow in any
-              view. This is evidence for this fixture at one point in time; it is not a guarantee
-              about other pages or interactions.
-            </p>
-            <ul>
-              <li><a href="fixed/phonePortrait.png">Fixed phone portrait (375 × 812)</a></li>
-              <li><a href="fixed/phoneLandscape.png">Fixed phone landscape (812 × 375)</a></li>
-              <li><a href="fixed/desktop.png">Fixed desktop (1440 × 900)</a></li>
-              <li>
-                <a href="fixed/report.md">Repeat-check result</a> ·
-                <a href="fixed/report.json">Full JSON report</a>
-              </li>
-            </ul>
-          </section>
+        <div class="intro">
+          <h1>One release, checked twice</h1>
+          <p class="lead">
+            The first check found three problems. We fixed them and ran it again. Every
+            screenshot and finding below comes from the two saved reports.
+          </p>
+          <p class="note">
+            <strong>Synthetic demonstration, not customer evidence.</strong> We built the page to
+            break. The browser captures are real; no payment was made.
+          </p>
         </div>
 
-        <section class="panel" aria-labelledby="changes-heading">
-          <h2 id="changes-heading">What changed between checks</h2>
-          <ol>
-            <li>Removed the fixed minimum width and let plan cards wrap cleanly.</li>
-            <li>Added an accessible button label and an explicit email label.</li>
-            <li>Removed the demonstrated JavaScript initialization failure.</li>
+        <section aria-labelledby="before-heading">
+          <div class="run-head">
+            <h2 id="before-heading">First check</h2>
+            <span class="stamp stamp-fail">Fail</span>
+            <span class="mono">8 blocking issues, 3 viewports</span>
+            <span class="swipe" aria-hidden="true">Swipe for all three</span>
+          </div>
+          <div class="strip" role="region" aria-label="Failing run: three screenshots, scroll sideways" tabindex="0">
+            <figure class="frame">
+              <a class="shot" href="broken/phonePortrait.png"><img src="broken/phonePortrait.png" width="375" height="812" alt="Demo page at 375 by 812: the intro card runs off the right edge and the Starter button has no label." /><span class="pin" style="left:66%;top:32%;width:33%;height:27%" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M70 4C40 -3 6 12 2 46C-2 82 28 101 55 98C86 95 102 70 97 42C92 14 66 0 38 7"/></svg><b>1</b></span><span class="pin" style="left:10%;top:90%;width:23%;height:9%" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M70 4C40 -3 6 12 2 46C-2 82 28 101 55 98C86 95 102 70 97 42C92 14 66 0 38 7"/></svg><b>2</b></span></a>
+              <figcaption>375x812</figcaption>
+            </figure>
+            <figure class="frame">
+              <a class="shot" href="broken/phoneLandscape.png"><img src="broken/phoneLandscape.png" width="812" height="375" alt="Demo page at 812 by 375: the intro card is cut off at the right edge." /><span class="pin" style="left:82%;top:58%;width:17%;height:40%" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M70 4C40 -3 6 12 2 46C-2 82 28 101 55 98C86 95 102 70 97 42C92 14 66 0 38 7"/></svg><b>1</b></span></a>
+              <figcaption>812x375</figcaption>
+            </figure>
+            <figure class="frame">
+              <a class="shot" href="broken/desktop.png"><img src="broken/desktop.png" width="1440" height="900" alt="Demo page at 1440 by 900: the Starter plan button is an empty blue square." /><span class="pin" style="left:16.6%;top:68.6%;width:9%;height:10%" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M70 4C40 -3 6 12 2 46C-2 82 28 101 55 98C86 95 102 70 97 42C92 14 66 0 38 7"/></svg><b>2</b></span></a>
+              <figcaption>1440x900</figcaption>
+            </figure>
+          </div>
+          <ol class="findings" aria-label="What the first check found">
+            <li>
+              <strong>Content runs off the screen on both phone views.</strong>
+              <code translate="no">responsive-layout</code>
+              <p>Suggested fix: look for fixed widths, large margins or nowrap; prefer max-width: 100% and wrapping layouts.</p>
+            </li>
+            <li>
+              <strong>A button has no name a screen reader can read.</strong>
+              <code translate="no">accessibility:button-name</code>
+              <p>Suggested fix: give each button a short visible label or an aria-label that describes its action.</p>
+            </li>
+            <li>
+              <strong>The page logged a JavaScript error in every view.</strong>
+              <code translate="no">console-errors</code>
+              <p>Suggested fix: start with the first console error, correct its script or data, and rerun the check.</p>
+            </li>
+          </ol>
+          <p class="files">
+            <a href="broken/report.json" data-event="cta_click" data-item="demo_broken_json">Full JSON report</a>
+            <a href="broken/report.md">Same report as text</a>
+          </p>
+        </section>
+
+        <section aria-labelledby="changes-heading">
+          <h2 id="changes-heading">What was fixed</h2>
+          <ol class="fixes">
+            <li>Removed the fixed minimum width and let the plan cards wrap.</li>
+            <li>Added a button label and an email label.</li>
+            <li>Removed the script that failed on load.</li>
           </ol>
         </section>
 
-        <section class="section-block" aria-labelledby="workflow-heading">
-          <h2 id="workflow-heading">The buyer workflow tested</h2>
-          <p>
-            Discovery, an unpaid quote, explicit bounded authorization through the real Base x402
-            SDK, accepted jobs, asynchronous polling, browser reports, and resuming without another
-            authorization. Two cryptographic signatures were verified locally; payment acceptance
-            was simulated and no funds moved.
+        <section aria-labelledby="after-heading">
+          <div class="run-head">
+            <h2 id="after-heading">Second check</h2>
+            <span class="stamp stamp-pass">Pass</span>
+            <span class="mono">0 blocking issues, 0 warnings</span>
+          </div>
+          <div class="strip" role="region" aria-label="Passing run: three screenshots, scroll sideways" tabindex="0">
+              <figure class="frame">
+                <a class="shot" href="fixed/phonePortrait.png"><img src="fixed/phonePortrait.png" width="375" height="812" alt="Fixed demo page at 375 by 812: the card fits and every button is labelled." loading="lazy" /></a>
+                <figcaption>375x812</figcaption>
+              </figure>
+              <figure class="frame">
+                <a class="shot" href="fixed/phoneLandscape.png"><img src="fixed/phoneLandscape.png" width="812" height="375" alt="Fixed demo page at 812 by 375: the card fits." loading="lazy" /></a>
+                <figcaption>812x375</figcaption>
+              </figure>
+              <figure class="frame">
+                <a class="shot" href="fixed/desktop.png"><img src="fixed/desktop.png" width="1440" height="900" alt="Fixed demo page at 1440 by 900: both plan buttons are labelled." loading="lazy" /></a>
+                <figcaption>1440x900</figcaption>
+              </figure>
+          </div>
+          <p class="files">
+            <a href="fixed/report.json" data-event="cta_click" data-item="demo_fixed_json">Full JSON report</a>
+            <a href="fixed/report.md">Same report as text</a>
           </p>
-          <p>
-            <a href="proof.json">Read the proof and limitations</a>. Run the same isolated
-            demonstration from a development checkout with <code>npm run demo:buyer</code>.
+          <p class="note">
+            PASS means the checks that ran found no blocking issue on this page at this moment. It
+            is not a guarantee about other pages or interactions.
           </p>
         </section>
 
-        <section class="section-block" aria-labelledby="try-heading">
-          <h2 id="try-heading">Try your deployment</h2>
+        <section aria-labelledby="proof-heading">
+          <h2 id="proof-heading">How this demo was made</h2>
           <p>
-            One standard public-page check costs $0.08 USDC.
-            <a href="https://github.com/Baffles78/viewport-witness/blob/main/docs/QUICKSTART.md"
-              >Start with an unpaid one-command preview</a
-            >
-            or open the <a href="/quickstart">interactive quickstart</a>. An existing signing-capable
-            wallet and explicit spending approval are needed for execution. Public HTTPS pages only.
+            The whole buyer path ran on one machine: quote, spending approval through the Base x402
+            SDK, job, polling and report. Two signatures were checked locally, payment acceptance
+            was simulated, and no funds moved. The page was served from local HTML, not from the
+            real Example Domain website named in the reports.
           </p>
+          <p>
+            <a href="proof.json">Read the proof and its limits</a>. To run it yourself from a
+            checkout: <code class="nowrap">npm run demo:buyer</code>
+          </p>
+        </section>
+
+        <section class="end" aria-labelledby="try-heading">
+          <h2 id="try-heading">Check your own page</h2>
+          <p>
+            $0.08 a page in USDC, no account. Public HTTPS pages only. The first two steps are free
+            and need no wallet: a readiness test of your page, then the price.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/quickstart" data-event="cta_click" data-item="demo_quickstart">Run your first check</a>
+          </div>
         </section>
       </main>
       <footer class="site-footer">

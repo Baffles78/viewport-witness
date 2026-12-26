@@ -4,9 +4,13 @@ Version 1, 20 December 2026. Scope: the human pages, `/agents` (`agents.html`), 
 
 Today `agents.html` uses slate and teal tokens (`#0f172a`, `#0f766e`, `#2dd4bf`), the stock Tailwind palette. This file replaces that look.
 
-## Status, 21 December 2026
+## Status, 22 December 2026
 
-`/agents` and `/quickstart` now use the tokens, spacing and contact-strip pattern below, as a light refresh: system font stacks (the CSP still blocks web fonts, so Archivo and Plex Mono are not loaded yet), no scripts beyond GA4, install blocks stacked instead of tabbed, no copy buttons. The strip uses the real release-demo captures with CSS finding rings; the stamp words come from `samples/release-demo/proof.json`. The samples keep their older styling for now. Owner direction (21 December): the human side is secondary to the agent-facing machine surfaces, so the CSP and font work below stays optional.
+All four pages follow this file: self-hosted Archivo and IBM Plex Mono, contact strips, stamps, install tabs, copy buttons and "You should see" output. The sample pages are generated: edit `examples/release-demo/index.template.html` (its style block also serves `/samples/example/`) or `scripts/generate-example-sample.mjs`, never `samples/`. The screenshots stay PNG because they are the report's own files and all six on `/agents` total about 165 KB.
+
+The shared behaviour lives in `assets/site.js` (copy, tabs, counts) and is served by `src/api/routes/site-assets.ts`. `tests/public-pages.e2e.ts` holds the pages to axe, overflow and console checks at the three product viewports in both schemes, under the real nginx policy.
+
+**Launch-check slot.** `agents.html` has a `launch-check:slot` comment after the price table. The link to `/launch-check` goes there, rendered only when `LAUNCH_CHECK_ENABLED` is on, with `data-event="cta_click" data-item="launch_check"`.
 
 ## Direction: The Contact Sheet
 
@@ -70,7 +74,7 @@ Rules:
 
 - Mobile first. Validate every page at the product's own three viewports from `VIEWPORTS` in `src/types.ts`: phone portrait 375x812, phone landscape 812x375, desktop 1440x900. Add 768px as an extra layout breakpoint for tablets; it doesn't replace any of the three. Frame captions show whatever size the report actually used. Max width 1200px.
 - **Contact strip.** Three frames in a row on desktop, sized to their real aspect ratios so they line up on the bottom edge. On phones they become a native horizontal scroll-snap strip with visible frame numbers, which works with no script. Next/previous buttons are added by script only when scripting is allowed; until then, frame numbers are in-page links (`#frame-1` …) that jump to each frame.
-- `/agents` order: hero (h1, one sentence, contact strip, "Run the free preview" + "Read the quickstart") → what a run returns (an annotated sample report) → choose a tool by intent (a table of the six tools: what it answers, price, sample call) → install for Claude Code / Codex / Cursor (tabs) → machine-readable discovery links → footer.
+- `/agents` order: hero (h1, one sentence, contact strip, "Run your first check" + "See a real report") → the fixed run with its PASS stamp → what the agent reads (a shortened report) → choose a tool by intent (a table of the six tools: what it answers, price, when to use it) → how paying works → install for Claude Code / Codex / Cursor (tabs) and a prompt to paste → machine-readable discovery links → footer.
 - `/quickstart`: numbered steps (it is a real sequence), each with one command block and the expected output under it.
 - Samples: the report fills the page. A slim header names the sample and links back to `/agents`.
 - Text is left-aligned. Frames align to a 12-column grid with crop marks at the corners.
@@ -93,13 +97,24 @@ Rules:
 
 ## Content Security Policy
 
-The live policy for these HTML routes (`deploy/nginx/qa.honeygate.app.conf`) is `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'`, plus the Google Analytics 4 sources: one hashed inline bootstrap and `https://*.googletagmanager.com` in `script-src`, and Google Analytics hosts in `connect-src` and `img-src`. It blocks web fonts and every other script.
+nginx (`deploy/nginx/qa.honeygate.app.conf`) sends one policy to `/agents`, `/quickstart` and `/samples/{example,release-demo}/` only. It allows inline styles, fonts, images and external scripts from this origin, the Google Analytics 4 sources with one hashed inline bootstrap, and the Cloudflare beacon. Every other route keeps `default-src 'none'`; `tests/ga4.test.ts` checks both.
 
 - Google Analytics 4 is the one owner-approved third-party script. It loads async just before `</body>` only while `GA4_MEASUREMENT_ID` (`src/public.ts`) is set, so it adds no render-blocking resource or layout shift. Its inline bootstrap text is fixed (`src/ga4.ts`); changing it changes the CSP hash.
+- Page script goes in `assets/site.js`, never inline. Pages must still work without it: stacked install sections, selectable commands, system fonts.
 
-- Baseline that works under the current policy: system font fallbacks, stacked install sections, commands in selectable `<pre>` blocks with no copy script.
-- The full design needs a route-scoped change for `/agents`, `/quickstart` and `/samples/{example,release-demo}/` only: add `font-src 'self'` and `script-src 'self'` (external files, no other inline script, no other third-party origins). Other routes keep `default-src 'none'`.
-- That CSP change is a security change: it ships in its own reviewed commit with a test that the machine routes' headers are unchanged.
+## Counting the path to a paid check
+
+`assets/site.js` sends these to Google Analytics when its tag is present (live host, no `?tracking` opt-out). `content_type` is the page path and `content_id` the fixed label, both standard GA4 dimensions.
+
+| Event | Sent when | `content_id` |
+| --- | --- | --- |
+| `cta_click` | A link with `data-event="cta_click"` is clicked | `hero_quickstart`, `hero_sample`, `pay_quickstart`, `payment_guide`, ... |
+| `pricing_view` | The price table comes into view | `tools` |
+| `install_copy` | An MCP install command is copied | `claude_code`, `codex`, `cursor` |
+| `command_copy` | A quickstart command or the agent prompt is copied | `doctor`, `preview`, `pay`, `compare`, `agent_prompt` |
+| `pay_step_view` | Step 3 of the quickstart comes into view | `pay` |
+
+What happens after the copy (MCP connect, first call, payment attempt, paid job) is counted on the server: see `demand.agentFunnel` in `docs/AGENT-DISCOVERY-AUDIT-20261221.md`. Never send typed, copied or selected text.
 
 ## Motion
 

@@ -44,7 +44,14 @@ def run(*command, timeout=10):
 
 
 def relay_config(config):
-    return re.findall(rb"^\s*proxy_pass\s+(\S+);", config, re.M) == [b"http://127.0.0.1:3403"]
+    upstreams = re.findall(rb"^\s*proxy_pass\s+(\S+);", config, re.M)
+    relay = b"http://127.0.0.1:3403"
+    if upstreams == [relay]:
+        # Installed vhosts from before the dedicated webhook route.
+        return b"location = /launch-check/stripe/webhook" not in config
+    webhook = re.search(rb"location = /launch-check/stripe/webhook\s*\{([^{}]*)\}", config)
+    return (upstreams == [relay, relay] and webhook is not None
+            and re.search(rb"^\s*proxy_pass\s+http://127\.0\.0\.1:3403;", webhook[1], re.M) is not None)
 
 
 def relay_on_disk():
@@ -291,9 +298,9 @@ async def operate(command, sha):
     plan = trusted_json(STATE / "approved" / (sha + ".json"))
     if (plan.get("candidate") != sha or plan.get("previous") != active["sha"] or plan.get("previousImage") != active["image"]
             or not isinstance(plan.get("independentReview"), str) or not plan["independentReview"].strip()
-            or not re.fullmatch(r"[a-f0-9]{64}", plan.get("schemaSha256", ""))):
+            or not isinstance(plan.get("schemaSha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", plan["schemaSha256"])):
         raise RuntimeError("The recorded release review does not match these two commits.")
-    if not re.fullmatch(r"[a-f0-9]{64}", plan.get("migratedSchemaSha256", "")):
+    if not isinstance(plan.get("migratedSchemaSha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", plan["migratedSchemaSha256"]):
         # Equal to schemaSha256 when the candidate does not change the schema.
         raise RuntimeError("The plan must record the schema hash expected after the candidate has migrated the volume.")
     if plan.get("image") != await asyncio.to_thread(DockerBackend.image_for, sha):

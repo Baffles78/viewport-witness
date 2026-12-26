@@ -158,11 +158,14 @@ export interface LayoutDetails {
 export interface ViewportResult {
   captureReadiness?: CaptureReadiness
   scanCoverage?: import('./report-coverage.js').ScanCoverage
+  passiveOmissions?: import('./report-coverage.js').PassiveOmissions
   javascriptErrorCount?: number
   annotations?: import('./worker/annotations.js').ScreenshotAnnotations
   viewport: Viewport
   dimensions: ViewportDimensions
   loadStatus: 'success' | 'timeout' | 'error'
+  httpStatus?: number | null
+  targetMismatch?: import('./target-match.js').TargetMismatch
   loadTimeMs: number
   finalUrl: string
   redirectCount: number
@@ -320,8 +323,10 @@ export interface JobRecord {
   settlementTx?: string | null | undefined
   settlementNote?: string | null | undefined
   paymentProof?: string | null | undefined
-  /** Epoch ms after which the stored payment authorization can no longer settle. */
+  /** Latest time the service may dispatch this payment, with a safety margin. */
   settleDeadline?: number | null | undefined
+  /** The verified authorization's own expiry in epoch ms, when supplied by the payment rail. */
+  authorizationExpiresAt?: number | null | undefined
   /** SHA-256 of the exact report text a paid check wrote; delivery serves only those bytes. */
   reportDigest?: string | null | undefined
 }

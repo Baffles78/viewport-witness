@@ -1,5 +1,7 @@
 import crypto from 'crypto'
-import { chromium, type Browser } from 'playwright'
+import type { Browser } from 'playwright'
+import { isSandboxed, launchWorkerBrowser, type BrowserSandboxMode, type LaunchBrowserOptions } from './launch-browser-options.js'
+import { markServed, retriesTimeout, takeFairly } from './fair-queue.js'
 import type { JobStore } from '../db.js'
 import type { QAReport, Viewport, ViewportResult, StoredReport } from '../types.js'
 import { captureReadinessFor, unreadyViewports } from './capture-readiness.js'
@@ -16,12 +18,10 @@ import { runBoundedWebAnalysis } from '../web-analysis-runner.js'
 import { persistReport, serializeReport } from './report-file.js'
 import { SecondaryArchive } from './secondary-archive.js'
 import { finishCheck, refuseExpiredStart, type JobSettlement } from '../payment/settlement.js'
-
 interface QueueItem {
   jobId: string
   paymentMode: string
 }
-
 export class WorkerRunner {
   private queue: QueueItem[] = []
   private processing = false
@@ -31,6 +31,8 @@ export class WorkerRunner {
   private shuttingDown = false
   private currentJobId: string | null = null
   private currentAbortController: AbortController | null = null
+  private readonly lastServed = new Map<string, number>()
+  private turn = 0
 
   constructor(
     private readonly store: JobStore,
@@ -39,6 +41,8 @@ export class WorkerRunner {
     private readonly paymentMode: string,
     archive: ArchiveManager | null = null,
     private readonly settlement: JobSettlement | null = null,
+    private readonly ownerBrowser: LaunchBrowserOptions | null = null,
+    private readonly sandbox: BrowserSandboxMode = 'auto',
   ) {
     this.secondaryArchive = new SecondaryArchive(archive)
   }
@@ -49,24 +53,14 @@ export class WorkerRunner {
     const recoverable = this.store.listJobsByStatuses(['queued', 'running', 'retryable'])
     for (const job of recoverable) {
       if (job.status === 'running') this.store.markJobRetryable(job.id)
-      this.queue.push({ jobId: job.id, paymentMode: this.paymentMode })
+      if (!this.ownerBrowser) this.queue.push({ jobId: job.id, paymentMode: this.paymentMode })
     }
     if (this.queue.length > 0) void this.processNext()
   }
 
   private async ensureBrowser(): Promise<void> {
     if (this.browser?.isConnected() || this.shuttingDown) return
-    this.browserLaunch ??= chromium.launch({
-      headless: true,
-      timeout: 15_000,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-first-run',
-      ],
-    })
+    this.browserLaunch ??= launchWorkerBrowser(this.ownerBrowser, this.sandbox)
     const launch = this.browserLaunch
     try {
       const browser = await launch
@@ -80,8 +74,7 @@ export class WorkerRunner {
     }
   }
 
-  // The existing queue sweep attempts recovery even when the browser is not
-  // ready. Do not consume durable queued jobs before the replacement connects.
+  // Keep durable jobs queued until a replacement browser connects.
   private async recoverBrowser(): Promise<void> {
     if (this.browserLaunch || this.shuttingDown) return
     try {
@@ -126,6 +119,11 @@ export class WorkerRunner {
     }
   }
 
+  /** Whether the running browser has the Chromium sandbox; shown on /ready. */
+  browserSandbox(): 'on' | 'off' | 'unknown' {
+    return this.browser ? (isSandboxed(this.browser) ? 'on' : 'off') : 'unknown'
+  }
+
   isHealthy(): boolean {
     return !this.shuttingDown && this.browser?.isConnected() === true
   }
@@ -148,7 +146,7 @@ export class WorkerRunner {
     }
 
     this.processing = true
-    const item = this.queue.shift()
+    const item = takeFairly(this.queue, this.lastServed, (id) => this.store.getJob(id)?.customerId ?? null)
     if (!item) {
       this.processing = false
       return
@@ -156,6 +154,7 @@ export class WorkerRunner {
 
     try {
       this.currentJobId = item.jobId
+      markServed(this.lastServed, this.store.getJob(item.jobId)?.customerId ?? null, this.turn++)
       await this.runJobWithTimeout(item)
     } catch (err: unknown) {
       const msg = (err as Error).message ?? 'unknown error'
@@ -178,15 +177,13 @@ export class WorkerRunner {
     }
   }
 
-  /**
-   * Pick up durable queued work that is not in memory, for example a payment an
-   * operator reconciled as settled while the service was running.
-   */
+  // Pick up durable agent API jobs that are outside the in-memory queue.
   recoverQueuedJobs(): number {
     if (!this.isHealthy()) {
       void this.recoverBrowser()
       return 0
     }
+    if (this.ownerBrowser) return 0
     let added = 0
     for (const job of this.store.listJobsByStatuses(['queued'])) {
       if (this.currentJobId === job.id || this.queue.some((item) => item.jobId === job.id)) continue
@@ -263,7 +260,7 @@ export class WorkerRunner {
         }
         const retryable = this.store.getJob(item.jobId)
         if (msg === 'job_timeout' && !this.shuttingDown && retryable?.status === 'retryable') {
-          if (retryable.retryCount <= 1) {
+          if (retriesTimeout(job, retryable.retryCount)) {
             this.queue.push(item)
           } else {
             this.store.updateJobStatus(item.jobId, 'failed', {
@@ -319,6 +316,7 @@ export class WorkerRunner {
       signal,
       checks,
       2,
+      this.ownerBrowser ? new URL(job.url).origin : undefined,
     )
     // A paid check where no viewport ran at all did none of the work: fail it so it is not charged.
     if (job.settlementState === 'authorized' && Object.keys(viewportResults).length === 0) throw new Error('no_viewport_completed')
@@ -370,6 +368,7 @@ export class WorkerRunner {
       const publicResult: Partial<InternalViewportResult> = { ...result }
       delete publicResult.screenshotPath
       delete publicResult.visibleSelectorCount
+      delete publicResult.networkSettled
       publicViewportResults[viewport] = publicResult as ViewportResult
     }
 
@@ -410,7 +409,7 @@ export class WorkerRunner {
       const summary = summarizeAssertions(publicViewportResults)
       reportObj.assertions = summary
       const { failed } = summary
-      if (failed > 0) {
+      if (failed > 0 && reportObj.status !== 'INCONCLUSIVE') {
         reportObj.status = 'FAIL'
         reportObj.verdict = buildVerdict('FAIL', publicViewportResults)
         reportObj.verdict.blockingIssues += failed

@@ -1,4 +1,5 @@
 import { coverageFindings, hasLimitedScan } from './report-coverage.js'
+import { hasTargetMismatch } from './target-match.js'
 import type { QAReport, Viewport } from './types.js'
 
 export type AgentDecision = 'safe_to_ship' | 'failed' | 'review' | 'inconclusive'
@@ -64,6 +65,7 @@ function checkEvidenceBound(viewports: QAReport['viewports']): boolean {
       return (
         result?.loadStatus === 'success' &&
         !hasLimitedScan(result) &&
+        !hasTargetMismatch(result) &&
         result?.accessibility?.completed === true &&
         result?.layoutObservation === 'measured'
       )

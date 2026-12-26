@@ -3,7 +3,7 @@
 Markdown extraction and web release gate jobs retain the submitted public URL and generated report for the same seven-day period as browser QA. The service does not accept caller-supplied HTML, cookies, credentials, or custom headers. Extracted public page text may appear in the Markdown report; security evidence is bounded and response bodies are not stored separately.
 
 This policy describes how the ViewportWitness service handles data submitted to it, and how the
-website's human-readable pages use Google Analytics 4.
+website's human-readable pages use Google Analytics 4 and Cloudflare Web Analytics.
 
 Last updated: December 2026.
 
@@ -14,12 +14,15 @@ This section covers only the human-readable web pages: `/agents`, `/quickstart`,
 elsewhere in this policy are unchanged: they still add no cookies, fingerprints, raw referrer URLs
 or request IPs.
 
-- **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages and
-  which pages are read. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
+- **What it does.** Google Analytics 4, provided by Google LLC, measures visits to these pages,
+  which pages are read, whether the pricing and payment steps come into view, which marked links are
+  clicked and which commands are copied. Each count carries a fixed label we wrote, such as
+  `install_copy` and `codex`, never the text you copy, select or type. It sets first-party cookies (`_ga` and `_ga_<id>`) that last up to 2 years.
 - **Cookieless in the EEA, UK, Switzerland and nearby territories, and with Global Privacy
   Control.** Google Consent Mode v2 still loads the tag for these visitors, but Google sets no
   analytics cookies and stores no identifiers for them. Google still receives a basic cookieless
-  page-view signal: the page address with no query string and browser details. The IP address is
+  page-view signal and the counts above: the page address with no query string, the fixed label and
+  browser details. The IP address is
   used in transit and not stored.
 - **No advertising.** Advertising features, ad personalisation and Google signals are off, ad
   storage is denied everywhere, and the data is not used for ads.
@@ -29,7 +32,7 @@ or request IPs.
 - **Where it runs.** Only on the public pages listed above, and only on qa.honeygate.app; local
   and self-hosted copies of the service do not load it. It is never loaded on API, JSON,
   Markdown or text responses, the MCP or x402 payment endpoints, report pages, or `/privacy` and
-  `/terms`. The service has no account, admin or checkout pages.
+  `/terms`. Launch Check also uses first-party counters without GA4.
 - **How to opt out.** Adding `?tracking=off` to a page address (for example
   `/quickstart?tracking=off`) serves that page without the Google Analytics tag, so nothing is sent
   to Google for that page view. The Google Analytics opt-out browser add-on
@@ -37,6 +40,13 @@ or request IPs.
   Global Privacy Control signal is honoured: no analytics cookies are set and no identifiers are stored,
   but the basic cookieless page-view signal described above is still sent. You can also block or
   clear cookies in your browser.
+
+## Website analytics (Cloudflare Web Analytics)
+
+Cloudflare, which already delivers qa.honeygate.app, may add its Web Analytics script to the same
+human-readable pages. It measures page views and page-load performance, and Cloudflare states that it
+uses no cookies or local storage and does not fingerprint visitors. `?tracking=off` controls only the
+Google Analytics tag above, not this script; a content blocker stops it.
 
 ## Data we process
 
@@ -107,6 +117,12 @@ backups can retain copies for their separate recovery lifecycle described below.
 Job records, screenshots, and reports are retained on the active service volume for seven days by default, then deleted. A configurable storage ceiling triggers oldest-first cleanup before the seven-day period if disk space is exhausted. Infrastructure backups or provider snapshots may retain encrypted or access-controlled copies for their own backup lifecycle; they are not available through the service API.
 
 Anonymous daily counters retain up to 30 UTC day buckets including today. Older counters are pruned on tracked requests and by the existing hourly cleanup while the service runs. Job source/mode labels expire with their job records.
+
+## Launch Check
+
+Launch Check stores the verified site address, order and payment references, and the report needed to deliver the service. Your browser gets a cookie scoped to your order so it can open your report and request a refund. Checkout is hosted by Stripe, which processes card and billing details. Viewport Witness receives payment status and references from Stripe.
+
+If you join the pilot waitlist, we use your email address to contact you about future availability. The active list keeps the email and signup date for up to 90 days.
 
 ## Service providers and data chains
 

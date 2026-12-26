@@ -67,15 +67,6 @@ export function ga4Allowed(req: Pick<Request, 'query' | 'get'>): boolean {
   return requestHost(req) === GA4_HOST && !ga4OptedOut(req)
 }
 
-// CSP sources added to a public HTML page policy only while a valid ID is set.
-export function ga4CspSources(id: string = GA4_MEASUREMENT_ID): string {
-  return validGa4Id(id)
-    ? `; script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com` +
-        '; connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com' +
-        '; img-src https://*.google-analytics.com https://*.googletagmanager.com'
-    : ''
-}
-
 // Serve a fixed public HTML file unchanged, or with the tag before </body> when the ID is set,
 // the request is for the live host and the visitor has not used the ?tracking opt-out.
 export function sendPublicHtml(

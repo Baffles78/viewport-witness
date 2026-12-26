@@ -7,6 +7,7 @@ import { createReportFeedbackRouter } from './routes/report-feedback.js'
 import express, { type Express, type Request, type Response, type NextFunction } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import { createInfoRouter } from './routes/info.js'
+import { createSiteAssetsRouter } from './routes/site-assets.js'
 import { TRUSTED_PROXIES } from './trust-proxy.js'
 import { createFeedbackRouter } from './routes/feedback.js'
 import { feedbackDiscovery } from './feedback-discovery.js'
@@ -26,6 +27,8 @@ import {
 import { createPaymentMiddleware, PAID_ROUTE_DESCRIPTIONS } from '../payment/index.js'
 import { growthMiddleware, growthErrorObserver } from '../growth.js'
 import { createHistoryRouter } from './routes/history.js'
+import { createLaunchCheckRouter } from './routes/launch-check.js'
+import type { LaunchRuntime } from '../launch-check/runtime.js'
 import type { ArchiveManager } from '../archive.js'
 
 export function createApp(
@@ -33,9 +36,11 @@ export function createApp(
   runner: WorkerRunner,
   cfg: Config,
   archive: ArchiveManager | null = null,
+  launch: LaunchRuntime | null = null,
 ): Express {
   store.demand?.configure(demandLimits(cfg))
   const app = express()
+  app.disable('x-powered-by')
 
   // Trusted reverse-proxy peers; see src/api/trust-proxy.ts.
   app.set('trust proxy', TRUSTED_PROXIES)
@@ -46,11 +51,9 @@ export function createApp(
   // Attach anonymous observation before parsing so rejected bodies are observable.
   app.use(growthMiddleware(store, cfg.PAYMENT_MODE))
   app.use(createFeedbackRouter(store, cfg))
+  if (launch) app.use(createLaunchCheckRouter(launch, store))
   // Body parsing - strict 10KB limit
   app.use(express.json({ limit: '10kb' }))
-
-  // Disable x-powered-by header
-  app.disable('x-powered-by')
 
   // Request ID injection
   app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -182,6 +185,7 @@ export function createApp(
   const infoRouter = createInfoRouter(store, runner, cfg)
   app.use(createDeploymentGuideRouter(store, cfg))
   app.use(infoRouter)
+  app.use(createSiteAssetsRouter())
   app.use(createReleaseBriefSampleRouter())
 
   app.use(createMcpRouter(store, runner, cfg))

@@ -1,4 +1,5 @@
 import { hasLimitedScan } from '../report-coverage.js'
+import { hasTargetMismatch } from '../target-match.js'
 import type { AssertionResult, QAReport, Viewport, ViewportResult } from '../types.js'
 
 export function coverageAssertions(
@@ -25,7 +26,10 @@ export function summarizeAssertions(
   let failed = 0
   let unavailable = 0
   for (const [viewport, result] of Object.entries(viewports) as Array<[Viewport, ViewportResult]>) {
-    const viewportAssertions = coverageAssertions(result.assertions ?? [], hasLimitedScan(result))
+    const viewportAssertions = coverageAssertions(
+      result.assertions ?? [],
+      hasLimitedScan(result) || hasTargetMismatch(result),
+    )
     results[viewport] = viewportAssertions
     passed += viewportAssertions.filter(
       (assertion) => assertion.passed && assertion.measured !== false,

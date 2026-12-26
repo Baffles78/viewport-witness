@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GA4_INLINE_SCRIPT,
   GA4_INLINE_SCRIPT_HASH,
-  ga4CspSources,
   ga4Tag,
   withGa4,
 } from '../src/ga4.js'
@@ -29,8 +28,7 @@ describe('Google Analytics 4 tag', () => {
   it('is inert when the measurement ID is empty', async () => {
     expect(GA4_MEASUREMENT_ID).toBe('')
     expect(ga4Tag()).toBe('')
-    expect(ga4CspSources()).toBe('')
-    expect(deploymentGuideHtml(deploymentGuide())).not.toContain('<script')
+    expect(deploymentGuideHtml(deploymentGuide()).replace('<script src="/assets/site.js" defer></script>', '')).not.toContain('<script')
     const { port } = await startServer(makeConfig())
     for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
       const { text } = await getWithHost(port, path, 'qa.honeygate.app')
@@ -121,17 +119,55 @@ describe('Google Analytics 4 tag', () => {
     const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8')
     const pageCsp = conf.match(/~\^\/\(\?:quickstart\|agents[^\n]*"([^"]+)";/)?.[1] ?? ''
     expect(pageCsp).toContain(
-      `script-src ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com;`,
+      `script-src 'self' ${GA4_INLINE_SCRIPT_HASH} https://*.googletagmanager.com https://static.cloudflareinsights.com;`,
     )
     expect(pageCsp).toContain(
-      'connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;',
+      "connect-src 'self' https://cloudflareinsights.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;",
     )
     expect(pageCsp).toContain(
       "img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com;",
     )
+    expect(pageCsp).toContain("font-src 'self';")
     expect(pageCsp).not.toContain('unsafe-eval')
     expect(pageCsp).not.toMatch(/script-src[^;]*unsafe-inline/)
     // Machine routes keep the strict policy with no Google sources.
     expect(conf).toContain(`default "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";`)
+  })
+
+  it('gives the GA4 page policy only to the four existing HTML pages', () => {
+    const conf = readFileSync('deploy/nginx/qa.honeygate.app.conf', 'utf8').replace(/\r\n/g, '\n')
+    const map = conf.match(/map \$uri \$viewport_witness_csp \{\n([\s\S]*?)\n\}/)?.[1] ?? ''
+    const rules = map.split('\n').filter(Boolean)
+    expect(rules).toHaveLength(3)
+    const launch = new RegExp(rules[1]!.match(/^\s*~\*(\S+)\s/)![1]!, 'i')
+    for (const path of ['/launch-check', '/launch-check/terms', '/Launch-Check/orders/screenshot'])
+      expect(launch.test(path), path).toBe(true)
+    expect(launch.test('/launch-check-other')).toBe(false)
+    expect(rules[1]).toContain("img-src 'self'")
+    expect(rules[1]).toContain("form-action 'self' https://checkout.stripe.com")
+    expect(rules[1]).not.toContain('script-src')
+    const pages = new RegExp(rules[0]!.match(/^\s*~(\S+)\s/)![1]!)
+    const html = ['/agents', '/quickstart', '/samples/example/', '/samples/release-demo/']
+    for (const path of html) expect(pages.test(path), path).toBe(true)
+    const strict = [
+      '/',
+      '/mcp',
+      '/llms.txt',
+      '/skill.md',
+      '/openapi.json',
+      '/privacy',
+      '/terms',
+      '/v1/checks',
+      '/.well-known/x402',
+      '/assets/site.js',
+      '/samples/release-brief/',
+      '/samples/example/report.json',
+      '/samples/release-demo/proof.json',
+      '/agents/x',
+    ]
+    for (const path of strict) {
+      expect(pages.test(path), path).toBe(false)
+      expect(launch.test(path), path).toBe(false)
+    }
   })
 })

@@ -71,6 +71,21 @@ export function settleDeadlineFor(
   return deadline
 }
 
+/** The verified EVM authorization's own timestamp, separate from our send deadline. */
+export function authorizationExpiryFor(
+  payload: PaymentPayload, requirements: PaymentRequirements,
+): number | undefined {
+  if (requirements.scheme !== 'exact' || !String(requirements.network).startsWith('eip155:')) return undefined
+  const inner = payload.payload ?? {}
+  const permit2 = 'permit2Authorization' in inner
+  const authorization = inner[permit2 ? 'permit2Authorization' : 'authorization']
+  if (!authorization || typeof authorization !== 'object' || Array.isArray(authorization)) return undefined
+  const value = (authorization as Record<string, unknown>)[permit2 ? 'deadline' : 'validBefore']
+  if (typeof value !== 'string' || !/^(?:[0-9]{1,78}|0x[0-9a-fA-F]{1,64})$/.test(value)) return undefined
+  const milliseconds = BigInt(value) * 1000n
+  return milliseconds > 0n && milliseconds <= 8_640_000_000_000_000n ? Number(milliseconds) : undefined
+}
+
 export type AdmissionOutcome =
   | { admitted: true }
   | { admitted: false; reason: AdmissionRefusal | 'store_error'; existing?: JobRecord }
@@ -110,6 +125,7 @@ export function admitVerifiedPayment(
       payload,
       requirements,
       settleDeadline: settleDeadlineFor(payload, requirements, Date.now(), limits.solanaSettleWindowMs),
+      authorizationExpiresAt: authorizationExpiryFor(payload, requirements),
     })
   } catch {
     return { admitted: false, reason: 'store_error' }
@@ -122,11 +138,12 @@ export function notAdmittedReply(reason: AdmissionRefusal | 'store_error'): {
   retryAfter?: string
   body: Record<string, unknown>
 } {
-  if (reason === 'payer_busy') {
+  if (reason === 'payer_busy' || reason === 'payer_cooldown') {
+    const code = reason === 'payer_busy' ? 'payment_payer_busy' : 'payment_payer_cooldown'
     return {
       status: 429,
       retryAfter: '60',
-      body: { error: 'payment_payer_busy', code: 'payment_payer_busy', retryAfterSeconds: 60, detail: PAYER_BUSY_DETAIL },
+      body: { error: code, code, retryAfterSeconds: 60, detail: PAYER_BUSY_DETAIL },
     }
   }
   if (reason === 'payment_used') {
@@ -173,7 +190,7 @@ export function unresolvedPaymentBody(jobId: string, paymentMode: string): Recor
 }
 
 export const PAYER_BUSY_DETAIL =
-  'Nothing was charged for this request. Earlier payments from this payer are still being confirmed; retry this same request in a minute.'
+  'Paid checks are temporarily paused for this payer. Keep existing job IDs and wait before retrying. Nothing was charged for this request.'
 
 const storagePressure = new WeakMap<object, boolean>()
 

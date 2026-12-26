@@ -2,9 +2,9 @@
  * Operator reconciliation for paid attempts whose settlement is not proven.
  *
  * Run inside the container, for example:
- *   docker exec viewport-witness node dist/payment-reconcile-cli.js list
- *   docker exec viewport-witness node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
- *   docker exec viewport-witness node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<authoritative proof>"
+ *   docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js list
+ *   docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js settled <jobId> --tx <hash> --network <caip2>
+ *   docker exec "$VW_ACTIVE_CONTAINER" node dist/payment-reconcile-cli.js unpaid <jobId> --evidence "<authoritative proof>"
  *
  * `settled` needs proof tied to the exact authorization (payer and nonce on
  * EVM, the exact signed transaction on Solana): a request sent just before the
@@ -37,6 +37,9 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
         createdAt: new Date(job.createdAt).toISOString(),
         state: job.settlementState,
         network: job.settlementNetwork,
+        paymentId: /^pid_[a-f0-9]{64}$/.test(job.paymentId ?? '') ? job.paymentId : undefined,
+        settleDeadline: job.settleDeadline ? new Date(job.settleDeadline).toISOString() : null,
+        authorizationExpiresAt: job.authorizationExpiresAt ? new Date(job.authorizationExpiresAt).toISOString() : null,
         note: job.settlementNote,
         idempotencyKeyBound: Boolean(job.idempotencyKey),
       }))
@@ -86,6 +89,14 @@ export function runReconcile(argv: string[], store: JobStore, out: (line: string
   if (!evidence || evidence.trim().length < 20) {
     out('unpaid requires --evidence describing authoritative proof (at least 20 characters).')
     return 2
+  }
+  if (job.settleDeadline != null && Date.now() < job.settleDeadline) {
+    out('Refused: the dispatch deadline has not passed. After it passes, verify the authorization’s actual expiry and finalized chain evidence.')
+    return 1
+  }
+  if (job.authorizationExpiresAt != null && Date.now() <= job.authorizationExpiresAt) {
+    out('Refused: the verified authorization has not expired. A finalized ledger check is still required after expiry.')
+    return 1
   }
   if (!store.markSettlementRejected(jobId, evidence.trim())) {
     out(`Job ${jobId} could not be marked unpaid.`)
