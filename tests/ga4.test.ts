@@ -30,7 +30,7 @@ describe('Google Analytics 4 tag', () => {
     expect(ga4Tag()).toBe('')
     expect(deploymentGuideHtml(deploymentGuide()).replace('<script src="/assets/site.js" defer></script>', '')).not.toContain('<script')
     const { port } = await startServer(makeConfig())
-    for (const path of ['/agents', '/samples/example/', '/samples/release-demo/']) {
+    for (const path of ['/agents', '/research/starter-templates', '/samples/example/', '/samples/release-demo/']) {
       const { text } = await getWithHost(port, path, 'qa.honeygate.app')
       expect(text).not.toContain('googletagmanager')
       expect(text).not.toContain('gtag(')
@@ -216,7 +216,7 @@ describe('Google Analytics 4 tag', () => {
     expect(rules[1]).toContain("form-action 'self' https://checkout.stripe.com")
     expect(rules[1]).not.toContain('script-src')
     const pages = new RegExp(rules[0]!.match(/^\s*~(\S+)\s/)![1]!)
-    const html = ['/agents', '/quickstart', '/samples/example/', '/samples/release-demo/']
+    const html = ['/agents', '/quickstart', '/research/starter-templates', '/samples/example/', '/samples/release-demo/']
     for (const path of html) expect(pages.test(path), path).toBe(true)
     const strict = [
       '/',

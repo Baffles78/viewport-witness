@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e7eae8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c2124" media="(prefers-color-scheme: dark)" />
+    <title>We checked 30 starter template demos on phone and desktop | ViewportWitness</title>
+    <meta name="description" content="One automated check each on 30 open-source starter template demos: 19 failed at least one blocking check on a phone screen. Method, totals and limits." />
+    <link rel="canonical" href="https://qa.honeygate.app/research/starter-templates" />
+    <link rel="icon" href="/assets/icon-64.png" type="image/png" />
+    <link rel="preload" href="/assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face{font-family:Archivo;src:url(/assets/fonts/archivo.woff2) format("woff2");font-weight:400 800;font-stretch:100% 125%;font-display:swap}
+      @font-face{font-family:"IBM Plex Mono";src:url(/assets/fonts/ibm-plex-mono.woff2) format("woff2");font-weight:400;font-display:swap}
+      @font-face{font-family:"Archivo Fallback";src:local("Arial");size-adjust:98.6%;ascent-override:89.1%;descent-override:21.3%;line-gap-override:0%}
+      @font-face{font-family:"Archivo Wide Fallback";src:local("Arial Bold"),local("Arial-BoldMT");size-adjust:116.1%;ascent-override:75.6%;descent-override:18.1%;line-gap-override:0%}
+      :root{color-scheme:light dark;--table:#e7eae8;--sheet:#fff;--ink:#15191c;--ink-2:#525c63;--hair:#c3cac6;--grease:#c8102e;--pass:#096b4a;--link:#0067a3;--s-2:8px;--s-3:16px;--s-4:24px;--s-5:40px;--s-6:64px;--sans:Archivo,"Archivo Fallback",system-ui,sans-serif;--wide:Archivo,"Archivo Wide Fallback",system-ui,sans-serif;--mono:"IBM Plex Mono","Courier New",monospace}
+      @media (prefers-color-scheme:dark){:root{--table:#1c2124;--sheet:#15191c;--ink:#e7eae8;--ink-2:#9aa5ab;--hair:#2f373c;--grease:#ff6b7d;--pass:#4fd1a1;--link:#5fb0e8}}
+      *{box-sizing:border-box}
+      html{-webkit-text-size-adjust:100%}
+      body{margin:0;background:var(--table);color:var(--ink);font:400 1.0625rem/1.6 var(--sans);text-rendering:optimizeLegibility}
+      a{color:var(--link);text-underline-offset:3px}
+      a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+      .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+      .skip-link:focus{position:fixed;left:var(--s-3);top:var(--s-3);width:auto;height:auto;padding:var(--s-2) var(--s-3);background:var(--sheet);color:var(--ink);border:2px solid var(--ink);border-radius:6px;z-index:100;font-weight:700}
+      code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}
+      h1,h2{margin:0;line-height:1.1;text-wrap:balance;letter-spacing:-.015em}
+      h1{font-family:var(--wide);font-size:clamp(2rem,5.5vw,3.5rem);font-weight:800;font-stretch:112%;line-height:1.04;letter-spacing:-.025em}
+      h2{font-size:clamp(1.375rem,3vw,1.875rem);font-weight:700;margin:var(--s-6) 0 var(--s-3)}
+      p,li{max-width:68ch;text-wrap:pretty}
+      p{margin:0 0 var(--s-3)}
+      ul{padding-left:1.25rem;margin:0 0 var(--s-3)}
+      li{margin-bottom:var(--s-2)}
+      .wrap{max-width:860px;margin:0 auto;padding:0 var(--s-3)}
+      @media (min-width:768px){.wrap{padding:0 var(--s-4)}}
+      .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);padding:var(--s-2) 0;border-bottom:1px solid var(--hair)}
+      .brand{display:inline-flex;align-items:center;min-height:44px;font-family:var(--wide);font-weight:800;font-stretch:112%;font-size:1.0625rem;color:var(--ink);text-decoration:none}
+      .nav{display:flex;flex-wrap:wrap;gap:0 var(--s-4);font-size:.9375rem}
+      .nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);text-decoration:none;font-weight:500}
+      .nav a:hover{color:var(--ink);text-decoration:underline}
+      .kicker{margin:var(--s-5) 0 var(--s-3);font-family:var(--mono);font-size:.875rem;color:var(--ink-2)}
+      .lead{font-size:clamp(1.125rem,1.6vw,1.25rem);color:var(--ink-2)}
+      .tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s-3);margin:var(--s-5) 0;padding:0;list-style:none}
+      .tally li{margin:0;padding:var(--s-3);background:var(--sheet);border:1px solid var(--hair);border-radius:6px}
+      .tally b{display:block;font-family:var(--wide);font-size:2.25rem;font-weight:800;font-stretch:112%;line-height:1}
+      .tally .fail b{color:var(--grease)}
+      .tally .pass b{color:var(--pass)}
+      .tally span{font-size:.9375rem;color:var(--ink-2)}
+      .table-scroll{overflow-x:auto;margin:0 0 var(--s-3)}
+      table{border-collapse:collapse;width:100%;min-width:300px;background:var(--sheet);font-size:.9375rem}
+      th,td{padding:var(--s-2) var(--s-3);border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
+      th{font-weight:600}
+      caption{margin:0 0 var(--s-2);text-align:left;font-family:var(--mono);font-size:.875rem;color:var(--ink-2)}
+      td.n{font-family:var(--mono);text-align:right;white-space:nowrap}
+      .site-footer{display:flex;flex-wrap:wrap;gap:0 var(--s-4);margin-top:var(--s-6);padding:var(--s-3) 0 var(--s-5);border-top:1px solid var(--hair);font-size:.9375rem}
+      .site-footer a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2)}
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="/agents" translate="no">ViewportWitness</a>
+        <nav class="nav" aria-label="Primary">
+          <a href="/agents">Overview</a>
+          <a href="/quickstart">Quickstart</a>
+          <a href="/samples/release-demo/">Sample</a>
+        </nav>
+      </header>
+
+      <main id="main">
+        <article>
+          <p class="kicker">Original data · checked 25 December 2026 (US Eastern time)</p>
+          <h1>30 starter template demos, checked on a phone</h1>
+          <p class="lead">We ran one automated check on the public demo of 30 open-source web starter templates. 19 of them failed at least one blocking check on a phone screen. The same 19 failed on desktop too.</p>
+
+          <ul class="tally" aria-label="Totals">
+            <li class="fail"><b>19</b> <span>of 30 failed a blocking check on a phone</span></li>
+            <li class="pass"><b>8</b> <span>of 30 passed every blocking check</span></li>
+            <li><b>3</b> <span>of 30 gave no clear answer</span></li>
+            <li><b>3</b> <span>median blocking findings per template</span></li>
+          </ul>
+
+          <h2>What failed most</h2>
+          <p>Counted among the 27 templates with a clear answer. A template counts once per row however many screens showed the fault.</p>
+          <div class="table-scroll">
+            <table>
+              <caption>Blocking faults, by template</caption>
+              <thead><tr><th scope="col">Fault</th><th scope="col" class="n">Templates</th></tr></thead>
+              <tbody>
+                <tr><td>Serious or critical accessibility finding</td><td class="n">18 of 27</td></tr>
+                <tr><td>Text with too little colour contrast</td><td class="n">15 of 27</td></tr>
+                <tr><td>Links with no readable name</td><td class="n">8 of 27</td></tr>
+                <tr><td>Content wider than the screen, on a phone</td><td class="n">5 of 27</td></tr>
+                <tr><td>Content wider than the screen, on desktop</td><td class="n">1 of 27</td></tr>
+                <tr><td>Page language not declared</td><td class="n">4 of 27</td></tr>
+                <tr><td>Browser errors or failed requests</td><td class="n">4 of 27</td></tr>
+                <tr><td>Images with no text alternative</td><td class="n">3 of 27</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Most failures were page-wide accessibility problems that show up at every screen size, so a template that failed on a phone failed on desktop as well. The fault that was really about phones was layout: content spilling past the edge of the screen turned up on a phone for 5 templates and on desktop for 1.</p>
+
+          <h2>How we checked</h2>
+          <ul>
+            <li>We picked 30 open-source starter templates and themes that have a public demo: framework starters, blog and docs themes, and admin dashboards. It is our own selection, not a random sample.</li>
+            <li>Each demo got one check of its home page, at three screen sizes: phone portrait (375 by 812), phone landscape (812 by 375) and desktop (1440 by 900). No load testing, and we only checked pages that the site's <code>robots.txt</code> allows.</li>
+            <li>The check is the same engine the paid service runs, run on our own machine. It loads the page in headless Chromium and runs axe-core accessibility rules (WCAG 2.0 A and AA, WCAG 2.1 AA, plus axe best-practice rules), a layout check for content wider than the screen, and a record of browser errors and failed requests.</li>
+            <li>A template fails when any screen has a load failure, a serious or critical accessibility finding, a browser error or failed request, or content wider than the screen. Moderate and minor accessibility findings are warnings and do not fail a template.</li>
+            <li>"Blocking findings" is the check's own count. Each serious accessibility rule, browser error group or layout fault counts once per screen size, so one fault seen on all three screens counts three times. That is why the median is 3.</li>
+            <li>Three checks gave no clear answer because the checker's own safety limits stopped part of the page from loading (a cap on the number of requests, and an ad address that did not resolve). We left them out of the fault counts instead of guessing.</li>
+          </ul>
+
+          <h2>Limits</h2>
+          <ul>
+            <li>One check per demo, at one moment, on the home page only. A demo can differ from a fresh copy of the template, and the maintainers may have changed it since.</li>
+            <li>Automated accessibility rules find some problems, not all of them. A pass here is not a full accessibility audit, and an automated colour contrast finding can occasionally be wrong.</li>
+            <li>30 templates is a small sample. These totals describe the demos we checked, not every template or every site built on one.</li>
+            <li>We name no template. The point is how common these faults are, not who has them.</li>
+          </ul>
+
+          <h2>Check your own page</h2>
+          <p>Your AI coding agent can run the same check on your deployed page before it merges. See the <a href="/quickstart">quickstart</a>, or a <a href="/samples/release-demo/">sample report</a> of a page failing and then passing.</p>
+        </article>
+      </main>
+
+      <footer class="site-footer">
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/agents">Overview</a>
+      </footer>
+    </div>
+  </body>
+</html>

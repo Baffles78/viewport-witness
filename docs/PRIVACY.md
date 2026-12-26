@@ -10,7 +10,7 @@ Last updated: December 2026.
 ## Website analytics (Google Analytics 4)
 
 This section covers only the human-readable web pages: `/agents`, `/quickstart`,
-`/samples/example/` and `/samples/release-demo/`. The service's own first-party records described
+`/research/starter-templates`, `/samples/example/` and `/samples/release-demo/`. The service's own first-party records described
 elsewhere in this policy are unchanged: they still add no cookies, fingerprints, raw referrer URLs
 or request IPs.
 
