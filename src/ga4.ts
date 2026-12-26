@@ -14,6 +14,9 @@ const ID_PATTERN = /^G-[A-Z0-9]{4,16}$/
 // Same-site referrers are reduced to the origin, so internal paths never reach Google.
 // page_location and page_referrer drop query strings and fragments, so ?tracking=off, tokens
 // or emails in URLs are never sent.
+// Studio visits are marked traffic_type=internal (GA4's "Internal Traffic" data filter): any
+// automated browser (navigator.webdriver), or a browser that opened a page with
+// ?apex_internal=1, which sets localStorage apex_internal=1 until ?apex_internal=0 removes it.
 export const GA4_INLINE_SCRIPT =
   'window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}' +
   "gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});" +
@@ -21,6 +24,9 @@ export const GA4_INLINE_SCRIPT =
   "if(navigator.globalPrivacyControl||new URLSearchParams(location.search).has('tracking')){gtag('consent','update',{analytics_storage:'denied'});}" +
   "gtag('set','ads_data_redaction',true);" +
   "gtag('js',new Date());" +
+  'var _i=navigator.webdriver===true;' +
+  "try{var _a=new URLSearchParams(location.search).get('apex_internal');if(_a==='1')localStorage.setItem('apex_internal','1');if(_a==='0')localStorage.removeItem('apex_internal');_i=_i||localStorage.getItem('apex_internal')==='1';}catch(e){}" +
+  "if(_i){gtag('set',{traffic_type:'internal'});}" +
   'var _r=document.referrer.split(/[?#]/)[0];' +
   "if(_r.indexOf(location.origin+'/')===0||_r===location.origin){_r=location.origin+'/';}" +
   "gtag('config',document.currentScript.dataset.ga4Id,{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:_r});"
