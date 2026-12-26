@@ -71,9 +71,9 @@
 
       <main id="main">
         <article>
-          <p class="kicker">Original data · checked 25 December 2026</p>
+          <p class="kicker">Original data · checked 25 December 2026 (US Eastern time)</p>
           <h1>30 starter template demos, checked on a phone</h1>
-          <p class="lead">We ran one automated check on the public demo of 30 popular open-source web starter templates. 19 of them failed at least one blocking check on a phone screen. The same 19 failed on desktop too.</p>
+          <p class="lead">We ran one automated check on the public demo of 30 open-source web starter templates. 19 of them failed at least one blocking check on a phone screen. The same 19 failed on desktop too.</p>
 
           <ul class="tally" aria-label="Totals">
             <li class="fail"><b>19</b> <span>of 30 failed a blocking check on a phone</span></li>
@@ -100,13 +100,13 @@
               </tbody>
             </table>
           </div>
-          <p>Most failures were page-wide accessibility problems that show up at every screen size, so a template that failed on a phone failed on desktop as well. The fault that was really about phones was layout: content spilling past the edge of the screen turned up on 5 phone checks and 1 desktop check.</p>
+          <p>Most failures were page-wide accessibility problems that show up at every screen size, so a template that failed on a phone failed on desktop as well. The fault that was really about phones was layout: content spilling past the edge of the screen turned up on a phone for 5 templates and on desktop for 1.</p>
 
           <h2>How we checked</h2>
           <ul>
-            <li>We picked 30 well-known open-source starter templates and themes with a public demo: framework starters, blog and docs themes, and admin dashboards. It is our own selection, not a random sample.</li>
+            <li>We picked 30 open-source starter templates and themes that have a public demo: framework starters, blog and docs themes, and admin dashboards. It is our own selection, not a random sample.</li>
             <li>Each demo got one check of its home page, at three screen sizes: phone portrait (375 by 812), phone landscape (812 by 375) and desktop (1440 by 900). No load testing, and we only checked pages that the site's <code>robots.txt</code> allows.</li>
-            <li>The check is the same engine the paid service runs, run on our own machine. It loads the page in headless Chromium and runs axe-core accessibility rules (WCAG 2.0 A and AA, WCAG 2.1 AA), a layout check for content wider than the screen, and a record of browser errors and failed requests.</li>
+            <li>The check is the same engine the paid service runs, run on our own machine. It loads the page in headless Chromium and runs axe-core accessibility rules (WCAG 2.0 A and AA, WCAG 2.1 AA, plus axe best-practice rules), a layout check for content wider than the screen, and a record of browser errors and failed requests.</li>
             <li>A template fails when any screen has a load failure, a serious or critical accessibility finding, a browser error or failed request, or content wider than the screen. Moderate and minor accessibility findings are warnings and do not fail a template.</li>
             <li>"Blocking findings" is the check's own count. Each serious accessibility rule, browser error group or layout fault counts once per screen size, so one fault seen on all three screens counts three times. That is why the median is 3.</li>
             <li>Three checks gave no clear answer because the checker's own safety limits stopped part of the page from loading (a cap on the number of requests, and an ad address that did not resolve). We left them out of the fault counts instead of guessing.</li>
