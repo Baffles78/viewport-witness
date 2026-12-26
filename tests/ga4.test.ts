@@ -130,9 +130,9 @@ describe('Google Analytics 4 tag', () => {
       const setAt = calls.findIndex(
         (c) => c[0] === 'set' && (c[1] as { traffic_type?: string })?.traffic_type === 'internal',
       )
-      const configAt = calls.findIndex((c) => c[0] === 'config')
+      const jsAt = calls.findIndex((c) => c[0] === 'js')
       return {
-        internal: setAt >= 0 && setAt < configAt,
+        internal: setAt >= 0 && setAt < jsAt,
         stored: store.get('apex_internal') ?? null,
       }
     }
