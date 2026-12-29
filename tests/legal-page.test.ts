@@ -17,6 +17,7 @@ for (const path of ['privacy', 'terms']) {
     for (const accept of [
       '*/*',
       'text/markdown',
+      'text/markdown, text/html',
       'text/markdown, text/html;q=0.5',
       'text/html;q=0, */*',
     ]) {
@@ -25,12 +26,14 @@ for (const path of ['privacy', 'terms']) {
       expect(res.headers.get('content-type')).toContain('text/markdown')
       expect(await res.text()).toBe(source)
     }
-    const res = await fetch(url, { headers: { accept: 'text/html, */*;q=0.8' } })
-    expect(res.headers.get('content-type')).toContain('text/html')
-    expect(res.headers.get('vary')).toContain('Accept')
-    const html = await res.text()
-    expect(html).toBe(legalHtml(source))
-    expect(html).not.toMatch(/<script|<style|<img|<form/i)
+    for (const accept of ['text/html, */*;q=0.8', 'text/html, text/markdown']) {
+      const res = await fetch(url, { headers: { accept } })
+      expect(res.headers.get('content-type')).toContain('text/html')
+      expect(res.headers.get('vary')).toContain('Accept')
+      const html = await res.text()
+      expect(html).toBe(legalHtml(source))
+      expect(html).not.toMatch(/<script|<style|<img|<form/i)
+    }
   })
 }
 it('escapes source markup', () => {

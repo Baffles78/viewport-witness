@@ -39,7 +39,7 @@ export function legalHtml(markdown: string): string {
 
 export function sendLegalPage(req: Request, res: Response, markdown: string) {
   res.vary('Accept')
-  // Markdown wins ties, including an absent Accept header or */*.
+  // Default to Markdown for absent or wildcard Accept. Explicit ties follow client order.
   if (req.accepts(['text/markdown', 'text/html']) === 'text/html') {
     res.type('html').send(legalHtml(markdown))
   } else {
