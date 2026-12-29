@@ -1,3 +1,4 @@
+import { sendLegalPage } from '../../legal-page.js'
 import type { Request, Response, Router } from 'express'
 import { Router as createRouter } from 'express'
 import { openApiSpec } from '../../openapi.js'
@@ -212,12 +213,12 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
       )
   })
 
-  router.get('/privacy', (_req: Request, res: Response) => {
-    res.type('text/markdown').send(privacyContent)
+  router.get('/privacy', (req: Request, res: Response) => {
+    sendLegalPage(req, res, privacyContent)
   })
 
-  router.get('/terms', (_req: Request, res: Response) => {
-    res.type('text/markdown').send(termsContent)
+  router.get('/terms', (req: Request, res: Response) => {
+    sendLegalPage(req, res, termsContent)
   })
 
   router.get('/logo.png', (_req: Request, res: Response) => {
