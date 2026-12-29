@@ -1,13 +1,13 @@
 # ViewportWitness ready-to-run client
 
-Published client **0.4.0** adds specific safe doctor input diagnostics and requires Node.js
-22.13.0 or newer. Its fresh tag is `client-v0.4.0` and asset is
+Published client **0.4.0** adds specific safe doctor input diagnostics. We recommend Node.js
+22.13.0 or newer for the setup guide. Its fresh tag is `client-v0.4.0` and asset is
 `viewport-witness-client-0.4.0.tgz`; earlier assets remain unchanged.
 
 Published [client 0.4.0](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0) adds read-only `doctor` and secure Windows `setup`.
 See the [setup guide](../docs/CLIENT-SETUP.md) for commands and limits. Earlier assets remain unchanged.
 
-Published client 0.4.0 requires Node.js 22.13.0 or newer and npm. The 0.2.0 update removed
+The standalone package declares Node.js 22.12.0 or newer and needs npm. The 0.2.0 update removed
 the Coinbase SDK and affected Zod 3 dependency. The older client-v0.1.0 archive is preserved
 unchanged. Each new publication requires a fresh version, tag and asset; never overwrite a release.
 

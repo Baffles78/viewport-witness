@@ -4,7 +4,7 @@ For one page, use the pinned [ready-to-run package](../client/README.md) with No
 and npm; no source checkout, TypeScript build or browser installation is required.
 The repository workflow below remains available for programmatic and multi-page callers.
 
-Client 0.2.0 is published with the reviewed dependency update. The older client-v0.1.0
+[Client 0.4.0](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0) is the published version. The older client-v0.1.0
 archive is preserved unchanged; each new publication needs a new version and immutable asset.
 
 The release client uses the existing Base and Solana x402 rails. It checks one to five public HTTPS pages, persists a checkpoint before signing, polls the original jobs, and emits JSON plus Markdown. Existing customer wallet connectors supply signing capabilities; the service never receives a private key or seed phrase.

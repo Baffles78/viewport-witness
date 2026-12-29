@@ -28,11 +28,12 @@ not replace manual testing.
 
 ## Start with the current client
 
-Published [client 0.3.1](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.3.1)
+Published [client 0.4.0](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0)
 provides free doctor diagnostics and staged Windows setup. Copy its pinned command from the
 [setup guide](docs/CLIENT-SETUP.md). Doctor needs no credentials and never signs or pays.
-The client runs through `npx` with Node.js 22.12.0 or newer; no checkout, build or local browser
-installation is required.
+Use Node.js 22.13.0 or newer for the setup guide and service development.
+The standalone client declares Node.js 22.12.0 as its minimum. Running it through
+`npx` needs no checkout, build or local browser installation.
 
 The [first-purchase quickstart](docs/QUICKSTART.md) shows an unpaid budget preview with network,
 recipient and price, the `--wallet cdp` shortcut for an existing CDP Base account, and

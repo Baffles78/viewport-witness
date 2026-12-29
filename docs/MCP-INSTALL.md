@@ -104,7 +104,7 @@ After connecting, call `tools/list` (or the equivalent discovery command) to see
 
 ## Using paid tools
 
-To call `check_page`, `verify_page`, or `compare_page`, your client must send a valid x402 payment in `_meta`. The flow is:
+To call any of the five paid tools above, your client must send a valid x402 payment in `_meta`. The flow is:
 
 1. Client calls `tools/list` — discovers the tool and that it is paid.
 2. Client sends a tool call without payment — server returns a 402 challenge with payment requirements (network, payTo address, amount).
