@@ -179,7 +179,7 @@ export const serviceInfoPaths = {
         '200': {
           description:
             'Privacy policy covering submitted URLs, screenshots, payment identifiers, and data retention',
-          content: { 'text/markdown': {} },
+          content: { 'text/markdown': {}, 'text/html': {} },
         },
       },
     },
@@ -193,7 +193,7 @@ export const serviceInfoPaths = {
         '200': {
           description:
             'Terms of service covering paid automated QA, non-mutating behavior, report expiry, and crypto payment finality',
-          content: { 'text/markdown': {} },
+          content: { 'text/markdown': {}, 'text/html': {} },
         },
       },
     },
