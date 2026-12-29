@@ -2,7 +2,7 @@
   "version": "1.4",
   "origin": "qa.honeygate.app",
   "display_name": "ViewportWitness by Apex Labs",
-  "description": "Public HTTPS website evidence: browser QA, assertions, baseline comparison, Markdown extraction and passive security checks. This manifest advertises Base USDC; use the live x402 challenge for current payment terms. Paid jobs are asynchronous: poll the returned job ID without repaying. Completed retained browser reports include free derivative release briefs. Free synthetic preview and API contracts: https://qa.honeygate.app/quickstart",
+  "description": "Public HTTPS website evidence: browser QA, assertions, baseline comparison, Markdown extraction and passive security checks. This file lists Base USDC. Solana USDC is available only when advertised by the live x402 challenge. Check that challenge for current terms. Paid jobs are asynchronous: poll the returned job ID without repaying. Completed retained browser reports include free derivative release briefs. Free synthetic preview and API contracts: https://qa.honeygate.app/quickstart",
   "payout_address": "0xe5fa9502bd9f32a0fc90f2c809296b4835c2c400",
   "payments": {
     "x402": {
