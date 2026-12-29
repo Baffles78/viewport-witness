@@ -197,7 +197,7 @@ details p{font-size:.9375rem;color:var(--ink-2)}
 
   <section class="mcp" aria-labelledby="mcp-quickstart-heading">
     <h2 id="mcp-quickstart-heading">Or connect it to your agent</h2>
-    <p>Connecting over MCP is free and lists all six tools. Paid calls need an x402-capable client, or the commands above.</p>
+    <p>Connecting over MCP is free and lists all six tools. Paid calls need an x402-capable client, or the commands above. In any client that supports Streamable HTTP, add <code translate="no">https://qa.honeygate.app/mcp</code> as a remote server. Run <code translate="no">tools/list</code> to check the connection.</p>
     <div class="tabs" data-tabs="Choose your agent">
       <div class="install"><h3 translate="no">Claude Code</h3>
       ${command('install_copy', 'claude_code', 'Run in your terminal', 'claude mcp add --transport http --scope user viewport-witness https://qa.honeygate.app/mcp', 'Added HTTP MCP server viewport-witness with URL: https://qa.honeygate.app/mcp to user config')}</div>

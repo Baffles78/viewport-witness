@@ -96,6 +96,40 @@ describe('public pages in Chromium', () => {
         }
       })
 
+  it('shows generic setup and the free visual sample on narrow phones without scripts', async () => {
+    for (const width of [320, 390]) {
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        isMobile: true,
+        viewport: { width, height: 812 },
+      })
+      try {
+        await context.route('**/*', route =>
+          new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
+        )
+        const page = await context.newPage()
+        for (const path of ['/agents', '/quickstart', '/samples/release-demo/', '/samples/example/']) {
+          await page.goto(base + path, { waitUntil: 'load' })
+          expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(width)
+          if (path === '/agents' || path === '/quickstart') {
+            const setup = page.locator('p').filter({ hasText: 'Streamable HTTP' })
+            expect(await setup.innerText()).toContain('https://qa.honeygate.app/mcp')
+            expect(await setup.innerText()).toContain('tools/list')
+            expect(await setup.isVisible()).toBe(true)
+            expect(await page.locator('a.btn[href="/samples/release-demo/"]').first().isVisible()).toBe(true)
+          }
+          if (path === '/agents' || path === '/samples/release-demo/') {
+            const shots = page.locator('img[src$=".png"][alt]')
+            expect(await shots.count()).toBeGreaterThanOrEqual(6)
+            expect(await shots.evaluateAll(images => images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true)
+          }
+        }
+      } finally {
+        await context.close()
+      }
+    }
+  })
+
   it('counts clicks, copies and the pricing view with fixed labels only', async () => {
     const { page, context } = await open('/agents', {
       permissions: ['clipboard-read', 'clipboard-write'],
