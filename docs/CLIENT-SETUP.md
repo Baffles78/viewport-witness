@@ -1,7 +1,7 @@
 # Client doctor and secure Windows setup
 
 These commands are published in [client **0.4.0**](https://github.com/Baffles78/viewport-witness/releases/tag/client-v0.4.0).
-Earlier archives remain unchanged. You need Node.js 22.13.0 or newer and npm.
+Earlier archives remain unchanged. Use Node.js 22.13.0 or newer and npm for this guide. The [standalone package](../client/package.json) accepts Node.js from 22.12.0.
 Start with this copyable pinned command; no checkout, build, manual installation or credentials
 are needed:
 
