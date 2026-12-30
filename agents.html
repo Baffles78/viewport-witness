@@ -286,7 +286,7 @@
         <section id="tools" aria-labelledby="tools-heading" data-view="pricing_view">
           <h2 id="tools-heading">Pick a tool, pay per call</h2>
           <p class="note">Prices in USDC. Polling and reading a report are free.</p>
-          <p class="note">If a check can’t finish or the overall browser verdict is undetermined, there’s no charge. A completed PASS or FAIL is charged when payment settles. A security scan with confirmed findings is also charged on settlement, even if labeled INCONCLUSIVE. <a href="/terms">Payment terms</a></p>
+          <p class="note">You pay nothing if the service fails to complete a check or the overall browser verdict is undetermined. A completed PASS or FAIL is charged when payment settles. A security scan with confirmed findings is also charged on settlement, even if labeled INCONCLUSIVE. <a href="/terms">Payment terms</a></p>
           <table>
             <thead>
               <tr><th scope="col">Tool</th><th scope="col">What it answers</th><th scope="col">Price</th><th scope="col">Use it when</th></tr>
@@ -343,7 +343,7 @@
             <li><strong>Ask the price.</strong> The first call is unpaid and returns the exact amount, network and recipient.</li>
             <li><strong>Approve it.</strong> Nothing is spent until your own wallet signs.</li>
             <li><strong>Send the call again.</strong> Your x402 client attaches the payment and gets a job ID.</li>
-            <li><strong>Read the report.</strong> If payment is pending, keep the job ID and check again before paying for another run.</li>
+            <li><strong>Read the report.</strong> If payment is pending, keep the job ID and poll the same job. Don’t pay again.</li>
           </ol>
           <div class="actions">
             <a class="btn btn-primary" href="/quickstart" data-event="cta_click" data-item="pay_quickstart">Run your first check</a>
