@@ -96,6 +96,27 @@ describe('public pages in Chromium', () => {
         }
       })
 
+  it('decodes the small tab icon at both the declared and fallback URLs', async () => {
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(base + '/agents')
+      const icon = page.locator('link[rel="icon"]')
+      expect(await icon.getAttribute('href')).toBe('/assets/icon-64.png')
+      for (const src of ['/assets/icon-64.png', '/favicon.ico']) {
+        const size = await page.evaluate(async url => {
+          const image = new Image()
+          image.src = url
+          await image.decode()
+          return [image.naturalWidth, image.naturalHeight]
+        }, src)
+        expect(size).toEqual([64, 64])
+      }
+    } finally {
+      await context.close()
+    }
+  })
+
   it('shows generic setup and the free visual sample on narrow phones without scripts', async () => {
     for (const width of [320, 390]) {
       const context = await browser.newContext({
@@ -112,6 +133,15 @@ describe('public pages in Chromium', () => {
           await page.goto(base + path, { waitUntil: 'load' })
           expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(width)
           if (path === '/agents' || path === '/quickstart') {
+            const pricing = page.locator(path === '/agents' ? '#tools' : 'section.mcp')
+            const text = await pricing.innerText()
+            expect(text.match(/\$0\.\d+/g)?.sort()).toEqual(['$0.005', '$0.05', '$0.08', '$0.10', '$0.12'])
+            expect(text).toContain('pay nothing if the service fails to complete a check')
+            expect(text).toContain('overall browser verdict is undetermined')
+            expect(text).toContain('PASS or FAIL is charged when payment settles')
+            expect(text).toContain('confirmed findings')
+            expect(text).toContain('INCONCLUSIVE')
+            expect(await pricing.locator('a[href="/terms"]').isVisible()).toBe(true)
             const setup = page.locator('p').filter({ hasText: 'Streamable HTTP' })
             expect(await setup.innerText()).toContain('https://qa.honeygate.app/mcp')
             expect(await setup.innerText()).toContain('tools/list')

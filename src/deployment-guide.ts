@@ -165,7 +165,7 @@ details p{font-size:.9375rem;color:var(--ink-2)}
 </header>
 <main id="main">
   <h1>Run your first check</h1>
-  <p class="lead">The first two commands are free and never touch a wallet. The third buys one full report for $${escape(guide.priceUsdc)} USDC, and only runs after you approve the price and recipient.</p>
+  <p class="lead">The first two commands are free and never touch a wallet. The third requests one full report for $${escape(guide.priceUsdc)} USDC, and only runs after you approve the price and recipient.</p>
   <p>You need Node.js 22.13 or newer and npm. There is no browser to install and no account to create. Swap <code translate="no">https://example.com</code> for your own public HTTPS page.</p>
   <div class="actions">
     <a class="btn btn-secondary" href="/samples/release-demo/" data-event="cta_click" data-item="quickstart_sample">See what a report looks like</a>
@@ -182,7 +182,8 @@ details p{font-size:.9375rem;color:var(--ink-2)}
       <p class="after">It also prints the network and recipient. Check those before step 3. Use a new <code translate="no" style="white-space:nowrap">--run-id</code> for each deployment.</p>
     </li>
     <li data-view="pay_step_view" id="pay">
-      <div class="step-head"><h2>Approve it and buy the report</h2><span class="cost">$${escape(guide.priceUsdc)} USDC</span></div>
+      <div class="step-head"><h2>Approve the price and request the report</h2><span class="cost">$${escape(guide.priceUsdc)} USDC</span></div>
+      <p>You pay nothing if the service fails to complete a check or the overall browser verdict is undetermined. A completed PASS or FAIL is charged when payment settles.</p>
       <p>This is the same command with your approval added. Replace <code translate="no">APPROVED_RECIPIENT</code> with the recipient from step 2.</p>
       ${command('command_copy', 'pay', 'Run in your terminal', pay)}
       <p class="after"><code translate="no">--wallet cdp</code> uses an existing Coinbase CDP account holding USDC on Base. For any other wallet, or Solana, use <code translate="no">--wallet-module</code>. Both are covered in the <a href="${guide.fullGuide}" data-event="cta_click" data-item="payment_guide">full setup and payment guide on GitHub</a>. Never paste a key or seed phrase on the command line.</p>
@@ -206,7 +207,8 @@ details p{font-size:.9375rem;color:var(--ink-2)}
       <div class="install"><h3 translate="no">Cursor</h3>
       ${command('install_copy', 'cursor', 'Add to ~/.cursor/mcp.json or .cursor/mcp.json', CURSOR_CONFIG)}</div>
     </div>
-    <p class="after">Prices per call in USDC: page check $${escape(guide.priceUsdc)}, assertions $0.10, comparison $${escape(guide.comparisonPriceUsdc)}, release security $0.05, Markdown extraction $0.005. <a href="/agents#tools">Compare the tools</a></p>
+    <p class="after">Prices per call in USDC: page check $${escape(guide.priceUsdc)}, assertions $0.10, comparison $${escape(guide.comparisonPriceUsdc)}, release security $0.05, Markdown extraction $0.005. Retrieving a report is free. <a href="/agents#tools">Compare the tools</a></p>
+    <p class="after">You pay nothing if the service fails to complete a check or the overall browser verdict is undetermined. A completed PASS or FAIL is charged when payment settles. A security scan with confirmed findings is also charged on settlement, even if labeled INCONCLUSIVE. <a href="/terms">Payment terms</a></p>
   </section>
 
   <details>

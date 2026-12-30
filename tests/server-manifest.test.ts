@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { openApiSpec } from '../src/openapi.js'
+import { serviceDescriptor, MCP_SERVER_IDENTITY } from '../src/discovery/descriptor.js'
 import { startServer, servers, makeConfig } from './helpers/info-server.js'
 
 interface ServerManifest {
@@ -8,11 +10,22 @@ interface ServerManifest {
   version: string
 }
 
+it('keeps the service package, lock and HTTP descriptors aligned independently of MCP', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'))
+  expect(lock.version).toBe(version)
+  expect(lock.packages[''].version).toBe(version)
+  expect(openApiSpec.info.version).toBe(version)
+  const descriptor = serviceDescriptor(makeConfig())
+  expect(descriptor.version).toBe(version)
+  expect(descriptor.payment.networks).toEqual(['base'])
+})
+
 describe('official MCP Registry manifest', () => {
   it('keeps Registry-bounded fields valid', () => {
     const manifest = JSON.parse(readFileSync('server.json', 'utf8')) as ServerManifest
     expect(manifest.name).toBe('io.github.Baffles78/viewport-witness')
-    expect(manifest.version).toBe('0.2.3')
+    expect(manifest.version).toBe(MCP_SERVER_IDENTITY.version)
     expect(manifest.description).toBe(
       'Website QA, assertions, visual comparison, Markdown extraction and passive security checks via x402.',
     )

@@ -43,7 +43,7 @@ const urlField = (value = ''): string => `<label for="url">Public HTTPS page</la
 export type LaunchOffer = { available: number; soldOut: boolean } | 'closed' | 'preview'
 
 function paidOffer(url: URL | undefined, offer: LaunchOffer, joined: boolean): string {
-  if (offer === 'closed') return '<p>Card checkout is closed.</p>'
+  if (offer === 'closed') return '<p>Card checkout is closed. For a separate pay-per-check option, <a href="/quickstart">preview x402 prices for free</a>.</p>'
   if (typeof offer === 'object' && offer.available === 0) {
     return `<h3>${offer.soldOut ? 'Sold out' : 'All remaining checks are reserved'}</h3>
     ${joined ? '<p role="status">You’re on the list.</p>' : `<form method="post" action="/launch-check/waitlist">
