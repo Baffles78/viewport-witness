@@ -96,6 +96,27 @@ describe('public pages in Chromium', () => {
         }
       })
 
+  it('decodes the small tab icon at both the declared and fallback URLs', async () => {
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      await page.goto(base + '/agents')
+      const icon = page.locator('link[rel="icon"]')
+      expect(await icon.getAttribute('href')).toBe('/assets/icon-64.png')
+      for (const src of ['/assets/icon-64.png', '/favicon.ico']) {
+        const size = await page.evaluate(async url => {
+          const image = new Image()
+          image.src = url
+          await image.decode()
+          return [image.naturalWidth, image.naturalHeight]
+        }, src)
+        expect(size).toEqual([64, 64])
+      }
+    } finally {
+      await context.close()
+    }
+  })
+
   it('shows generic setup and the free visual sample on narrow phones without scripts', async () => {
     for (const width of [320, 390]) {
       const context = await browser.newContext({

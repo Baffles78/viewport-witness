@@ -100,7 +100,7 @@ export function createInfoRouter(store: JobStore, runner: WorkerRunner, cfg: Con
   })
 
   router.get('/favicon.ico', (_req: Request, res: Response) => {
-    res.sendFile(logoPath)
+    res.sendFile(join(__dirname, '../../../assets/icon-64.png'))
   })
 
   router.get('/health', (_req: Request, res: Response) => {

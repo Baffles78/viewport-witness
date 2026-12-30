@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { launchHome } from '../src/launch-check/views.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { servers, makeConfig, startInfoServer } from './helpers/mcp-server.js'
 
@@ -117,7 +119,7 @@ describe('GET /logo.png', () => {
     const res = await fetch(`http://127.0.0.1:${port}/logo.png`)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toMatch(/image\/png/)
-    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1_000)
+    expect(Buffer.from(await res.arrayBuffer()).equals(readFileSync('assets/viewport-witness.png'))).toBe(true)
   })
 })
 
@@ -127,6 +129,17 @@ describe('GET /favicon.ico', () => {
     const res = await fetch(`http://127.0.0.1:${port}/favicon.ico`)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('image/png')
-    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(0)
+    const icon = Buffer.from(await res.arrayBuffer())
+    expect(icon.equals(readFileSync('assets/icon-64.png'))).toBe(true)
+    expect(icon.byteLength).toBeLessThan(2048)
   })
+})
+
+it('offers a separate free x402 preview when card checkout is closed', () => {
+  const html = launchHome(undefined, undefined, undefined, 'closed')
+  expect(html).toContain('Card checkout is closed.')
+  expect(html).toContain('href="/quickstart">preview x402 prices for free')
+  expect(html).not.toContain('action="/launch-check/orders"')
+  expect(html).not.toContain('action="/launch-check/waitlist"')
+  expect(html).toContain('content="noindex"')
 })
