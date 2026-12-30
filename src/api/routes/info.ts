@@ -7,7 +7,7 @@ import type { JobStore } from '../../db.js'
 import type { Config } from '../../config.js'
 import { getPaymentDiscovery } from '../../payment/index.js'
 import { PUBLIC_BASE_URL } from '../../public.js'
-import { DISCOVERY_LINK_HEADER, mcpServerCard, serviceDescriptor } from '../../discovery/descriptor.js'
+import { DISCOVERY_LINK_HEADER, MCP_SERVER_IDENTITY, mcpServerCard, serviceDescriptor } from '../../discovery/descriptor.js'
 import { sendPublicHtml } from '../../ga4.js'
 import { withExp1Headline } from '../../headline-experiment.js'
 import { readFileSync } from 'fs'
@@ -31,11 +31,9 @@ const releaseDemoPath = join(__dirname, '../../../samples/release-demo')
 // Keep this payload aligned with the validated official MCP Registry manifest in server.json.
 const mcpRegistryManifest = {
   $schema: 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
-  name: 'io.github.Baffles78/viewport-witness',
-  title: 'ViewportWitness by Apex Labs',
+  ...MCP_SERVER_IDENTITY,
   description:
     'Website QA, assertions, visual comparison, Markdown extraction and passive security checks via x402.',
-  version: '0.2.3',
   repository: {
     url: 'https://github.com/Baffles78/viewport-witness',
     source: 'github',
