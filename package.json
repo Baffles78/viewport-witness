@@ -68,12 +68,18 @@
   },
   "overrides": {
     "viem": {
-      "ws": "8.23.0"
+      "ws": "8.23.4"
     },
     "css-what": "8.1.0",
     "parse5": "8.1.1",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.25"
+    },
+    "@solana/rpc-subscriptions-channel-websocket": {
+      "ws": "8.23.4"
+    },
+    "@eslint/eslintrc": {
+      "js-yaml": "4.3.3"
     }
   }
 }
