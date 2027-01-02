@@ -1,4 +1,5 @@
-import { load } from 'cheerio'
+import { parse } from 'parse5'
+import { attr, elements, textContent } from '../static-html.js'
 import { resolvePublicAddresses, validateUrl } from '../ssrf.js'
 import { fetchBoundedHtml, requestPinned } from '../web-products.js'
 
@@ -11,20 +12,26 @@ const signatures = {
 }
 
 export function bundleSignals(source: string): string[] {
-  return Object.entries(signatures).filter(([, pattern]) => pattern.test(source))
+  return Object.entries(signatures)
+    .filter(([, pattern]) => pattern.test(source))
     .map(([label]) => label)
 }
 
-export async function checkOwnedBundles(url: URL, signal: AbortSignal): Promise<{
-  scanned: number; skipped: number; signals: string[]
+export async function checkOwnedBundles(
+  url: URL,
+  signal: AbortSignal,
+): Promise<{
+  scanned: number
+  skipped: number
+  signals: string[]
 }> {
   signal.throwIfAborted()
-  const ownedResolver: typeof resolvePublicAddresses = (host) => host === url.hostname
-    ? resolvePublicAddresses(host)
-    : Promise.resolve({ safe: false, reason: 'owner_origin_required', addresses: [] })
+  const ownedResolver: typeof resolvePublicAddresses = (host) =>
+    host === url.hostname
+      ? resolvePublicAddresses(host)
+      : Promise.resolve({ safe: false, reason: 'owner_origin_required', addresses: [] })
   const html = await fetchBoundedHtml(url.href, signal, { resolver: ownedResolver })
-  const document = load(html.html)
-  const scripts = document('script').toArray()
+  const scripts = elements(parse(html.html), 'script')
   const signals = new Set<string>()
   let scanned = 0
   let skipped = Math.max(0, scripts.length - 12)
@@ -35,9 +42,8 @@ export async function checkOwnedBundles(url: URL, signal: AbortSignal): Promise<
 
   for (const script of scripts.slice(0, 12)) {
     try {
-      const element = document(script)
-      const src = element.attr('src')
-      let body = element.text()
+      const src = attr(script, 'src')
+      let body = textContent(script)
       if (src) {
         const asset = new URL(src, html.finalUrl)
         if (asset.origin !== url.origin || !validateUrl(asset.href).valid || deadline.aborted)
