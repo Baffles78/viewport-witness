@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { load } from 'cheerio'
+import { parse } from 'parse5'
+import { attr, elements, type HtmlParent } from './static-html.js'
 import type { PaymentMode, SecurityFinding, SecurityReport } from './types.js'
 import { safePublicUrl, type BoundedHtml } from './web-products.js'
 
@@ -15,23 +16,23 @@ const MIXED_CONTENT_LINK_RELS = new Set([
   'mask-icon',
 ])
 
-const MIXED_CONTENT_ATTRS: Array<[selector: string, attr: string]> = [
-  ['script[src]', 'src'],
-  ['iframe[src]', 'src'],
-  ['frame[src]', 'src'],
-  ['embed[src]', 'src'],
-  ['img[src]', 'src'],
-  ['audio[src]', 'src'],
-  ['video[src]', 'src'],
-  ['video[poster]', 'poster'],
-  ['source[src]', 'src'],
-  ['track[src]', 'src'],
-  ['input[type="image"][src]', 'src'],
-  ['object[data]', 'data'],
-  ['base[href]', 'href'],
-  ['form[action]', 'action'],
-  ['button[formaction]', 'formaction'],
-  ['input[formaction]', 'formaction'],
+const MIXED_CONTENT_ATTRS: Array<[tag: string, attr: string, type?: string]> = [
+  ['script', 'src'],
+  ['iframe', 'src'],
+  ['frame', 'src'],
+  ['embed', 'src'],
+  ['img', 'src'],
+  ['audio', 'src'],
+  ['video', 'src'],
+  ['video', 'poster'],
+  ['source', 'src'],
+  ['track', 'src'],
+  ['input', 'src', 'image'],
+  ['object', 'data'],
+  ['base', 'href'],
+  ['form', 'action'],
+  ['button', 'formaction'],
+  ['input', 'formaction'],
 ]
 
 function extractSrcsetUrls(raw: string): string[] {
@@ -54,7 +55,7 @@ function extractSrcsetUrls(raw: string): string[] {
   return urls
 }
 
-function collectMixedContentUrls(document: ReturnType<typeof load>, isHttpsPage: boolean): string[] {
+function collectMixedContentUrls(document: HtmlParent, isHttpsPage: boolean): string[] {
   if (!isHttpsPage) return []
   const urls: string[] = []
   const pushIfInsecure = (raw: string | undefined): void => {
@@ -62,42 +63,38 @@ function collectMixedContentUrls(document: ReturnType<typeof load>, isHttpsPage:
     if (value && /^http:\/\//i.test(value) && urls.length < 10) urls.push(value)
   }
 
-  for (const [selector, attr] of MIXED_CONTENT_ATTRS) {
+  for (const [tag, attribute, type] of MIXED_CONTENT_ATTRS) {
+    for (const element of elements(document, tag)) {
+      if (urls.length >= 10) break
+      if (type !== undefined && attr(element, 'type')?.toLowerCase() !== type) continue
+      pushIfInsecure(attr(element, attribute))
+    }
     if (urls.length >= 10) break
-    document(selector).each((_index, element) => {
-      if (urls.length >= 10) return false
-      pushIfInsecure(document(element).attr(attr))
-      return undefined
-    })
   }
 
   if (urls.length < 10) {
-    document('link[href]').each((_index, element) => {
-      if (urls.length >= 10) return false
-      const link = document(element)
-      const relTokens = (link.attr('rel') ?? '')
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean)
+    for (const link of elements(document, 'link')) {
+      if (urls.length >= 10) break
+      const relTokens = (attr(link, 'rel') ?? '').toLowerCase().split(/\s+/).filter(Boolean)
       if (relTokens.some((token) => MIXED_CONTENT_LINK_RELS.has(token))) {
-        pushIfInsecure(link.attr('href'))
+        pushIfInsecure(attr(link, 'href'))
       }
-      return undefined
-    })
+    }
   }
 
   if (urls.length < 10) {
-    document('img[srcset], source[srcset]').each((_index, element) => {
-      if (urls.length >= 10) return false
-      const srcset = document(element).attr('srcset')
+    for (const element of elements(document)) {
+      if (urls.length >= 10) break
+      if (element.tagName.toLowerCase() !== 'img' && element.tagName.toLowerCase() !== 'source')
+        continue
+      const srcset = attr(element, 'srcset')
       if (srcset) {
         for (const candidate of extractSrcsetUrls(srcset)) {
-          if (urls.length >= 10) return false
+          if (urls.length >= 10) break
           pushIfInsecure(candidate)
         }
       }
-      return undefined
-    })
+    }
   }
 
   return urls
@@ -205,7 +202,7 @@ export function buildSecurityReport(
   }
   const parsedFinalUrl = new URL(fetched.finalUrl)
   const origin = parsedFinalUrl.origin
-  const document = load(fetched.html)
+  const document = parse(fetched.html)
   for (const rawUrl of collectMixedContentUrls(document, parsedFinalUrl.protocol === 'https:')) {
     let evidence = 'an insecure HTTP URL'
     try {
@@ -222,78 +219,76 @@ export function buildSecurityReport(
       ),
     )
   }
-  document('form')
-    .slice(0, 20)
-    .each((_index, element) => {
-      const form = document(element)
-      const action = form.attr('action')?.trim()
-      const method = (form.attr('method') ?? 'get').toLowerCase()
-      const hasPassword = form.find('input[type="password"]').length > 0
-      if (!action) {
-        findings.push(
-          finding(
-            'form_action_implicit',
-            'low',
-            'A form has no explicit action and submits to the current page.',
-            'Set an explicit HTTPS action so the submission destination is reviewable.',
-          ),
-        )
-      } else {
-        try {
-          const actionUrl = new URL(action, fetched.finalUrl)
-          if (actionUrl.protocol !== 'https:') {
-            findings.push(
-              finding(
-                'form_insecure_action',
-                'high',
-                `A form submits using ${actionUrl.protocol}`,
-                'Submit forms only to an HTTPS endpoint.',
-              ),
-            )
-          }
-        } catch {
+  for (const form of elements(document, 'form').slice(0, 20)) {
+    const action = attr(form, 'action')?.trim()
+    const method = (attr(form, 'method') ?? 'get').toLowerCase()
+    const hasPassword = elements(form, 'input').some(
+      (input) => attr(input, 'type')?.toLowerCase() === 'password',
+    )
+    if (!action) {
+      findings.push(
+        finding(
+          'form_action_implicit',
+          'low',
+          'A form has no explicit action and submits to the current page.',
+          'Set an explicit HTTPS action so the submission destination is reviewable.',
+        ),
+      )
+    } else {
+      try {
+        const actionUrl = new URL(action, fetched.finalUrl)
+        if (actionUrl.protocol !== 'https:') {
           findings.push(
             finding(
-              'form_action_invalid',
-              'medium',
-              'A form action is not a valid URL reference.',
-              'Use a valid relative path or HTTPS URL for the form action.',
+              'form_insecure_action',
+              'high',
+              `A form submits using ${actionUrl.protocol}`,
+              'Submit forms only to an HTTPS endpoint.',
             ),
           )
         }
-      }
-      if (hasPassword && method === 'get') {
+      } catch {
         findings.push(
           finding(
-            'password_form_uses_get',
-            'high',
-            'A password field is submitted with GET, which can expose it in URLs and logs.',
-            'Use POST for forms containing passwords and avoid logging sensitive form bodies.',
+            'form_action_invalid',
+            'medium',
+            'A form action is not a valid URL reference.',
+            'Use a valid relative path or HTTPS URL for the form action.',
           ),
         )
       }
-    })
-  document('script[src]')
-    .slice(0, 20)
-    .each((_index, element) => {
-      const script = document(element)
-      const src = script.attr('src')?.trim()
-      if (!src) return
-      try {
-        const scriptUrl = new URL(src, fetched.finalUrl)
-        if (scriptUrl.origin !== origin && !script.attr('integrity')?.trim())
-          findings.push(
-            finding(
-              'cross_origin_script_without_sri',
-              'medium',
-              `Cross-origin script lacks integrity metadata: ${scriptUrl.origin}`,
-              'Add a valid integrity attribute and crossorigin policy, or serve the script locally.',
-            ),
-          )
-      } catch {
-        /* malformed URLs are ignored by this passive check */
-      }
-    })
+    }
+    if (hasPassword && method === 'get') {
+      findings.push(
+        finding(
+          'password_form_uses_get',
+          'high',
+          'A password field is submitted with GET, which can expose it in URLs and logs.',
+          'Use POST for forms containing passwords and avoid logging sensitive form bodies.',
+        ),
+      )
+    }
+  }
+  for (const script of elements(document, 'script')
+    .filter((node) => attr(node, 'src') !== undefined)
+    .slice(0, 20)) {
+    const src = attr(script, 'src')?.trim()
+    if (!src) continue
+    try {
+      const scriptUrl = new URL(src, fetched.finalUrl)
+      if (scriptUrl.origin !== origin && !attr(script, 'integrity')?.trim())
+        findings.push(
+          finding(
+            'cross_origin_script_without_sri',
+            'medium',
+            `Cross-origin script lacks integrity metadata: ${scriptUrl.origin}`,
+            'Add a valid integrity attribute and crossorigin policy, or serve the script locally.',
+          ),
+        )
+    } catch {
+      /* malformed URLs are ignored by this passive check */
+    }
+  }
   const unique = [
     ...new Map(findings.map((item) => [`${item.code}:${item.evidence}`, item])).values(),
   ].slice(0, 30)

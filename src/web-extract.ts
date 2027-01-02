@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { load } from 'cheerio'
+import { parse, serialize } from 'parse5'
+import { attr, elements, hidden, hiddenAncestor, replace } from './static-html.js'
 import TurndownService from 'turndown'
 import type { ExtractReport, PaymentMode } from './types.js'
 import type { BoundedHtml } from './web-products.js'
@@ -11,36 +12,48 @@ export function htmlToMarkdown(
   maxOutputTokens: number,
 ): { markdown: string; warnings: string[] } {
   const warnings: string[] = []
-  const $ = load(html)
-  $('script, style, noscript, svg, canvas, template, nav, footer, aside').remove()
-  const selected = $('main').first().length
-    ? $('main').first()
-    : $('article').first().length
-      ? $('article').first()
-      : $('body').first()
-  if (!$('main').first().length && !$('article').first().length) {
+  const document = parse(html)
+  const chrome = new Set([
+    'script',
+    'style',
+    'noscript',
+    'svg',
+    'canvas',
+    'template',
+    'nav',
+    'footer',
+    'aside',
+  ])
+  for (const element of elements(document)) {
+    if (chrome.has(element.tagName.toLowerCase())) replace(element, [])
+  }
+  const main = elements(document, 'main')[0]
+  const article = elements(document, 'article')[0]
+  const selected = main ?? article ?? elements(document, 'body')[0]
+  if (!main && !article) {
     warnings.push('No main or article element was found; the document body was used.')
   }
 
-  const hidden = '[hidden], [aria-hidden="true" i], [inert]'
   // Some pages wrap a linked content label in a button. Keep the label and
   // leave ordinary controls for Turndown to remove.
-  selected.find('button').each((_, element) => {
-    const button = $(element)
-    if (button.is('[type="submit" i], [type="reset" i]') || button.closest(hidden).length) return
-
-    button.find(hidden).remove()
-    const link = button.find('a[href]')
-    if (link.length !== 1) return
-
-    const href = link.attr('href')?.trim() ?? ''
+  for (const button of selected ? elements(selected, 'button') : []) {
+    const type = attr(button, 'type')?.toLowerCase()
+    if (type === 'submit' || type === 'reset' || hiddenAncestor(button)) continue
+    for (const element of elements(button)) {
+      if (hidden(element)) replace(element, [])
+    }
+    const links = elements(button, 'a').filter((link) => attr(link, 'href') !== undefined)
+    if (links.length !== 1) continue
+    const link = links[0]!
+    const href = attr(link, 'href')?.trim() ?? ''
     const destination = href ? URL.parse(href, 'https://example.invalid') : null
     if (destination?.protocol === 'https:' || destination?.protocol === 'http:') {
-      button.replaceWith(link.attr('href', href))
-      return
+      link.attrs.find((item) => item.name === 'href' && !item.prefix)!.value = href
+      replace(button, [link])
+    } else {
+      replace(button, [...link.childNodes])
     }
-    button.replaceWith(link.contents())
-  })
+  }
 
   const turndown = new TurndownService({
     headingStyle: 'atx',
@@ -51,7 +64,7 @@ export function htmlToMarkdown(
   })
   turndown.remove(['button', 'input', 'select', 'textarea'])
   let markdown = turndown
-    .turndown(selected.html() ?? '')
+    .turndown(selected ? serialize(selected) : '')
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
